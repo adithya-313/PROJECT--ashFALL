@@ -21,6 +21,7 @@ from benchmarks.triton_round_trip import (
     find_dockerfile_base_image,
     find_tritonclient_requirement,
     load_prepared_rows,
+    parse_args,
     summarize_level,
     verify_rows_sha256,
 )
@@ -42,14 +43,16 @@ def test_compute_file_sha256(tmp_path: Path) -> None:
 
 def test_default_triton_url() -> None:
     """
-    WHAT: Tests default Triton gRPC URL generation depending on 'where' parameter.
+    WHAT: Tests default Triton URL generation depending on 'where' and 'client' parameters.
 
-    WHY: Container runs must reach Triton at compose service host 'triton:8001',
-    while native host runs target 'localhost:8001'.
+    WHY: Container runs must reach Triton at compose service host 'triton:8000' (http) or 'triton:8001' (grpc),
+    while native host runs target 'localhost:8000' or 'localhost:8001'.
     """
-    assert default_triton_url("here") == "localhost:8001"
-    assert default_triton_url("container") == "triton:8001"
-    assert default_triton_url("unknown") == "localhost:8001"
+    assert default_triton_url("here", "http") == "localhost:8000"
+    assert default_triton_url("container", "http") == "triton:8000"
+    assert default_triton_url("here", "grpc") == "localhost:8001"
+    assert default_triton_url("container", "grpc") == "triton:8001"
+    assert default_triton_url("here") == "localhost:8000"
 
 
 def test_verify_rows_sha256_success_and_refusal(tmp_path: Path) -> None:
@@ -162,6 +165,7 @@ def test_build_report_payload_normal() -> None:
 
     assert payload["where"] == "container"
     assert payload["runtime"] == "container"
+    assert payload["client"] == "http"
     assert payload["device_label"] == "cpu"
     assert payload["method"] == method
     assert payload["rows"] == rows_meta
@@ -249,3 +253,21 @@ def test_find_ashfall_network_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("subprocess.run", lambda *args, **kwargs: MockEmptyProcess())
     with pytest.raises(ValueError, match="No Docker network matching 'ashfall' found"):
         find_ashfall_network_name()
+
+
+def test_parse_args_client_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: Tests that parse_args defaults --client to 'http'.
+
+    WHY: Level 19 serving policy standardizes on HTTP transport for Triton inference.
+    """
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["triton_round_trip", "--device-label", "cpu"])
+    args = parse_args()
+    assert args.client == "http"
+
+    monkeypatch.setattr(sys, "argv", ["triton_round_trip", "--device-label", "cpu", "--client", "grpc"])
+    args_grpc = parse_args()
+    assert args_grpc.client == "grpc"
+

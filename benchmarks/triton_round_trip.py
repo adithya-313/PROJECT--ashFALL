@@ -51,17 +51,20 @@ def _get_payment_model() -> Any:
     return importlib.import_module(target)
 
 
-def default_triton_url(where: str) -> str:
+def default_triton_url(where: str, client: str = "http") -> str:
     """
     PURPOSE:
-        Returns default Triton gRPC server endpoint URL based on execution environment.
+        Returns default Triton server endpoint URL based on protocol and execution environment.
 
     INPUTS:
         where: 'here' or 'container'.
+        client: 'http' or 'grpc' (default 'http').
 
     RETURNS:
-        str: 'triton:8001' for container, 'localhost:8001' for host.
+        str: Endpoint string (e.g. 'triton:8000' or 'localhost:8001').
     """
+    if client == "http":
+        return "triton:8000" if where == "container" else "localhost:8000"
     return "triton:8001" if where == "container" else "localhost:8001"
 
 
@@ -275,22 +278,30 @@ def run_single_in_flight_call(
     client: Any,
     row: np.ndarray,
     model_name: str = MODEL_NAME,
+    client_type: str = "http",
 ) -> float:
     """
     PURPOSE:
-        Issues a single inference call against Triton over gRPC and measures
+        Issues a single inference call against Triton over HTTP or gRPC and measures
         elapsed round-trip duration with time.perf_counter().
     """
-    # WHY: the shared requirements.txt cannot hold tritonclient (protobuf conflict),
-    # so CI must be able to import this module and its unit tests without it.
-    import tritonclient.grpc as grpc_client
-
     input_tensor = np.expand_dims(row, axis=0)
-    request = grpc_client.InferInput(INPUT_NAME, input_tensor.shape, "FP32")
-    request.set_data_from_numpy(input_tensor)
+
+    if client_type == "http":
+        import tritonclient.http as http_client
+
+        request = http_client.InferInput(INPUT_NAME, input_tensor.shape, "FP32")
+        request.set_data_from_numpy(input_tensor, binary_data=True)
+        outputs = [http_client.InferRequestedOutput(OUTPUT_NAME, binary_data=True)]
+    else:
+        import tritonclient.grpc as grpc_client
+
+        request = grpc_client.InferInput(INPUT_NAME, input_tensor.shape, "FP32")
+        request.set_data_from_numpy(input_tensor)
+        outputs = [grpc_client.InferRequestedOutput(OUTPUT_NAME)]
 
     start = time.perf_counter()
-    client.infer(model_name, [request], outputs=[grpc_client.InferRequestedOutput(OUTPUT_NAME)])
+    client.infer(model_name, [request], outputs=outputs)
     end = time.perf_counter()
 
     return (end - start) * 1000.0
@@ -303,22 +314,65 @@ def run_concurrency_batch(
     total_calls: int,
     model_name: str = MODEL_NAME,
     record_latencies: bool = True,
+    client_type: str = "http",
 ) -> list[float]:
     """
     PURPOSE:
-        Maintains exactly N concurrent in-flight single-row inference requests over gRPC.
+        Maintains exactly N concurrent in-flight single-row inference requests over HTTP or gRPC.
     """
-    # WHY: the shared requirements.txt cannot hold tritonclient (protobuf conflict),
-    # so CI must be able to import this module and its unit tests without it.
-    import tritonclient.grpc as grpc_client
-
     num_rows = len(rows)
     latencies: list[float] = []
     latencies_lock = threading.Lock()
     call_index_lock = threading.Lock()
     completed_calls = 0
 
-    def worker() -> None:
+    if client_type == "http":
+        import tritonclient.http as http_client
+
+        with http_client.InferenceServerClient(url=url, verbose=False, concurrency=concurrency) as shared_client:
+            if concurrency == 1:
+                for idx in range(total_calls):
+                    row = rows[idx % num_rows]
+                    elapsed_ms = run_single_in_flight_call(
+                        shared_client, row, model_name=model_name, client_type="http"
+                    )
+                    if record_latencies:
+                        latencies.append(elapsed_ms)
+                return latencies
+
+            def http_worker() -> None:
+                nonlocal completed_calls
+                while True:
+                    with call_index_lock:
+                        if completed_calls >= total_calls:
+                            return
+                        current_idx = completed_calls
+                        completed_calls += 1
+
+                    row = rows[current_idx % num_rows]
+                    elapsed_ms = run_single_in_flight_call(
+                        shared_client, row, model_name=model_name, client_type="http"
+                    )
+
+                    if record_latencies:
+                        with latencies_lock:
+                            latencies.append(elapsed_ms)
+
+            threads: list[threading.Thread] = []
+            for _ in range(concurrency):
+                t = threading.Thread(target=http_worker)
+                threads.append(t)
+                t.start()
+
+            for t in threads:
+                t.join()
+
+            return latencies
+
+    # gRPC path
+    import tritonclient.grpc as grpc_client
+
+    def grpc_worker() -> None:
         nonlocal completed_calls
         with grpc_client.InferenceServerClient(url=url, verbose=False) as client:
             while True:
@@ -329,7 +383,9 @@ def run_concurrency_batch(
                     completed_calls += 1
 
                 row = rows[current_idx % num_rows]
-                elapsed_ms = run_single_in_flight_call(client, row, model_name=model_name)
+                elapsed_ms = run_single_in_flight_call(
+                    client, row, model_name=model_name, client_type="grpc"
+                )
 
                 if record_latencies:
                     with latencies_lock:
@@ -339,18 +395,20 @@ def run_concurrency_batch(
         with grpc_client.InferenceServerClient(url=url, verbose=False) as client:
             for idx in range(total_calls):
                 row = rows[idx % num_rows]
-                elapsed_ms = run_single_in_flight_call(client, row, model_name=model_name)
+                elapsed_ms = run_single_in_flight_call(
+                    client, row, model_name=model_name, client_type="grpc"
+                )
                 if record_latencies:
                     latencies.append(elapsed_ms)
         return latencies
 
-    threads: list[threading.Thread] = []
+    grpc_threads: list[threading.Thread] = []
     for _ in range(concurrency):
-        t = threading.Thread(target=worker)
-        threads.append(t)
+        t = threading.Thread(target=grpc_worker)
+        grpc_threads.append(t)
         t.start()
 
-    for t in threads:
+    for t in grpc_threads:
         t.join()
 
     return latencies
@@ -395,6 +453,7 @@ def build_report_payload(
     git_commit: str,
     triton_image_tag: str = DEFAULT_TRITON_IMAGE_TAG,
     where: str = "here",
+    client: str = "http",
 ) -> dict[str, Any]:
     """
     PURPOSE:
@@ -407,6 +466,7 @@ def build_report_payload(
     return {
         "where": where,
         "runtime": where,
+        "client": client,
         "device_label": device_label,
         "method": method,
         "rows": rows_meta,
@@ -428,6 +488,7 @@ def run_benchmark_here(
     measured_override: int | None = None,
     runs_override: int | None = None,
     where: str = "here",
+    client: str = "http",
 ) -> dict[str, Any]:
     """
     PURPOSE:
@@ -439,7 +500,7 @@ def run_benchmark_here(
     runs = runs_override if runs_override is not None else method["runs"]
 
     print(
-        f"Starting Triton round-trip benchmark for device '{device_label}' at {url} (where={where})\n"
+        f"Starting Triton round-trip benchmark for device '{device_label}' at {url} (where={where}, client={client})\n"
         f"Method: {warm_up_calls} warm-up, {measured_calls} measured, {runs} runs per level\n"
         f"Sweep levels: {list(levels)}"
     )
@@ -470,6 +531,7 @@ def run_benchmark_here(
                 concurrency=level,
                 total_calls=warm_up_calls,
                 record_latencies=False,
+                client_type=client,
             )
 
         level_run_latencies: list[list[float]] = []
@@ -480,6 +542,7 @@ def run_benchmark_here(
                 concurrency=level,
                 total_calls=measured_calls,
                 record_latencies=True,
+                client_type=client,
             )
             level_run_latencies.append(latencies)
             stats = compute_percentiles(latencies)
@@ -502,6 +565,7 @@ def run_benchmark_here(
         sweep_summary=sweep_summary,
         git_commit=git_commit,
         where=where,
+        client=client,
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -598,22 +662,24 @@ def run_method_in_container(
     warmup: int | None = None,
     timed: int | None = None,
     runs: int | None = None,
+    client: str = "http",
 ) -> dict[str, Any]:
     """
     PURPOSE:
         Executes triton_round_trip benchmark inside a clean throwaway Docker container
         (docker run --rm) attached to the compose network. Installs only numpy, pyyaml,
-        and the exact tritonclient line from requirements-ml.txt, isolating the benchmark
+        and the exact tritonclient package, isolating the benchmark
         from protobuf/OpenTelemetry conflicts in the shared API image.
 
     INPUTS:
         device_label: Device under test ('cpu' or 'gpu').
-        triton_url: Triton endpoint reachable on the docker network (e.g. 'triton:8001').
+        triton_url: Triton endpoint reachable on the docker network.
         output_path: Destination report path on host.
         repo_root: Repository root path.
         warmup: Optional warm-up iterations override.
         timed: Optional measured iterations override.
         runs: Optional run count override.
+        client: Protocol to benchmark ('http' or 'grpc').
 
     OUTPUTS:
         dict[str, Any]: The loaded benchmark report payload with where='container'.
@@ -630,7 +696,10 @@ def run_method_in_container(
 
     network_name = find_ashfall_network_name()
     base_image = find_dockerfile_base_image(repo_root)
-    triton_req = find_tritonclient_requirement(repo_root)
+    if client == "http":
+        triton_req = "tritonclient[http]==2.68.0"
+    else:
+        triton_req = find_tritonclient_requirement(repo_root)
 
     host_latency_dir = repo_root / "reports" / "latency"
     host_latency_dir.mkdir(parents=True, exist_ok=True)
@@ -648,6 +717,8 @@ def run_method_in_container(
         device_label,
         "--triton-url",
         triton_url,
+        "--client",
+        client,
         "--output",
         container_out_file,
     ]
@@ -659,7 +730,11 @@ def run_method_in_container(
         bench_flags += ["--runs", str(runs)]
 
     bench_cmd_str = " ".join(bench_flags)
-    shell_command = f'pip install --no-cache-dir numpy pyyaml "{triton_req}" && {bench_cmd_str}'
+    if client == "http":
+        triton_pkg = "tritonclient[http]==2.68.0"
+    else:
+        triton_pkg = triton_req
+    shell_command = f'pip install --no-cache-dir numpy pyyaml "{triton_pkg}" && {bench_cmd_str}'
 
     docker_command = [
         "docker",
@@ -716,10 +791,16 @@ def parse_args() -> argparse.Namespace:
         help="Execution target: 'here' (local host process) or 'container' (Docker Compose bench service)",
     )
     parser.add_argument(
+        "--client",
+        choices=["http", "grpc"],
+        default="http",
+        help="Triton client protocol ('http' or 'grpc', default 'http')",
+    )
+    parser.add_argument(
         "--triton-url",
         "--url",
         default=None,
-        help="Triton gRPC server endpoint URL (default: localhost:8001 for here, triton:8001 for container)",
+        help="Triton server endpoint URL (default: localhost:8000/triton:8000 for http, :8001 for grpc)",
     )
     parser.add_argument(
         "--output",
@@ -755,9 +836,9 @@ def main() -> None:
         prepare_rows_on_host(repo_root)
         return
 
-    # 2. Determine target Triton URL based on environment
+    # 2. Determine target Triton URL based on environment and protocol
     where = "container" if os.environ.get("ASHFALL_BENCH_RUNTIME") == "container" else args.where
-    triton_url = args.triton_url if args.triton_url is not None else default_triton_url(where)
+    triton_url = args.triton_url if args.triton_url is not None else default_triton_url(where, client=args.client)
 
     # 3. Determine output destination path
     if args.output is None:
@@ -765,7 +846,7 @@ def main() -> None:
     else:
         output_path = Path(args.output)
 
-    # 4. If --where container is requested from host, delegate to Docker Compose
+    # 4. If --where container is requested from host, delegate to Docker container
     if args.where == "container" and os.environ.get("ASHFALL_BENCH_RUNTIME") != "container":
         run_method_in_container(
             device_label=args.device_label,
@@ -775,6 +856,7 @@ def main() -> None:
             warmup=args.warmup,
             timed=args.timed,
             runs=args.runs,
+            client=args.client,
         )
         return
 
@@ -788,6 +870,7 @@ def main() -> None:
         measured_override=args.timed,
         runs_override=args.runs,
         where=where,
+        client=args.client,
     )
 
 
