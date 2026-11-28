@@ -18,29 +18,23 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from decisions.payee_visibility import (
+    REASON_BANK_UNKNOWN,
+    REASON_NO_PRIOR_DAY,
+    REASON_OTHER_BANK,
+)
 from decisions.rules_config import RulesConfig, load_serving_rules_config
 from decisions.rules_engine import evaluate_rules
 
 __all__ = [
     "FALLBACK_NO_PAYEE_VIEW",
-    "REASON_ANOTHER_BANK",
     "REASON_BANK_UNKNOWN",
-    "REASON_NO_ACCOUNT_DAY",
     "REASON_NO_PRIOR_DAY",
     "REASON_OTHER_BANK",
     "RULES_FALLBACK_ACTIVE",
     "payee_rules_decision",
     "rules_action",
 ]
-
-# Canonical NaN reasons from evaluation.payment_oof_risk
-REASON_BANK_UNKNOWN: str = "receiver_bank_unknown"
-REASON_OTHER_BANK: str = "receiver_at_other_bank"
-REASON_NO_PRIOR_DAY: str = "no_prior_account_day"
-
-# Specification aliases
-REASON_ANOTHER_BANK: str = REASON_OTHER_BANK
-REASON_NO_ACCOUNT_DAY: str = REASON_NO_PRIOR_DAY
 
 # Decision reason codes
 FALLBACK_NO_PAYEE_VIEW: str = "fallback_no_payee_view"
@@ -91,10 +85,10 @@ def payee_rules_decision(
 
     KEY STEPS:
         1. Check payee bank visibility. If payee_bank is None, return allow with REASON_BANK_UNKNOWN.
-           If payee_bank != payment_bank, return allow with REASON_ANOTHER_BANK.
+           If payee_bank != payment_bank, return allow with REASON_OTHER_BANK.
         2. Identify the payee's latest account-day snapshot strictly earlier than decision_time.
            Account-days at or after decision_time are strictly excluded.
-        3. If no strictly earlier account-day exists, return allow with REASON_NO_ACCOUNT_DAY.
+        3. If no strictly earlier account-day exists, return allow with REASON_NO_PRIOR_DAY.
         4. If a prior account-day is found, evaluate the configured rules against its features.
         5. Map fired rule count to action (>=2 hold, 1 warn, 0 allow) and return with RULES_FALLBACK_ACTIVE.
 
@@ -113,7 +107,7 @@ def payee_rules_decision(
     if payee_bank is None:
         return "allow", FALLBACK_NO_PAYEE_VIEW, REASON_BANK_UNKNOWN
     if payee_bank != payment_bank:
-        return "allow", FALLBACK_NO_PAYEE_VIEW, REASON_ANOTHER_BANK
+        return "allow", FALLBACK_NO_PAYEE_VIEW, REASON_OTHER_BANK
 
     # 2. Find strictly prior account-day
     prior: Any = None
@@ -135,7 +129,7 @@ def payee_rules_decision(
                     prior = day
 
     if prior is None:
-        return "allow", FALLBACK_NO_PAYEE_VIEW, REASON_NO_ACCOUNT_DAY
+        return "allow", FALLBACK_NO_PAYEE_VIEW, REASON_NO_PRIOR_DAY
 
     # 3. Extract feature row
     if isinstance(prior, Mapping):
