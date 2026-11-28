@@ -57,6 +57,10 @@ class AccountFeaturesSettings:
     network_max_hops: int = 3
     network_max_nodes_visited: int = 5000
     commit_grace: int = 5
+    live_pipeline_poll_interval_seconds: float = 0.1
+    replay_payee_risk_scoring: bool = False
+    payee_risk_account_model: str = "run_a"
+    payee_risk_lock_ttl_seconds: int = 120
 
     @property
     def expiry_seconds(self) -> int:
@@ -143,6 +147,18 @@ def load_account_features_settings(config_path: Path | None = None) -> AccountFe
     network_max_hops = int(block.get("network_max_hops", {}).get("value", 3))
     network_max_nodes_visited = int(block.get("network_max_nodes_visited", {}).get("value", 5000))
     commit_grace = int(block.get("commit_grace", {}).get("value", 5))
+    live_pipeline_poll_interval_seconds = float(
+        block.get("live_pipeline_poll_interval_seconds", {}).get("value", 0.1)
+    )
+    replay_payee_risk_scoring = bool(
+        block.get("replay_payee_risk_scoring", {}).get("value", False)
+    )
+    payee_risk_account_model = str(
+        block.get("payee_risk_account_model", {}).get("value", "run_a")
+    )
+    payee_risk_lock_ttl_seconds = int(
+        block.get("payee_risk_lock_ttl_seconds", {}).get("value", 120)
+    )
 
     return AccountFeaturesSettings(
         windows_seconds=windows_seconds,
@@ -164,6 +180,10 @@ def load_account_features_settings(config_path: Path | None = None) -> AccountFe
         network_max_hops=network_max_hops,
         network_max_nodes_visited=network_max_nodes_visited,
         commit_grace=commit_grace,
+        live_pipeline_poll_interval_seconds=live_pipeline_poll_interval_seconds,
+        replay_payee_risk_scoring=replay_payee_risk_scoring,
+        payee_risk_account_model=payee_risk_account_model,
+        payee_risk_lock_ttl_seconds=payee_risk_lock_ttl_seconds,
     )
 
 
