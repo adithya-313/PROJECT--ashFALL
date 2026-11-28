@@ -48,6 +48,11 @@ from decisions.mule_account_model import (
     predict_account_days,
     set_mule_model_config_path,
 )
+from decisions.payee_visibility import (
+    REASON_BANK_UNKNOWN,
+    REASON_NO_PRIOR_DAY,
+    REASON_OTHER_BANK,
+)
 from decisions.pu_learning import PUBaggedAccountModel, train_pu_bagged_model
 from evaluation.compact_rows import CompactRows, load_compact_split
 from evaluation.level17_scoring import one_row_per_account_day
@@ -57,11 +62,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: Number of world folds fixed by A-055.
 FOLD_COUNT = 5
-
-#: NaN reasons recorded per payment when no receiver score can be attached.
-REASON_BANK_UNKNOWN = "receiver_bank_unknown"
-REASON_OTHER_BANK = "receiver_at_other_bank"
-REASON_NO_PRIOR_DAY = "no_prior_account_day"
 
 #: The frozen Run A artifacts A-055 names as the recipe source.
 DEFAULT_FROZEN_CONFIG = REPO_ROOT / "runs" / "full" / "run_a320_stage5c" / "stages" / "final_mule_model.yaml"
