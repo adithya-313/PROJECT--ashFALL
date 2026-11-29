@@ -18,7 +18,12 @@ WHY:
     this laptop out of the running Docker stack, never asserted in CI.
 
 Run (Triton HTTP must be published; docker compose --profile serving up -d postgres redis triton):
-    py -3.12 -m scripts.check_day_close_serving
+    py -3.12 -m evaluation.check_day_close_serving
+
+Where this lives:
+    The check reads the real validation datasets and the frozen Run A recipe, so it is an evaluation
+    routine and lives in evaluation/. config/truth_store.yaml allows only evaluation, showcase and
+    tests to import evaluation modules, and core/truth_import_check.py enforces that at every run.
 
 Exit status:
     0 when both checks pass, 1 when either fails.
