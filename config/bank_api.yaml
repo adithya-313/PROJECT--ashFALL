@@ -47,6 +47,15 @@ bank_api:
     derived_from: "Level 14c plan task 5"
     issue_ids_v2: [14-6]
 
+  decision_scoring_mode:
+    label: policy
+    value:
+      bank_0: unscored
+      bank_1: unscored
+      bank_2: unscored
+    reason: "Per-bank switch for the payment decision path: unscored keeps today's answer, rules_only answers from the A-074 rules, models_with_fallback asks the frozen payment model and falls back to the rules when the model cannot answer."
+    derived_from: "Level 19e1 payment scorer ruling: every bank starts on today's unscored answer"
+
   max_amount_paise:
     label: policy
     value: 1000000000000
