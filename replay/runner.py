@@ -963,11 +963,16 @@ async def _snapshot_completed_day(
     counters: DrainCounters | None = None,
     local_offset_tracking: bool = False,
     registry_poll_on_change: bool = False,
+    payee_risk_scoring: bool = False,
+    payee_risk_scorer: Any = None,
+    payee_rules: Any = None,
 ) -> float:
     """
     WHAT: Drains the operational pipeline up to boundary and writes daily account snapshots for completed day.
     WHY: Implements architect decision D2: snapshots active accounts for [boundary - 1d, boundary) at each IST midnight.
     The optional profile times the boundary drain and the snapshot write; with profile=None nothing is recorded.
+    With payee_risk_scoring on, each bank's day is closed by features.day_close.close_bank_day, which writes
+    the same snapshot rows and then scores them; off, the inline snapshot write below is unchanged.
     """
     world_clock.set_time(boundary)
     deadline = time.monotonic() + drain_timeout_seconds
@@ -1011,25 +1016,40 @@ async def _snapshot_completed_day(
         day_start = boundary - timedelta(days=1)
         day_end = boundary
         for bank_id in banks:
-            account_ids = await select_daily_snapshot_accounts(
-                drain_conn,
-                run_id=run_id,
-                bank_id=bank_id,
-                day_start=day_start,
-                day_end=day_end,
-            )
-            if account_ids:
-                await write_account_snapshots(
+            if payee_risk_scoring:
+                # A-075 (c): the day-close step writes the snapshots and adds this day's payee-risk keys.
+                from features.day_close import close_bank_day
+
+                await close_bank_day(
                     drain_conn,
                     ws_redis,
                     run_id=run_id,
                     bank_id=bank_id,
-                    snapshot_time=boundary,
-                    snapshot_kind="daily",
-                    account_ids=account_ids,
+                    boundary=boundary,
+                    scorer=payee_risk_scorer,
                     settings=acct_cfg,
-                    run_scoped_watermarks=True,
+                    rules_config=payee_rules,
                 )
+            else:
+                account_ids = await select_daily_snapshot_accounts(
+                    drain_conn,
+                    run_id=run_id,
+                    bank_id=bank_id,
+                    day_start=day_start,
+                    day_end=day_end,
+                )
+                if account_ids:
+                    await write_account_snapshots(
+                        drain_conn,
+                        ws_redis,
+                        run_id=run_id,
+                        bank_id=bank_id,
+                        snapshot_time=boundary,
+                        snapshot_kind="daily",
+                        account_ids=account_ids,
+                        settings=acct_cfg,
+                        run_scoped_watermarks=True,
+                    )
     return drain_duration
 
 
@@ -1052,6 +1072,7 @@ async def run_replay(
     idle_partition_advance: bool | None = None,
     world_registry_reporting: bool | None = None,
     registry_settings: RegistryReplaySettings | None = None,
+    payee_risk_triton_url: str | None = None,
 ) -> ReplayResult:
     """
     WHAT: Drives the complete operational pipeline in world-time order to replay a recorded simulation run.
@@ -1293,6 +1314,24 @@ async def run_replay(
             for b in banks
         }
 
+        # A-075 (d): the day-close scoring is behind replay_payee_risk_scoring, default false, so the
+        # default replay path above stays exactly as it was. When it is on, the run needs a Triton HTTP
+        # endpoint; it is never guessed, and one scorer (one client) is reused for the whole run.
+        payee_risk_scoring = acct_cfg.replay_payee_risk_scoring
+        payee_risk_scorer: Any = None
+        payee_rules: Any = None
+        if payee_risk_scoring:
+            if payee_risk_triton_url is None or not payee_risk_triton_url:
+                raise ValueError(
+                    "replay_payee_risk_scoring is true but payee_risk_triton_url was not given; "
+                    "pass the Triton HTTP endpoint (host:port) to run_replay"
+                )
+            from decisions.rules_config import load_serving_rules_config
+            from features.day_close import TritonAccountScorer
+
+            payee_risk_scorer = TritonAccountScorer(payee_risk_triton_url)
+            payee_rules = load_serving_rules_config()
+
         decisions_sent = 0
         longest_drain_seconds = 0.0
         decisions_before_first_payment = 0
@@ -1335,6 +1374,9 @@ async def run_replay(
                             counters=counters,
                             local_offset_tracking=local_offset_tracking,
                             registry_poll_on_change=registry_poll_on_change,
+                            payee_risk_scoring=payee_risk_scoring,
+                            payee_risk_scorer=payee_risk_scorer,
+                            payee_rules=payee_rules,
                         )
                         if dur > longest_drain_seconds:
                             longest_drain_seconds = dur
