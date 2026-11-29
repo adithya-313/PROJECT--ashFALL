@@ -16,7 +16,6 @@ payee. `payee_risk` is the Phase 1 receiver score.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import time
@@ -33,6 +32,7 @@ import xgboost
 import yaml
 
 from decisions.mule_account_model import load_mule_model_config
+from decisions.payment_encoding import build_matrix, feature_list_sha256, load_payment_feature_order
 from evaluation.dataset_truth_join import join_truth
 from evaluation.hyperparameter_search import OptunaSearchResult, run_optuna_search
 from evaluation.level17_scoring import MULE_ROLES
@@ -74,16 +74,6 @@ class PaymentScored:
     """
 
     role: str
-
-
-def _sha256_text(text: str) -> str:
-    """Returns the sha256 hex digest of a UTF-8 string."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def feature_list_sha256(features: Sequence[str]) -> str:
-    """Returns the sha256 of the newline-joined feature names, the same rule the account model uses."""
-    return _sha256_text("\n".join(features))
 
 
 def load_schema_features(schema_path: Path) -> list[dict[str, object]]:
@@ -205,25 +195,14 @@ def load_feature_order(feature_order_path: Path) -> dict[str, Any]:
     """
     WHAT: Loads the frozen feature order and proves its sha256 is the recorded one.
 
+    WHY: The loader lives on the decision side now, because the payment scorer reads the same file and
+    the decision package may not import evaluation; this name stays here for the callers that import it.
+
     Raises:
         ValueError: If the file is malformed, its feature list is empty or repeats a name, or its
             sha256 disagrees with the list.
     """
-    payload = yaml.safe_load(feature_order_path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError(f"{feature_order_path} is not a mapping")
-    features = payload.get("features")
-    recorded = payload.get("feature_sha256")
-    if not isinstance(features, list) or not features or not all(isinstance(f, str) for f in features):
-        raise ValueError(f"{feature_order_path} holds no feature list")
-    if len(features) != len(set(features)):
-        raise ValueError(f"{feature_order_path} repeats a feature name")
-    if not isinstance(recorded, str) or recorded != feature_list_sha256(features):
-        raise ValueError(f"{feature_order_path} feature sha256 does not match its feature list")
-    encodings = payload.get("categorical_encodings")
-    if not isinstance(encodings, dict):
-        raise ValueError(f"{feature_order_path} holds no categorical encodings")
-    return payload
+    return load_payment_feature_order(feature_order_path)
 
 
 def _read_oof_rows(oof_root: Path, split: str) -> pa.Table:
@@ -337,43 +316,6 @@ def load_validation_roles(
         if not isinstance(role, str) or not role:
             raise ValueError("validation truth holds a payment without a receiver role")
     return roles
-
-
-def build_matrix(
-    table: pa.Table,
-    features: Sequence[str],
-    categorical_encodings: Mapping[str, Sequence[str]],
-) -> np.ndarray:
-    """
-    WHAT: Builds the float32 feature matrix in the frozen feature order.
-
-    WHY: XGBoost treats NaN as missing, so a missing value stays NaN rather than being imputed to a
-    number that claims to be observed.
-
-    Raises:
-        ValueError: If a value of a categorical feature is not in the frozen encoding.
-    """
-    row_count = table.num_rows
-    matrix = np.empty((row_count, len(features)), dtype=np.float32)
-    encodings = {
-        name: {value: code for code, value in enumerate(values)} for name, values in categorical_encodings.items()
-    }
-    for column_index, name in enumerate(features):
-        if name in encodings:
-            mapping = encodings[name]
-            encoded = np.full(row_count, np.nan, dtype=np.float64)
-            for row_index, value in enumerate(table[name].to_pylist()):
-                if value is None:
-                    continue
-                code = mapping.get(str(value))
-                if code is None:
-                    raise ValueError(f"categorical value {value!r} in {name!r} is not in the frozen encoding")
-                encoded[row_index] = code
-            matrix[:, column_index] = encoded.astype(np.float32)
-            continue
-        values = table[name].cast(pa.float64()).to_numpy(zero_copy_only=False)
-        matrix[:, column_index] = values.astype(np.float32)
-    return matrix
 
 
 def target_labels(table: pa.Table) -> np.ndarray:

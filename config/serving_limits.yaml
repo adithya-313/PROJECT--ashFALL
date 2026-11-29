@@ -22,3 +22,7 @@ overload_max_in_flight:
   derived_from: 'largest swept in-flight level on cpu with p99 <= decision_timeout_ms
     (14.638 ms); report source: reports/latency/level_19_triton_round_trip_cpu.json
     sha256:3c7da5e65164c9ac1af6d06b26e6020cbf17bdaa72d12a3f66ec7d3ffd2c231b'
+payment_scorer_triton_http_url:
+  value: localhost:8003
+  label: policy
+  derived_from: docker-compose triton port mapping

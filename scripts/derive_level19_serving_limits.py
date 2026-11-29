@@ -1,5 +1,6 @@
 """
-WHAT: Derives Level 19 production serving limits and timeout configuration from latency benchmark reports.
+WHAT: Derives Level 19 production serving limits, timeout configuration and the payment scorer's Triton
+address from latency benchmark reports.
 Reads the three measured latency reports (non-scoring stages, Triton CPU round-trip, and Triton GPU round-trip)
 and config/evaluation.yaml, computes device selection, safety margin, decision timeout, and maximum in-flight
 overload limits, and writes config/serving_limits.yaml.
@@ -20,6 +21,10 @@ from typing import Any
 import yaml
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
+
+#: Where the payment decision path calls Triton from the host. docker-compose.yml publishes the triton
+#: service's HTTP port 8000 on host port 8003, because host port 8000 belongs to the FastAPI service.
+PAYMENT_SCORER_TRITON_HTTP_URL: str = "localhost:8003"
 
 
 def compute_file_sha256(path: Path) -> str:
@@ -259,6 +264,11 @@ def derive_serving_limits(
             "value": overload_max_in_flight,
             "label": "derived",
             "derived_from": f"{overload_formula}; report source: {chosen_source} sha256:{chosen_sha}",
+        },
+        "payment_scorer_triton_http_url": {
+            "value": PAYMENT_SCORER_TRITON_HTTP_URL,
+            "label": "policy",
+            "derived_from": "docker-compose triton port mapping",
         },
     }
 

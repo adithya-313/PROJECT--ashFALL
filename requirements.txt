@@ -55,6 +55,9 @@ opentelemetry-sdk==1.24.0
 opentelemetry-instrumentation-fastapi==0.45b0
 opentelemetry-exporter-otlp-proto-http==1.24.0
 
+# tritonclient[http] — the Triton HTTP client for the Level 19 payment decision path; dry-run trial T1 showed it fits the OpenTelemetry pins (same version as the grpc client in requirements-ml.txt)
+tritonclient[http]==2.68.0
+
 # --- Lint and type checking ---
 
 # ruff — a fast Python linter. Checks for style errors, unused imports, and formatting issues.
