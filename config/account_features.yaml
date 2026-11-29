@@ -144,6 +144,35 @@ account_features:
     reason: "Watermark advance slack in seconds when consumer or poller is idle."
     derived_from: "Level 15c ingestion watermark contract"
 
+  live_pipeline_poll_interval_seconds:
+    label: policy
+    value: 0.1
+    reason: "Bounded watermark staleness without busy waiting (architect range 0.05-0.2 s)."
+    derived_from: "Level 19d architect ruling"
+
+  replay_payee_risk_scoring:
+    label: policy
+    value: false
+    reason: "Replay calls the same day-close step behind this switch, default false, so replay output stays byte-identical (rule 27)."
+    derived_from: "Level 19d architect ruling"
+
+  payee_risk_account_model:
+    label: policy
+    value: "run_a"
+    reason: "Account model for payee_risk = Run A only (Triton mule_account_xgb, raw probability, A-055 scale). Per-bank switch exists; value run_b raises ValueError."
+    derived_from: "Level 19d architect ruling"
+
+  payee_risk_triton_http_url:
+    label: policy
+    value: "localhost:8003"
+    derived_from: "docker-compose triton port mapping 8003:8000 (Level 19d)"
+
+  payee_risk_lock_ttl_seconds:
+    label: policy
+    value: 120
+    reason: "Distributed lease duration in seconds for Redis day-close lock per run+bank+day."
+    derived_from: "A-075 policy: lock must outlast one day-close run; crash recovery within 2 minutes; checked against the measured day-close duration (Commit 3)"
+
 account_snapshots:
   full_interval_days:
     value: 7

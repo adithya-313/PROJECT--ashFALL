@@ -1330,3 +1330,16 @@ Sealed Run B outputs, recorded before opening: `runs/full/run_b320/stages/final_
 | Disclosure | Written before any warn threshold or rules fallback number is computed. |
 | Results exist? | No results computed at the time of writing. |
 
+## A-075
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-11-29 |
+| Issue IDs | None |
+| Issue IDs v2 | None |
+| Files | `docs/research/amendments.md`, `config/account_features.yaml` |
+| What changed | Architectural specification for the Level 19d payee-risk store and live bank feature pipeline: (a) Account model for payee_risk = Run A only (Triton mule_account_xgb, raw probability, A-055 scale). Per-bank switch exists; value run_b raises ValueError "Run B is not served" (no export; payment v2 learned Run A scores). (b) Payee-risk store: Redis key {key_prefix}:{run_id}:{bank_id}:payee_risk:{account_id} (key_prefix = the existing account_features key_prefix) holding the last two account-days as (snapshot_time, raw_score, rules_fired). Read picks the newest snapshot_time strictly before decision_time; missing key or no earlier entry = unknown (NaN + REASON_NO_PRIOR_DAY), never 0. Redis is the fast copy; Postgres account_snapshots stay the record. (c) Day-close step (features/): select_daily_snapshot_accounts -> write_account_snapshots -> Triton HTTP scoring in batches of at most the model's max_batch_size (read from serving/model_repository/mule_account_xgb/config.pbtxt) -> rules fired count (load_serving_rules_config + evaluate_rules on the same feature_values) -> payee_risk keys; Redis lock per run+bank+day so it runs once. If Triton fails, the step raises, writes no keys, and the day stays retryable; old keys stay. The lock only prevents duplicate work: snapshot rows are written ON CONFLICT on their primary key (migrations/0014 line 18, features/account_snapshots.py line 413) and payee-risk writes replace the same snapshot_time, so an overlapping second run rewrites the same data instead of duplicating it. (d) Live mode: a bank feature pipeline loop run by the live driver (never the API), polling every live_pipeline_poll_interval_seconds = 0.1, label: policy, reason: bounded watermark staleness without busy waiting (architect range 0.05-0.2 s). Replay calls the same day-close step behind replay_payee_risk_scoring, default false, so replay output stays byte-identical (rule 27). |
+| Why | Enables low-latency serving of payee risk for payment decision evaluations under Level 19 serving limits without running real-time feature computation across receiver accounts, while preserving replay determinism and ensuring live-mode watermark progression. |
+| Disclosure | Pre-registration of the payee-risk store data structures, day-close sequence, and configuration settings before implementation. |
+| Results exist? | No results computed at the time of writing. |
+
