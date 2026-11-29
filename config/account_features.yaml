@@ -162,6 +162,11 @@ account_features:
     reason: "Account model for payee_risk = Run A only (Triton mule_account_xgb, raw probability, A-055 scale). Per-bank switch exists; value run_b raises ValueError."
     derived_from: "Level 19d architect ruling"
 
+  payee_risk_triton_http_url:
+    label: policy
+    value: "localhost:8003"
+    derived_from: "docker-compose triton port mapping 8003:8000 (Level 19d)"
+
   payee_risk_lock_ttl_seconds:
     label: policy
     value: 120

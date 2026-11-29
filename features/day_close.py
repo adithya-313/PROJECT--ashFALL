@@ -46,6 +46,7 @@ __all__ = [
     "PayeeRiskScorer",
     "TritonAccountScorer",
     "account_score_matrix",
+    "build_payee_risk_scorer",
     "close_bank_day",
     "load_triton_account_max_batch_size",
     "payee_risk_lock_key",
@@ -254,6 +255,28 @@ class TritonAccountScorer:
                 f"Triton returned {len(scores)} scores for {len(rows)} rows from model {self._model_name!r}"
             )
         return scores
+
+
+def build_payee_risk_scorer(
+    settings: AccountFeaturesSettings | None = None,
+) -> TritonAccountScorer:
+    """
+    WHAT: Builds the Triton HTTP scorer the live bank pipeline uses for day-close scoring.
+
+    WHY: A-075 (d): the live pipeline holds one scorer for its whole run, and that scorer's address is
+    the configured payee_risk_triton_http_url, so the production address lives in config and not in code.
+
+    Args:
+        settings: Account feature settings; defaults to the repository configuration.
+
+    Returns:
+        A scorer pointed at the configured Triton HTTP endpoint.
+
+    Raises:
+        ValueError: If the configured endpoint is empty.
+    """
+    acct_settings = get_default_settings() if settings is None else settings
+    return TritonAccountScorer(acct_settings.payee_risk_triton_http_url)
 
 
 @dataclass(frozen=True)

@@ -15,6 +15,7 @@ import features.day_close as day_close
 from features.account_snapshots import account_feature_names
 from features.day_close import (
     account_score_matrix,
+    build_payee_risk_scorer,
     close_bank_day,
     load_triton_account_max_batch_size,
     stored_snapshot_features,
@@ -255,3 +256,21 @@ async def test_close_bank_day_lock_held_does_nothing(monkeypatch: pytest.MonkeyP
     assert result.accounts_scored == 0
     assert calls == []
     assert client.get(lock_key) == b"other-worker"
+
+
+def test_live_pipeline_scorer_uses_the_configured_triton_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The live pipeline's scorer is pointed at the address read from account_features.yaml."""
+    created: list[str] = []
+
+    class RecordingScorer:
+        def __init__(self, url: str) -> None:
+            created.append(url)
+
+    monkeypatch.setattr(day_close, "TritonAccountScorer", RecordingScorer)
+
+    scorer = build_payee_risk_scorer()
+
+    assert created == [day_close.get_default_settings().payee_risk_triton_http_url]
+    assert isinstance(scorer, RecordingScorer)

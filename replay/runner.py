@@ -940,6 +940,36 @@ async def pace_step(
     return pace
 
 
+def payee_risk_triton_endpoint(
+    override: str | None, settings: AccountFeaturesSettings
+) -> str:
+    """
+    WHAT: Returns the Triton HTTP endpoint used for day-close payee-risk scoring.
+
+    WHY: A-075 (d) keeps the address in config (payee_risk_triton_http_url). The explicit argument is
+    only an override for a server published somewhere else; an empty answer is refused rather than
+    replaced by a guessed address.
+
+    Args:
+        override: Explicit endpoint from the caller, or None to use the configured address.
+        settings: Account feature settings holding the configured endpoint.
+
+    Returns:
+        host:port of the Triton HTTP server.
+
+    Raises:
+        ValueError: If there is no override and no configured address.
+    """
+    if override is not None and override:
+        return override
+    if not settings.payee_risk_triton_http_url:
+        raise ValueError(
+            "no Triton HTTP endpoint for payee-risk scoring: pass payee_risk_triton_url "
+            "or set payee_risk_triton_http_url in config/account_features.yaml"
+        )
+    return settings.payee_risk_triton_http_url
+
+
 async def _snapshot_completed_day(
     drain_conn: asyncpg.Connection,
     boundary: datetime,
@@ -1316,20 +1346,17 @@ async def run_replay(
 
         # A-075 (d): the day-close scoring is behind replay_payee_risk_scoring, default false, so the
         # default replay path above stays exactly as it was. When it is on, the run needs a Triton HTTP
-        # endpoint; it is never guessed, and one scorer (one client) is reused for the whole run.
+        # endpoint: the configured payee_risk_triton_http_url, or an explicit override, and one scorer
+        # (one client) is reused for the whole run.
         payee_risk_scoring = acct_cfg.replay_payee_risk_scoring
         payee_risk_scorer: Any = None
         payee_rules: Any = None
         if payee_risk_scoring:
-            if payee_risk_triton_url is None or not payee_risk_triton_url:
-                raise ValueError(
-                    "replay_payee_risk_scoring is true but payee_risk_triton_url was not given; "
-                    "pass the Triton HTTP endpoint (host:port) to run_replay"
-                )
+            endpoint = payee_risk_triton_endpoint(payee_risk_triton_url, acct_cfg)
             from decisions.rules_config import load_serving_rules_config
             from features.day_close import TritonAccountScorer
 
-            payee_risk_scorer = TritonAccountScorer(payee_risk_triton_url)
+            payee_risk_scorer = TritonAccountScorer(endpoint)
             payee_rules = load_serving_rules_config()
 
         decisions_sent = 0

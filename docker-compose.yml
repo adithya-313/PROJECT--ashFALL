@@ -170,10 +170,11 @@ services:
     # (Earlier this mounted the whole models/ folder, but Triton would have treated every sub-folder there as a model.)
     command: tritonserver --model-repository=/models
     ports:
-      # gRPC (inference requests) and Prometheus metrics. The HTTP port (8000 inside the container) is
-      # deliberately NOT published: host port 8000 already belongs to the FastAPI service.
+      # gRPC (inference requests) and Prometheus metrics. HTTP (port 8000 inside the container) is
+      # published on host 8003, because host port 8000 already belongs to the FastAPI service.
       - "8001:8001"
       - "8002:8002"
+      - "8003:8000"
     profiles:
       - serving
       - gpu

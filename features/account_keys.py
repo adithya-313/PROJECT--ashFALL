@@ -36,6 +36,8 @@ class AccountFeaturesSettings:
         run_id_hex_length: Required character length of simulation run identifiers.
         account_event_batch_size: Maximum rows read per table poll of bank_account_events.
         account_event_overlap_rows: Tail overlap rows re-read on every poll to prevent commit skips.
+        payee_risk_triton_http_url: host:port of the Triton HTTP server that scores the day-close step.
+            The config file must carry it; it is empty only when a caller builds settings by hand.
     """
 
     windows_seconds: tuple[int, ...]
@@ -61,6 +63,7 @@ class AccountFeaturesSettings:
     replay_payee_risk_scoring: bool = False
     payee_risk_account_model: str = "run_a"
     payee_risk_lock_ttl_seconds: int = 120
+    payee_risk_triton_http_url: str = ""
 
     @property
     def expiry_seconds(self) -> int:
@@ -159,6 +162,10 @@ def load_account_features_settings(config_path: Path | None = None) -> AccountFe
     payee_risk_lock_ttl_seconds = int(
         block.get("payee_risk_lock_ttl_seconds", {}).get("value", 120)
     )
+    # Read the key itself: a missing payee_risk_triton_http_url block must fail loudly, not fall back.
+    payee_risk_triton_http_url = str(block["payee_risk_triton_http_url"]["value"]).strip()
+    if not payee_risk_triton_http_url:
+        raise ValueError(f"payee_risk_triton_http_url cannot be empty in {config_path}")
 
     return AccountFeaturesSettings(
         windows_seconds=windows_seconds,
@@ -184,6 +191,7 @@ def load_account_features_settings(config_path: Path | None = None) -> AccountFe
         replay_payee_risk_scoring=replay_payee_risk_scoring,
         payee_risk_account_model=payee_risk_account_model,
         payee_risk_lock_ttl_seconds=payee_risk_lock_ttl_seconds,
+        payee_risk_triton_http_url=payee_risk_triton_http_url,
     )
 
 
