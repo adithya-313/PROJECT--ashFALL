@@ -33,6 +33,7 @@ import xgboost
 import yaml
 
 from decisions.mule_account_model import load_mule_model_config
+from decisions.payment_encoding import build_matrix
 from evaluation.dataset_truth_join import join_truth
 from evaluation.hyperparameter_search import OptunaSearchResult, run_optuna_search
 from evaluation.level17_scoring import MULE_ROLES
@@ -337,43 +338,6 @@ def load_validation_roles(
         if not isinstance(role, str) or not role:
             raise ValueError("validation truth holds a payment without a receiver role")
     return roles
-
-
-def build_matrix(
-    table: pa.Table,
-    features: Sequence[str],
-    categorical_encodings: Mapping[str, Sequence[str]],
-) -> np.ndarray:
-    """
-    WHAT: Builds the float32 feature matrix in the frozen feature order.
-
-    WHY: XGBoost treats NaN as missing, so a missing value stays NaN rather than being imputed to a
-    number that claims to be observed.
-
-    Raises:
-        ValueError: If a value of a categorical feature is not in the frozen encoding.
-    """
-    row_count = table.num_rows
-    matrix = np.empty((row_count, len(features)), dtype=np.float32)
-    encodings = {
-        name: {value: code for code, value in enumerate(values)} for name, values in categorical_encodings.items()
-    }
-    for column_index, name in enumerate(features):
-        if name in encodings:
-            mapping = encodings[name]
-            encoded = np.full(row_count, np.nan, dtype=np.float64)
-            for row_index, value in enumerate(table[name].to_pylist()):
-                if value is None:
-                    continue
-                code = mapping.get(str(value))
-                if code is None:
-                    raise ValueError(f"categorical value {value!r} in {name!r} is not in the frozen encoding")
-                encoded[row_index] = code
-            matrix[:, column_index] = encoded.astype(np.float32)
-            continue
-        values = table[name].cast(pa.float64()).to_numpy(zero_copy_only=False)
-        matrix[:, column_index] = values.astype(np.float32)
-    return matrix
 
 
 def target_labels(table: pa.Table) -> np.ndarray:
