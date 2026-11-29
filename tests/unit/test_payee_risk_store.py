@@ -3,6 +3,7 @@ File: tests/unit/test_payee_risk_store.py
 Purpose: Unit tests for Redis payee-risk store and model switch resolution under A-075.
 """
 
+import json
 import math
 from datetime import datetime, timezone
 
@@ -11,6 +12,7 @@ import pytest
 
 from decisions.payee_visibility import REASON_NO_PRIOR_DAY
 from features.payee_risk_store import (
+    make_payee_risk_key,
     read_payee_risk,
     resolve_payee_risk_account_model,
     write_payee_risk,
@@ -133,6 +135,28 @@ def test_keys_of_bank_b_are_never_read_for_bank_a():
     assert math.isnan(score_b1)
     assert rules_b1 is None
     assert reason_b1 == REASON_NO_PRIOR_DAY
+
+
+def test_malformed_entry_raises_naming_the_key():
+    """Verifies a stored entry that is not a dict with snapshot_time raises ValueError naming the key."""
+    client = fakeredis.FakeRedis()
+    run_id = "run_001"
+    bank_id = "bank_0"
+    account_id = "acc_malformed"
+    dec_time = datetime(2026, 11, 29, 12, 0, 0, tzinfo=timezone.utc)
+    key = make_payee_risk_key(run_id, bank_id, account_id)
+
+    # A dict without snapshot_time is not a readable account-day entry.
+    client.set(key, json.dumps([{"raw_score": 0.5, "rules_fired": 1}]))
+    with pytest.raises(ValueError, match="Malformed payee-risk entry") as excinfo:
+        read_payee_risk(client, run_id, bank_id, account_id, dec_time)
+    assert key in str(excinfo.value)
+
+    # So is an entry that is not a dict at all.
+    client.set(key, json.dumps(["not-a-dict"]))
+    with pytest.raises(ValueError, match="Malformed payee-risk entry") as excinfo:
+        read_payee_risk(client, run_id, bank_id, account_id, dec_time)
+    assert key in str(excinfo.value)
 
 
 def test_resolve_payee_risk_account_model():

@@ -226,13 +226,19 @@ def read_payee_risk(
     if not isinstance(entries, list):
         return (math.nan, None, REASON_NO_PRIOR_DAY)
 
-    # Filter for entries strictly earlier than decision_time
+    # Filter for entries strictly earlier than decision_time. A stored entry that is not a dict with a
+    # snapshot_time cannot be interpreted, so it is refused by name instead of being skipped: skipping
+    # would quietly make the payee look like it had no prior account-day.
     prior_entries: list[dict[str, Any]] = []
     for item in entries:
-        if isinstance(item, dict) and "snapshot_time" in item:
-            item_dt = _parse_iso_datetime(item["snapshot_time"])
-            if item_dt < dec_dt:
-                prior_entries.append(item)
+        if not isinstance(item, dict) or "snapshot_time" not in item:
+            raise ValueError(
+                f"Malformed payee-risk entry under Redis key {key!r}: "
+                f"expected a dict with 'snapshot_time', got {item!r}"
+            )
+        item_dt = _parse_iso_datetime(item["snapshot_time"])
+        if item_dt < dec_dt:
+            prior_entries.append(item)
 
     if not prior_entries:
         return (math.nan, None, REASON_NO_PRIOR_DAY)
