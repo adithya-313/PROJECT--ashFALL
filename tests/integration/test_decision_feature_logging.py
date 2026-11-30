@@ -6,7 +6,7 @@ WHAT: Integration tests for /v1/decisions feature logging.
 
 WHY: Verifies:
 1. Feature logging is disabled by default;
-2. When enabled, inserts canonical M1 features into bank_feature_log;
+2. When enabled, inserts canonical M1 features into feature_log;
 3. Atomic transaction rollback if feature log insert fails (Sabotage S4);
 4. Idempotent replay does not duplicate feature log rows;
 5. Tenant isolation under RLS.

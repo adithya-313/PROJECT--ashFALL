@@ -158,7 +158,7 @@ async def record_decision(
     WHAT: Executes the business logic for recording a bank payment decision evaluation request.
     It inserts a record into bank_decision_requests with the bank's configured operating mode
     and returns an unscored evaluation decision response. When decision_feature_logging_enabled
-    is configured, also records point-in-time canonical features in bank_feature_log atomically.
+    is configured, also records point-in-time canonical features in feature_log atomically.
 
     WHY: Moves the decision write logic from the HTTP router into a reusable service function
     callable both by the HTTP route and in-process simulation connectors.
