@@ -139,6 +139,111 @@ async def run_idempotent_operation(
             return IdempotentOutcome(status=status, body=body, replayed=False)
 
 
+async def compute_decision_features(
+    bank_id: str,
+    request: DecisionRequest,
+    *,
+    redis_client: Any = None,
+    decision_clock: Any = None,
+    settings: AccountFeaturesSettings | None = None,
+    screener: RegistryScreener | None = None,
+    dpip_key: str | None = None,
+    registry: RegistryGateway | None = None,
+    run_scoped_watermarks: bool = False,
+    feature_logging_enabled: bool | None = None,
+) -> FeatureLogRow | None:
+    """
+    WHAT: Builds the feature_log row for one decision request, or returns None when feature logging is off.
+
+    WHY: A-076 (e) puts the feature step before the decision transaction. Every read this step needs (Redis and the
+    registry) is independent of the bank-scoped transaction, so both transports build the row out here and hand it
+    to record_decision. A duplicate payment then costs a discarded feature row, never a second stored row.
+
+    Args:
+        bank_id: Commercial bank identifier.
+        request: Validated DecisionRequest model.
+        redis_client: Optional Redis client for watermark and account feature lookups.
+        decision_clock: Optional clock instance for evaluation timestamp.
+        settings: Optional AccountFeaturesSettings.
+        screener: Optional RegistryScreener instance.
+        dpip_key: Optional explicit DPIP HMAC key for registry screening.
+        registry: Optional RegistryGateway. With it and a DPIP key, the registry questions are asked on this
+            event loop through the shared connection pool before the features are computed in a worker thread.
+        run_scoped_watermarks: Whether to read run-scoped watermarks.
+        feature_logging_enabled: Optional override for config.decision_feature_logging_enabled.
+
+    Returns:
+        The FeatureLogRow to insert, or None when feature logging is disabled.
+    """
+    should_log_features = (
+        feature_logging_enabled
+        if feature_logging_enabled is not None
+        else config.decision_feature_logging_enabled
+    )
+    if not should_log_features:
+        return None
+
+    clk = decision_clock if decision_clock is not None else WallClock()
+    try:
+        arrival_cutoff = None
+        row_screener = screener
+        if registry is not None and dpip_key and redis_client is not None:
+            # (a) the blocking Redis work in a worker thread, (b) the registry questions on this event
+            # loop through the shared pool, (c) the features in a worker thread, from the answers.
+            prepared = await asyncio.to_thread(
+                prepare_registry_questions,
+                redis_client,
+                bank_id,
+                request,
+                dpip_key,
+                settings,
+                run_scoped_watermarks=run_scoped_watermarks,
+            )
+            if prepared is not None:
+                arrival_cutoff, questions = prepared
+                answers = await prefetch_registry_answers(
+                    registry.client_for(bank_id, extract_run_id(request.payment_id)),
+                    questions,
+                    registry.registry_timeout_seconds,
+                )
+                row_screener = PrefetchedScreener(answers)
+        return await asyncio.to_thread(
+            compute_decision_row,
+            redis_client=redis_client,
+            bank_id=bank_id,
+            request=request,
+            clock=clk,
+            settings=settings,
+            screener=row_screener,
+            dpip_key=dpip_key,
+            arrival_cutoff=arrival_cutoff,
+            run_scoped_watermarks=run_scoped_watermarks,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Failed to compute decision features for payment %s on bank %s: %s",
+            request.payment_id,
+            bank_id,
+            exc,
+        )
+        return FeatureLogRow(
+            bank_id=bank_id,
+            payment_id=request.payment_id,
+            run_id=extract_run_id(request.payment_id),
+            account_id=request.sender_account_id,
+            decision_time=request.event_time,
+            decided_at=clk.now_ist(),
+            arrival_cutoff=None,
+            watermark_lag_ms=None,
+            status="error",
+            feature_values={name: None for name in canonical_feature_names()},
+            missing_request_fields=[],
+            registry_answers=[],
+            error_type=type(exc).__name__,
+            error_message=str(exc),
+        )
+
+
 async def record_decision(
     connection: asyncpg.Connection,
     bank_id: str,
@@ -171,7 +276,8 @@ async def record_decision(
         decision_clock: Optional clock instance for evaluation timestamp.
         settings: Optional AccountFeaturesSettings.
         screener: Optional RegistryScreener instance.
-        feature_row: Pre-computed FeatureLogRow to insert (if computed prior to transaction).
+        feature_row: FeatureLogRow built by compute_decision_features before the transaction (A-076 (e)); when it is
+            None, the row is built here first, which is what direct callers outside the two transports still do.
         dpip_key: Optional explicit DPIP HMAC key for registry screening.
         registry: Optional RegistryGateway. With it and a DPIP key, the registry questions are asked on this
             event loop through the shared connection pool before the features are computed in a worker thread.
@@ -200,75 +306,24 @@ async def record_decision(
             raise
         raise ApiError(409, "payment_already_decided", "A decision was already requested for this payment") from error
 
-    should_log_features = (
-        feature_logging_enabled
-        if feature_logging_enabled is not None
-        else config.decision_feature_logging_enabled
-    )
-    if should_log_features:
-        row = feature_row
-        if row is None:
-            clk = decision_clock if decision_clock is not None else WallClock()
-            try:
-                arrival_cutoff = None
-                row_screener = screener
-                if registry is not None and dpip_key and redis_client is not None:
-                    # (a) the blocking Redis work in a worker thread, (b) the registry questions on this event
-                    # loop through the shared pool, (c) the features in a worker thread, from the answers.
-                    prepared = await asyncio.to_thread(
-                        prepare_registry_questions,
-                        redis_client,
-                        bank_id,
-                        request,
-                        dpip_key,
-                        settings,
-                        run_scoped_watermarks=run_scoped_watermarks,
-                    )
-                    if prepared is not None:
-                        arrival_cutoff, questions = prepared
-                        answers = await prefetch_registry_answers(
-                            registry.client_for(bank_id, extract_run_id(request.payment_id)),
-                            questions,
-                            registry.registry_timeout_seconds,
-                        )
-                        row_screener = PrefetchedScreener(answers)
-                row = await asyncio.to_thread(
-                    compute_decision_row,
-                    redis_client=redis_client,
-                    bank_id=bank_id,
-                    request=request,
-                    clock=clk,
-                    settings=settings,
-                    screener=row_screener,
-                    dpip_key=dpip_key,
-                    arrival_cutoff=arrival_cutoff,
-                    run_scoped_watermarks=run_scoped_watermarks,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Failed to compute decision features for payment %s on bank %s: %s",
-                    request.payment_id,
-                    bank_id,
-                    exc,
-                )
-                row = FeatureLogRow(
-                    bank_id=bank_id,
-                    payment_id=request.payment_id,
-                    run_id=extract_run_id(request.payment_id),
-                    account_id=request.sender_account_id,
-                    decision_time=request.event_time,
-                    decided_at=clk.now_ist(),
-                    arrival_cutoff=None,
-                    watermark_lag_ms=None,
-                    status="error",
-                    feature_values={name: None for name in canonical_feature_names()},
-                    missing_request_fields=[],
-                    registry_answers=[],
-                    error_type=type(exc).__name__,
-                    error_message=str(exc),
-                )
-        if row is not None:
-            await insert_feature_log_row(connection, row)
+    row = feature_row
+    if row is None:
+        # Direct callers (showcase, benchmarks, tests) may not have built the row yet; the transports build it
+        # before the transaction through compute_decision_features (A-076 (e)).
+        row = await compute_decision_features(
+            bank_id,
+            request,
+            redis_client=redis_client,
+            decision_clock=decision_clock,
+            settings=settings,
+            screener=screener,
+            dpip_key=dpip_key,
+            registry=registry,
+            run_scoped_watermarks=run_scoped_watermarks,
+            feature_logging_enabled=feature_logging_enabled,
+        )
+    if row is not None:
+        await insert_feature_log_row(connection, row)
 
     response = DecisionResponse(
         payment_id=request.payment_id,
@@ -624,18 +679,25 @@ class InProcessBankClient:
             if dpip_key is None and config.dpip_participant_key is not None:
                 dpip_key = config.dpip_participant_key.get_secret_value()
 
+            # A-076 (e): build the feature row before the idempotency call, exactly like the HTTP route does.
+            feature_row = await compute_decision_features(
+                self._bank_id,
+                decision_model,
+                redis_client=self._redis_client,
+                decision_clock=self._decision_clock,
+                settings=self._settings,
+                screener=self._screener,
+                dpip_key=dpip_key,
+                run_scoped_watermarks=self._run_scoped_watermarks,
+                feature_logging_enabled=self._decision_feature_logging,
+            )
+
             async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
                 return await record_decision(
                     connection,
                     self._bank_id,
                     decision_model,
-                    redis_client=self._redis_client,
-                    decision_clock=self._decision_clock,
-                    settings=self._settings,
-                    screener=self._screener,
-                    dpip_key=dpip_key,
-                    run_scoped_watermarks=self._run_scoped_watermarks,
-                    feature_logging_enabled=self._decision_feature_logging,
+                    feature_row=feature_row,
                 )
 
         elif path == "/v1/transactions":
