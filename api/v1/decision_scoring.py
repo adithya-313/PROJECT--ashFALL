@@ -54,6 +54,9 @@ logger = get_logger(__name__)
 #: defined next to it in decisions/payment_scorer.py.
 PAYEE_RISK_ERROR = "payee_risk_error"
 FEATURE_ERROR = "feature_error"
+#: A row with no ingestion watermark holds no computed features, so the model has nothing to read (A-076 (h)).
+#: It keeps its own value, counted apart from the error rows that also answer through the rules.
+FEATURE_NO_WATERMARK = "no_watermark"
 
 #: The per-bank switch, read once when the module loads (the same pattern as POLICY in api/v1/models.py).
 #: config/bank_api.yaml is baked into the image and a decision must never pay for a config file read on
@@ -245,7 +248,9 @@ async def decide_for_transaction(
         1. "unscored" answers immediately; nothing is read and nothing is called.
         2. Read the payee view; a Redis error or a missing client answers through the rules with
            payee_risk_error (A-076 (g)).
-        3. A feature row with error status answers through the rules with feature_error.
+        3. A feature row with no_watermark status answers through the rules with no_watermark, and one with
+           error status answers with feature_error; an incomplete_request row still asks the model, which
+           reads the absent optional field as a missing value (A-076 (h)).
         4. decide_payment applies the bank's mode with the A-074 thresholds and the frozen rules.
 
     Raises:
@@ -266,6 +271,10 @@ async def decide_for_transaction(
     if scoring_mode == "models_with_fallback":
         if feature_row is None:
             raise ValueError(f"bank {bank_id!r} runs models_with_fallback but no feature row was built")
+        if feature_row.status == "no_watermark":
+            # No ingestion watermark means no feature was computed at all, so the model has no input row to
+            # score (A-076 (h)): the rules answer and the row's own status is recorded as the reason.
+            return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_NO_WATERMARK)
         if feature_row.status == "error":
             # The model's inputs could not be computed, so the model cannot answer (A-076 (e): features first).
             return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_ERROR)

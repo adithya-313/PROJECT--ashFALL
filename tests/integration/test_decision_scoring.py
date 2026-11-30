@@ -12,18 +12,24 @@ the row. These tests prove, without Triton, that:
 3. a model timeout falls back to the rules with "timeout" recorded;
 4. a Redis error on the payee GET falls back to the rules with "payee_risk_error" recorded;
 5. a duplicate payment id still gets its 409 and leaves exactly one row;
-6. the in-process client answers from the model with no deadline (A-076 (b)) and refuses a live-latency scorer.
+6. the in-process client answers from the model with no deadline (A-076 (b)) and refuses a live-latency scorer;
+7. each feature-row status answers from the one path A-076 (h) names, and an incomplete_request row scores
+   exactly as the frozen model scores it offline.
 """
 
 import asyncio
 import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import asyncpg
 import fakeredis
 import httpx
+import numpy as np
 import orjson
+import pyarrow as pa
 import pytest
 from pydantic import SecretStr
 from redis.exceptions import RedisError
@@ -32,13 +38,21 @@ from api.main import app
 from api.v1 import decision_scoring
 from api.v1.bank_keys import issue_api_key
 from api.v1.bank_scope import bank_scoped_transaction
-from api.v1.bank_service import MODEL_DECISION_REASON, InProcessBankClient, get_bank_mode
+from api.v1.bank_service import (
+    MODEL_DECISION_REASON,
+    InProcessBankClient,
+    compute_decision_features,
+    get_bank_mode,
+)
+from api.v1.decision_scoring import decide_for_transaction
+from api.v1.models import DecisionRequest
 from api.v1.signing import sign_outgoing
 from core.config import config
 from core.event_clock import IST, ManualClock
+from decisions.payment_encoding import build_matrix
 from decisions.payment_scorer import DEFAULT_FEATURE_ORDER_PATH, load_payment_feature_order
 from decisions.rules_fallback import FALLBACK_NO_PAYEE_VIEW, RULES_FALLBACK_ACTIVE
-from features.feature_log import read_feature_log_row
+from features.feature_log import canonical_feature_names, read_feature_log_row
 from features.ingest_watermark import (
     POLLER_SOURCES,
     record_payment_watermark,
@@ -57,7 +71,11 @@ PAYEE_ACCOUNT = "acc_recv_2"
 PAYEE_SNAPSHOT_TIME = datetime(2026, 10, 27, 12, 0, 0, tzinfo=IST)
 MODEL_RAW_SCORE = 0.5
 CALIBRATION_FACTOR = 2.0
-
+PAYEE_RAW_SCORE = 0.02
+#: The shipped frozen v2 export Triton serves. *.onnx is gitignored, so the offline-parity test skips without it.
+MODEL_PATH = (
+    Path(__file__).resolve().parents[2] / "serving" / "model_repository" / "mule_payment_xgb" / "1" / "model.onnx"
+)
 
 
 class FakePaymentScorer:
@@ -187,7 +205,7 @@ def _switch_bank_mode(monkeypatch: pytest.MonkeyPatch, bank_id: str, mode: str) 
     monkeypatch.setitem(decision_scoring.DECISION_SCORING_MODES, bank_id, mode)
 
 
-def _seed_payee_risk(env: dict[str, Any], rules_fired: int, raw_score: float = 0.02) -> None:
+def _seed_payee_risk(env: dict[str, Any], rules_fired: int, raw_score: float = PAYEE_RAW_SCORE) -> None:
     """WHAT: Writes the payee's last account-day into the day-close store, which is what the day-close step writes."""
     write_payee_risk(
         env["redis_client"],
@@ -466,3 +484,168 @@ async def test_in_process_client_refuses_a_time_limited_scorer(env) -> None:
         payment_calibrator=FakeCalibrator(),
     )
     assert client._payment_scorer is permissive
+
+
+class NativeOfflineScorer:
+    """
+    WHAT: The real frozen v2 ONNX model, run on this machine instead of Triton.
+
+    WHY: The incomplete_request routing must leave the payment's absent optional field exactly as the model sees it
+    offline. A fake score could not show whether the serving path dropped or imputed that value.
+    """
+
+    def __init__(self) -> None:
+        import onnxruntime
+
+        order = load_payment_feature_order(DEFAULT_FEATURE_ORDER_PATH)
+        self.feature_names = tuple(order["features"])
+        self.categorical_encodings = {
+            name: list(values) for name, values in order["categorical_encodings"].items()
+        }
+        self.enforces_latency_limits = False
+        self.session: Any = onnxruntime.InferenceSession(str(MODEL_PATH), providers=["CPUExecutionProvider"])
+        self.calls = 0
+
+    async def score(self, matrix: Any) -> list[float]:
+        """WHAT: Returns the frozen model's raw probability (column 1) for each row, exactly as Triton serves it."""
+        self.calls += 1
+        probabilities = self.session.run(["probabilities"], {"input": np.asarray(matrix, dtype=np.float32)})[0]
+        return [float(row[1]) for row in probabilities]
+
+
+async def test_feature_status_routes_each_row(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: One constructed row per feature status answers from the path A-076 (h) names, with its own reason.
+
+    WHY: no_watermark must not be folded into feature_error (its count is reported apart), incomplete_request must
+    still ask the model, and only those two rows may reach the scorer.
+    """
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer()
+
+    payment_id = f"{RUN_ID}-score-status"
+    payload = _decision_payload(payment_id)
+    request = DecisionRequest.model_validate(payload)
+    incomplete_payload = {name: value for name, value in payload.items() if name != "payee_type"}
+
+    ok_row = await compute_decision_features(
+        "bank_0",
+        request,
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        feature_logging_enabled=True,
+    )
+    incomplete_row = await compute_decision_features(
+        "bank_0",
+        DecisionRequest.model_validate(incomplete_payload),
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        feature_logging_enabled=True,
+    )
+    assert ok_row is not None and ok_row.status == "ok"
+    assert incomplete_row is not None and incomplete_row.status == "incomplete_request"
+
+    all_none = {name: None for name in canonical_feature_names()}
+    rows = {
+        "ok": ok_row,
+        "incomplete_request": incomplete_row,
+        "no_watermark": replace(
+            ok_row,
+            status="no_watermark",
+            arrival_cutoff=None,
+            watermark_lag_ms=None,
+            feature_values=all_none,
+        ),
+        "error": replace(
+            ok_row,
+            status="error",
+            arrival_cutoff=None,
+            watermark_lag_ms=None,
+            feature_values=all_none,
+            error_type="RuntimeError",
+            error_message="the feature step failed",
+        ),
+    }
+
+    answers: dict[str, tuple[str, str | None]] = {}
+    for status, row in rows.items():
+        verdict = await decide_for_transaction(
+            bank_id="bank_0",
+            request=request,
+            feature_row=row,
+            redis_client=env["redis_client"],
+            scorer=scorer,
+        )
+        answers[status] = (verdict.path, verdict.fallback_reason)
+
+    assert answers == {
+        "ok": ("model", None),
+        "incomplete_request": ("model", None),
+        "no_watermark": ("rules", "no_watermark"),
+        "error": ("rules", "feature_error"),
+    }
+    assert scorer.calls == 2
+
+
+async def test_incomplete_request_scores_exactly_like_the_offline_model(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A request missing its optional payee_type answers from the model with the model's own offline raw score.
+
+    WHY: A-076 (h) keeps incomplete_request on the model path, so the absent field must reach the model as a
+    missing value. The expected score is build_matrix plus the shipped frozen v2 ONNX model run here, so any
+    imputation or dropped column in the serving path changes the score and fails the test.
+    """
+    if not MODEL_PATH.exists():
+        pytest.skip(f"{MODEL_PATH} is gitignored and absent; copy the frozen v2 export into place to run this test")
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = NativeOfflineScorer()
+
+    in_process = InProcessBankClient(
+        pool=env["pool"],
+        bank_id="bank_0",
+        clock=env["clock"],
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        payment_scorer=scorer,
+        payment_calibrator=FakeCalibrator(),
+    )
+
+    payment_id = f"{RUN_ID}-score-incomplete"
+    payload = _decision_payload(payment_id)
+    payload.pop("payee_type")
+    outcome = await in_process.post(
+        "/v1/decisions",
+        orjson.dumps(payload),
+        idempotency_key="idem_score_incomplete",
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "model"
+    # The response is serialized with exclude_none (A-076 (f)), so "no fallback" is an absent field.
+    assert "fallback_reason" not in outcome.body
+    assert scorer.calls == 1
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision_path"] == "model"
+    assert stored["fallback_reason"] is None
+
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        log_row = await read_feature_log_row(scoped, "bank_0", payment_id)
+    assert log_row is not None
+    assert log_row.status == "incomplete_request"
+    assert log_row.missing_request_fields == ["payee_type"]
+
+    values = dict(zip(canonical_feature_names(), log_row.feature_values, strict=True))
+    table = pa.table(
+        {
+            name: pa.array([PAYEE_RAW_SCORE if name == "payee_risk" else values[name]])
+            for name in scorer.feature_names
+        }
+    )
+    matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
+    probabilities = scorer.session.run(["probabilities"], {"input": matrix})[0]
+    assert stored["score_raw"] == float(probabilities[0][1])
