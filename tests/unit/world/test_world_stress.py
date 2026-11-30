@@ -361,7 +361,8 @@ def test_world_card_lists_applied_stress_tests() -> None:
 def test_events_and_manifest_unchanged_by_the_card() -> None:
     """
     WHAT: Asserts that exporting world cards does not modify the contents or schema of events.jsonl or manifest.json.
-    It runs an unlayered tiny simulation and asserts events SHA-256 matches 11C-1 and manifest has no new keys.
+            It runs an unlayered tiny simulation and asserts events SHA-256 matches 11C-1 and the manifest holds exactly
+        the expected keys, which since A-076 (b) include the recorded latency_timeout setting.
 
     WHY: Preserves strict byte-for-byte backwards compatibility across baseline fast-mode export files.
 
@@ -376,7 +377,8 @@ def test_events_and_manifest_unchanged_by_the_card() -> None:
     settings = FastRunSettings(101, 60, 12, 61, "training")
     expected_manifest_keys = [
         "clock_start", "counts", "device_counts", "episode_count", "episode_report",
-        "event_count", "events_file", "events_sha256", "format", "generator", "settings", "world_fingerprint"
+        "event_count", "events_file", "events_sha256", "format", "generator", "latency_timeout", "settings",
+        "world_fingerprint"
     ]
 
     # 2. Read manifest metadata and verify event hash and schema keys.
