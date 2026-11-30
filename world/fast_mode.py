@@ -371,6 +371,9 @@ def build_manifest(
         "world_fingerprint": world_digest,
         "events_file": "events.jsonl",
         "events_sha256": events_sha256,
+        # A-076 (b): offline replay and fast runs never put a time limit on a model call, so every run
+        # manifest says so. Without this line a replay result could be mistaken for latency evidence.
+        "latency_timeout": "off (offline replay)",
         "event_count": len(output.result.events),
         "counts": output.result.counts,
         "device_counts": output.result.device_counts,

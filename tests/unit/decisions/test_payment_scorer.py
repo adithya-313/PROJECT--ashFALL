@@ -157,6 +157,33 @@ class _SlowClient:
         raise AssertionError("a call that was abandoned must not reach this line")
 
 
+class _SlowButAnsweringClient:
+    """WHAT: A stand-in Triton client that answers, but only after longer than the configured deadline."""
+
+    async def infer(self, model_name: str, inputs: list[Any], outputs: list[Any]) -> _Probabilities:
+        """WHAT: Waits three times the decision deadline, then answers with the raw probability 0.5."""
+        await asyncio.sleep((_SETTINGS.decision_timeout_ms / 1000.0) * 3)
+        return _Probabilities([0.5])
+
+
+class _FirstCallGatedClient:
+    """WHAT: A stand-in Triton client that holds only its first call open until the test releases it."""
+
+    def __init__(self) -> None:
+        """WHAT: Creates the two events that mark "the first call started" and "the first call may finish"."""
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.calls = 0
+
+    async def infer(self, model_name: str, inputs: list[Any], outputs: list[Any]) -> _Probabilities:
+        """WHAT: Counts the call, holds the first one open, and answers every call with 0.5."""
+        self.calls += 1
+        if self.calls == 1:
+            self.started.set()
+            await self.release.wait()
+        return _Probabilities([0.5])
+
+
 class _GatedClient:
     """WHAT: A stand-in Triton client that holds its call open until the test releases it."""
 
@@ -411,7 +438,7 @@ async def test_a_triton_or_network_error_falls_back_to_the_rules_as_a_model_erro
 
     WHY: The decision path must survive a dead or failing model server inside the same latency budget.
     """
-    scorer = PaymentScorer(_SETTINGS)
+    scorer = PaymentScorer(_SETTINGS, True)
     client = _RaisingClient(error)
     scorer._client = cast(Any, client)
     verdict = await decide_payment(
@@ -432,7 +459,7 @@ async def test_a_slow_call_falls_back_to_the_rules_as_a_timeout() -> None:
 
     WHY: A decision must answer inside its budget even when the model server is alive but slow.
     """
-    scorer = PaymentScorer(_SETTINGS)
+    scorer = PaymentScorer(_SETTINGS, True)
     scorer._client = cast(Any, _SlowClient())
     verdict = await decide_payment(
         _feature_values(), _visible_view(rules_fired=0), "models_with_fallback", scorer, _THRESHOLDS, _RULES_CONFIG
@@ -440,6 +467,81 @@ async def test_a_slow_call_falls_back_to_the_rules_as_a_timeout() -> None:
     assert verdict.path == "rules"
     assert verdict.fallback_reason == FALLBACK_TIMEOUT
     assert verdict.action == "allow"
+    assert scorer.in_flight == 0
+
+
+@pytest.mark.anyio
+async def test_without_latency_limits_a_slow_call_still_answers_from_the_model() -> None:
+    """
+    WHAT: With enforce_latency_limits=False, a call slower than decision_timeout_ms still answers from the model.
+
+    WHY: A-076 (b): offline replay and fast runs must not let the host clock choose between the model and the
+    rules, because that choice would make replay non-deterministic. So the deadline applies to the live API only.
+    """
+    scorer = PaymentScorer(_SETTINGS, False)
+    scorer._client = cast(Any, _SlowButAnsweringClient())
+    verdict = await decide_payment(
+        _feature_values(), _visible_view(rules_fired=0), "models_with_fallback", scorer, _THRESHOLDS, _RULES_CONFIG
+    )
+    assert verdict.path == "model"
+    assert verdict.fallback_reason is None
+    assert verdict.raw_score is not None
+    assert abs(verdict.raw_score - 0.5) < 1e-6
+    assert scorer.in_flight == 0
+
+
+@pytest.mark.anyio
+async def test_without_latency_limits_a_triton_error_still_falls_back_to_the_rules() -> None:
+    """
+    WHAT: With enforce_latency_limits=False, a Triton error still answers from the rules with "model_error".
+
+    WHY: Turning the deadline off must not turn error handling off. A-076 (b) says model errors still fall back
+    to the rules and are counted on every path, so this stays the same with and without the latency limits.
+    """
+    scorer = PaymentScorer(_SETTINGS, False)
+    client = _RaisingClient(InferenceServerException("model mule_payment_xgb is unavailable"))
+    scorer._client = cast(Any, client)
+    verdict = await decide_payment(
+        _feature_values(), _visible_view(rules_fired=2), "models_with_fallback", scorer, _THRESHOLDS, _RULES_CONFIG
+    )
+    assert verdict.path == "rules"
+    assert verdict.fallback_reason == FALLBACK_MODEL_ERROR
+    assert verdict.action == "hold"
+    assert verdict.raw_score is None
+    assert client.calls == 1
+    assert scorer.in_flight == 0
+
+
+@pytest.mark.anyio
+async def test_without_latency_limits_the_in_flight_cap_does_not_refuse_a_call() -> None:
+    """
+    WHAT: With enforce_latency_limits=False and a cap of one, a second decision runs while the first is open.
+
+    WHY: A-076 (b) removes the overload cap off the live path too. The cap protects a live latency budget, and a
+    replay that refused calls because of how many happened to be open would not be reproducible.
+    """
+    capped_settings = replace(_SETTINGS, overload_max_in_flight=1)
+    scorer = PaymentScorer(capped_settings, False)
+    client = _FirstCallGatedClient()
+    scorer._client = cast(Any, client)
+
+    first = asyncio.create_task(
+        decide_payment(
+            _feature_values(), _visible_view(rules_fired=1), "models_with_fallback", scorer, _THRESHOLDS, _RULES_CONFIG
+        )
+    )
+    await client.started.wait()
+    try:
+        second_verdict = await decide_payment(
+            _feature_values(), _visible_view(rules_fired=1), "models_with_fallback", scorer, _THRESHOLDS, _RULES_CONFIG
+        )
+    finally:
+        client.release.set()
+        first_verdict = await first
+    assert second_verdict.path == "model"
+    assert second_verdict.fallback_reason is None
+    assert client.calls == 2
+    assert first_verdict.path == "model"
     assert scorer.in_flight == 0
 
 
@@ -458,7 +560,7 @@ async def test_overload_at_the_cap_never_calls_triton() -> None:
         overload_max_in_flight=1,
         decision_timeout_ms=_SETTINGS.decision_timeout_ms * 1000,
     )
-    scorer = PaymentScorer(capped_settings)
+    scorer = PaymentScorer(capped_settings, True)
     client = _GatedClient()
     scorer._client = cast(Any, client)
 
@@ -491,7 +593,7 @@ async def test_a_model_answer_is_the_raw_probability_and_the_counter_returns_to_
     WHY: The raw column is the score the A-074 cut-offs were derived on, and a counter left above zero would
     slowly make the scorer refuse every call.
     """
-    scorer = PaymentScorer(_SETTINGS)
+    scorer = PaymentScorer(_SETTINGS, True)
     scorer._client = cast(Any, _FixedClient(0.75))
     verdict = await decide_payment(
         _feature_values(), _visible_view(rules_fired=0), "models_with_fallback", scorer, _THRESHOLDS, _RULES_CONFIG

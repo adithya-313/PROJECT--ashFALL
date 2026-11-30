@@ -345,12 +345,14 @@ class PaymentScorer:
         Triton client binds to the loop that creates it.
     """
 
-    def __init__(self, settings: PaymentServingSettings) -> None:
+    def __init__(self, settings: PaymentServingSettings, enforce_latency_limits: bool) -> None:
         """
         WHAT: Loads the frozen feature order, checks its sha256, and creates the one Triton HTTP client.
 
         Args:
             settings: The Triton address, timeout and in-flight cap from config/serving_limits.yaml.
+            enforce_latency_limits: True on the live API path (timeout + in-flight cap); False on the
+                in-process/replay path (no deadline, no cap). Model errors still surface either way.
 
         Raises:
             ValueError: If the frozen feature order is malformed or its sha256 does not match its
@@ -367,6 +369,7 @@ class PaymentScorer:
         }
         self._timeout_seconds = settings.decision_timeout_ms / 1000.0
         self._overload_max_in_flight = settings.overload_max_in_flight
+        self._enforce_latency_limits = enforce_latency_limits
         self._in_flight = 0
         self._client = triton_http_aio.InferenceServerClient(url=settings.triton_http_url)
 
@@ -397,14 +400,16 @@ class PaymentScorer:
             aiohttp.ClientConnectionError: If the server cannot be reached or the connection drops.
             ValueError: If Triton returns a different number of scores than rows sent.
         """
-        if self._in_flight >= self._overload_max_in_flight:
+        if self._enforce_latency_limits and self._in_flight >= self._overload_max_in_flight:
             raise ScorerOverloadedError(
                 f"payment scorer already has {self._in_flight} of {self._overload_max_in_flight} "
                 "requests in flight"
             )
         self._in_flight += 1
         try:
-            return await asyncio.wait_for(self._infer(matrix), timeout=self._timeout_seconds)
+            if self._enforce_latency_limits:
+                return await asyncio.wait_for(self._infer(matrix), timeout=self._timeout_seconds)
+            return await self._infer(matrix)
         finally:
             self._in_flight -= 1
 
