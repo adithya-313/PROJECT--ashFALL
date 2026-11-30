@@ -12,7 +12,7 @@ the row. These tests prove, without Triton, that:
 3. a model timeout falls back to the rules with "timeout" recorded;
 4. a Redis error on the payee GET falls back to the rules with "payee_risk_error" recorded;
 5. a duplicate payment id still gets its 409 and leaves exactly one row;
-6. the in-process client answers from the model with no deadline (A-076 (b)).
+6. the in-process client answers from the model with no deadline (A-076 (b)) and refuses a live-latency scorer.
 """
 
 import asyncio
@@ -59,6 +59,7 @@ MODEL_RAW_SCORE = 0.5
 CALIBRATION_FACTOR = 2.0
 
 
+
 class FakePaymentScorer:
     """
     WHAT: A stand-in for PaymentScorer that answers every row with one fixed raw score and never calls Triton.
@@ -82,6 +83,7 @@ class FakePaymentScorer:
         self._raw_score = raw_score
         self._delay_seconds = delay_seconds
         self._error = error
+        self.enforces_latency_limits = False
         self.calls = 0
 
     async def score(self, matrix: Any) -> list[float]:
@@ -434,3 +436,33 @@ async def test_in_process_client_models_without_deadline(env, monkeypatch: pytes
     stored = await _read_stored_decision(env, payment_id)
     assert stored["decision_path"] == "model"
     assert stored["fallback_reason"] is None
+
+
+async def test_in_process_client_refuses_a_time_limited_scorer(env) -> None:
+    """
+    WHAT: The in-process client refuses a scorer built with the live deadline, and accepts one built without it.
+
+    WHY: A-076 (b): offline replay must answer deterministically, so a scorer whose answer depends on timing must
+    never reach the in-process path.
+    """
+    enforcing = FakePaymentScorer()
+    enforcing.enforces_latency_limits = True
+
+    with pytest.raises(ValueError, match="enforce_latency_limits=False"):
+        InProcessBankClient(
+            pool=env["pool"],
+            bank_id="bank_0",
+            clock=env["clock"],
+            payment_scorer=enforcing,
+            payment_calibrator=FakeCalibrator(),
+        )
+
+    permissive = FakePaymentScorer()
+    client = InProcessBankClient(
+        pool=env["pool"],
+        bank_id="bank_0",
+        clock=env["clock"],
+        payment_scorer=permissive,
+        payment_calibrator=FakeCalibrator(),
+    )
+    assert client._payment_scorer is permissive

@@ -415,6 +415,16 @@ class PaymentScorer:
         """WHAT: How many calls this scorer currently has open at Triton; zero when it is idle."""
         return self._in_flight
 
+    @property
+    def enforces_latency_limits(self) -> bool:
+        """
+        WHAT: Whether this scorer applies the live deadline and in-flight cap.
+
+        WHY: A-076 (b) splits the two paths, and the in-process client must be able to refuse a scorer built
+        for live serving: a deadline there would make an offline answer depend on timing.
+        """
+        return self._enforce_latency_limits
+
     async def score(self, matrix: np.ndarray) -> list[float]:
         """
         WHAT: Sends one batch of payment rows to Triton and returns the raw probability column.

@@ -743,7 +743,16 @@ class InProcessBankClient:
                 the offline path honours no deadline and no in-flight cap, so the caller builds it with
                 enforce_latency_limits=False; a timing-dependent answer would break replay determinism.
             payment_calibrator: The shipped calibrator, used to store the calibrated score of a model answer.
+
+        Raises:
+            ValueError: If payment_scorer enforces the live latency limits. A-076 (b) keeps no deadline and no
+                in-flight cap on the in-process path, so a scorer built for live serving is refused here.
         """
+        if payment_scorer is not None and payment_scorer.enforces_latency_limits:
+            raise ValueError(
+                "InProcessBankClient needs a scorer built with enforce_latency_limits=False: a deadline would "
+                "make the in-process answer depend on timing (A-076 (b))"
+            )
         self._pool = pool
         self._bank_id = bank_id
         self._clock = clock
