@@ -6,7 +6,7 @@ WHAT: Integration tests for /v1/decisions feature logging.
 
 WHY: Verifies:
 1. Feature logging is disabled by default;
-2. When enabled, inserts canonical M1 features into bank_feature_log;
+2. When enabled, inserts canonical M1 features into feature_log;
 3. Atomic transaction rollback if feature log insert fails (Sabotage S4);
 4. Idempotent replay does not duplicate feature log rows;
 5. Tenant isolation under RLS.
@@ -485,3 +485,150 @@ async def test_feature_logging_registry_match_with_and_without_dpip_key(env, mon
         values3 = row3.feature_values
         assert isinstance(values3, list)
         assert values3[idx_match] is True
+
+
+# Captured by running this same test against the Level 19 base (99f44cc) with migration 0021 applied to the throwaway
+# schema, before the feature step moved out of the transaction. Rule 13: they must not change for an unscored bank.
+_EXPECTED_FEATURE_VALUES_AT_99F44CC: list[Any] = [
+    0, 0, 0, None, 0, 0, 0, 0, None,
+    None, None, None, None, 0, 0, 0, 0, None,
+    None, None, None, None, None, None, 0, None, None,
+    None, None, None, 0, 0, 0, 0, 0, 0,
+    None, 0, 0, None, 0, None, None, None, None,
+    None, True, None, None, None, 12, 'person', 0,
+]
+
+EXPECTED_BODY_AT_99F44CC: dict[str, Any] = {'payment_id': '66db9aa439b092ee-dec-r13',
+ 'decision': 'unscored',
+ 'mode': 'shadow',
+ 'reason': 'scoring is not enabled until Level 19'}
+
+EXPECTED_DECISION_ROW_AT_99F44CC: dict[str, Any] = {'bank_id': 'bank_0',
+ 'payment_id': '66db9aa439b092ee-dec-r13',
+ 'request': {'channel': 'upi_app',
+             'event_time': '2026-10-28T12:00:00+05:30',
+             'payee_type': 'person',
+             'payment_id': '66db9aa439b092ee-dec-r13',
+             'amount_paise': 150000,
+             'receiver_vpa': 'acc_recv_2',
+             'receiver_bank_id': 'bank_1',
+             'sender_account_id': 'acc_002'},
+ 'decision': 'unscored',
+ 'mode': 'shadow',
+ 'decision_path': None,
+ 'score_raw': None,
+ 'score_calibrated': None,
+ 'fallback_reason': None,
+ 'reason_codes': None}
+
+EXPECTED_FEATURE_ROW_AT_99F44CC: dict[str, Any] = {'bank_id': 'bank_0',
+ 'payment_id': '66db9aa439b092ee-dec-r13',
+ 'run_id': '66db9aa439b092ee',
+ 'account_id': 'acc_002',
+ 'decision_time': '2026-10-28T06:30:00+00:00',
+ 'decided_at': '2026-10-28T06:30:00+00:00',
+ 'arrival_cutoff': '2026-10-28T07:30:00+00:00',
+ 'watermark_lag_ms': -3600000,
+ 'status': 'ok',
+ 'feature_values': _EXPECTED_FEATURE_VALUES_AT_99F44CC,
+ 'feature_set_version': 'm1',
+ 'feature_names_sha256': '0c73509dd535acd6bd926c1bd9d8ad2d47ab013d30038324e709dc755183210d',
+ 'error_type': None,
+ 'error_message': None,
+ 'missing_request_fields': [],
+ 'registry_answers': [],
+ 'stage_times_ms': None}
+
+
+async def test_rule_13_feature_step_before_transaction_changes_nothing(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: one decision for a bank on "unscored" with feature logging on, through the HTTP route, answers the same
+    body and stores the same bank_decision_requests row and the same feature_log row as the code at 99f44cc did.
+
+    WHY: rule 13. Moving the feature step before the transaction (A-076 (e)) may change when the row is built, never
+    what the bank sees or what the database stores, so this round ships with no behaviour change at all.
+    """
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", True)
+    connection = env["connection"]
+
+    payment_id = f"{RUN_ID}-dec-r13"
+    payload = {
+        "payment_id": payment_id,
+        "sender_account_id": "acc_002",
+        "receiver_bank_id": "bank_1",
+        "receiver_vpa": "acc_recv_2",
+        "amount_paise": 150000,
+        "event_time": EVENT_TIME_STR,
+        "channel": "upi_app",
+        "payee_type": "person",
+    }
+    body_bytes = orjson.dumps(payload)
+    headers = _signed_headers(env, "bank_0", "POST", "/v1/decisions", body_bytes, "idem_dec_r13")
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post("/v1/decisions", content=body_bytes, headers=headers)
+    assert res.status_code == 200
+    observed_body = res.json()
+
+    async with bank_scoped_transaction(connection, "bank_0") as scoped:
+        decision_row = await scoped.fetchrow(
+            """
+            SELECT bank_id, payment_id, request, decision, mode, decision_path,
+                   score_raw, score_calibrated, fallback_reason, reason_codes
+            FROM bank_decision_requests WHERE payment_id = $1
+            """,
+            payment_id,
+        )
+        log_row = await scoped.fetchrow(
+            """
+            SELECT bank_id, payment_id, run_id, account_id, decision_time, decided_at, arrival_cutoff,
+                   watermark_lag_ms, status, feature_values, feature_set_version, feature_names_sha256,
+                   error_type, error_message, missing_request_fields, registry_answers, stage_times_ms
+            FROM feature_log WHERE payment_id = $1
+            """,
+            payment_id,
+        )
+
+    assert decision_row is not None
+    observed_decision_row = {
+        "bank_id": decision_row["bank_id"],
+        "payment_id": decision_row["payment_id"],
+        "request": orjson.loads(decision_row["request"]),
+        "decision": decision_row["decision"],
+        "mode": decision_row["mode"],
+        "decision_path": decision_row["decision_path"],
+        "score_raw": decision_row["score_raw"],
+        "score_calibrated": decision_row["score_calibrated"],
+        "fallback_reason": decision_row["fallback_reason"],
+        "reason_codes": (
+            orjson.loads(decision_row["reason_codes"]) if decision_row["reason_codes"] is not None else None
+        ),
+    }
+
+    assert log_row is not None
+    observed_feature_row = {
+        "bank_id": log_row["bank_id"],
+        "payment_id": log_row["payment_id"],
+        "run_id": log_row["run_id"],
+        "account_id": log_row["account_id"],
+        "decision_time": log_row["decision_time"].isoformat(),
+        "decided_at": log_row["decided_at"].isoformat(),
+        "arrival_cutoff": (
+            log_row["arrival_cutoff"].isoformat() if log_row["arrival_cutoff"] is not None else None
+        ),
+        "watermark_lag_ms": log_row["watermark_lag_ms"],
+        "status": log_row["status"],
+        "feature_values": orjson.loads(log_row["feature_values"]),
+        "feature_set_version": log_row["feature_set_version"],
+        "feature_names_sha256": log_row["feature_names_sha256"],
+        "error_type": log_row["error_type"],
+        "error_message": log_row["error_message"],
+        "missing_request_fields": log_row["missing_request_fields"],
+        "registry_answers": orjson.loads(log_row["registry_answers"]),
+        "stage_times_ms": log_row["stage_times_ms"],
+    }
+
+    assert observed_body == EXPECTED_BODY_AT_99F44CC
+    assert observed_decision_row == EXPECTED_DECISION_ROW_AT_99F44CC
+    assert observed_feature_row == EXPECTED_FEATURE_ROW_AT_99F44CC

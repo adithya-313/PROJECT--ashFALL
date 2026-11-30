@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from api.v1.bank_scope import bank_scoped_transaction
 from api.v1.bank_service import (
+    compute_decision_features,
     get_bank_mode,
     record_account_event,
     record_complaint,
@@ -200,8 +201,9 @@ async def run_idempotent_post(request: Request, ctx: BankRequestContext, handler
 @router.post("/decisions", response_model=DecisionResponse, openapi_extra=request_schema(DecisionRequest))
 async def post_decision(request: Request) -> ORJSONResponse:
     """
-    Records a bank's request for a decision on a payment. Scoring does not exist yet, so the answer is always
-    "unscored" in the bank's mode. The same payment id under a different idempotency key is a 409.
+    Records a bank's request for a decision on a payment. Every bank is configured "unscored" today, so the answer
+    is "unscored" in the bank's mode and carries no scoring fields. The same payment id under a different
+    idempotency key is a 409.
     """
     ctx = await get_bank_context(request)
     decision_request = parse_body(ctx, DecisionRequest)
@@ -217,17 +219,25 @@ async def post_decision(request: Request) -> ORJSONResponse:
         else None
     )
 
+    # A-076 (e): the feature step runs before the transaction and only reads, so it happens here rather than inside
+    # the idempotency handler. A duplicate or replayed request still answers from the stored row as before.
+    feature_row = await compute_decision_features(
+        ctx.bank_id,
+        decision_request,
+        redis_client=redis_client,
+        decision_clock=decision_clock,
+        settings=settings,
+        screener=screener,
+        dpip_key=dpip_key,
+        registry=registry,
+    )
+
     async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
         return await record_decision(
             connection,
             ctx.bank_id,
             decision_request,
-            redis_client=redis_client,
-            decision_clock=decision_clock,
-            settings=settings,
-            screener=screener,
-            dpip_key=dpip_key,
-            registry=registry,
+            feature_row=feature_row,
         )
 
     return await run_idempotent_post(request, ctx, handler)

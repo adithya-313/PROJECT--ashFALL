@@ -1343,3 +1343,16 @@ Sealed Run B outputs, recorded before opening: `runs/full/run_b320/stages/final_
 | Disclosure | Pre-registration of the payee-risk store data structures, day-close sequence, and configuration settings before implementation. |
 | Results exist? | No results computed at the time of writing. |
 
+## A-076
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-11-29 |
+| Issue IDs | None |
+| Issue IDs v2 | None |
+| Files | `docs/research/amendments.md` |
+| What changed | Decision wiring rules for Level 19: (a) The latency timeout belongs to live serving only. `POST /v1/decisions` (Linux container) always enforces `decision_timeout_ms` and `overload_max_in_flight`; no config can disable them there. (b) The in-process Decision handler (replay and fast runs) uses NO time-based timeout and no overload cap, on any OS, because a timing-dependent model/rules choice would break replay determinism (Level 16). Model errors still fall back to rules and are counted. Model vs rules in replay is chosen only by the per-bank switch. Every replay manifest records `latency_timeout: off (offline replay)`; replay results are never latency evidence. (c) Measured: Windows host `time.monotonic` resolution 0.015625 s; Linux container 1e-09 s (Round 19e1). (d) The first Triton HTTP call on a new connection measured 97.854 ms in the container, so the API makes one warm-up call at startup before serving decisions. (e) Order of work: features -> score -> transaction (both inserts). The feature and scoring steps only read (the registry prefetch increments an in-memory Prometheus timeout counter: monitoring, not stored state). The 409 still comes from the unique constraint inside the transaction. A duplicate's score is discarded, not logged, not counted. (f) The API returns `score_raw` and `score_calibrated`; cutoffs apply to `score_raw` (`score_scale` raw, `config/decision_thresholds.yaml`). The v2 calibrator ships with the model under DVC; missing at startup -> the models mode refuses to start for that bank with a logged reason (never serves uncalibrated as calibrated). Decision responses omit fields that do not apply (exclude_none) so existing clients see an unchanged body. (g) Payee risk: one Redis GET per decision (pipelining is Level 42b); missing key -> NaN + reason, never 0; a Redis error on that GET takes the rules-fallback path, never an error response. |
+| Why | Fixes where the latency budget applies and what replay must record before the Level 19 decision path is wired: live serving enforces the timeout and the in-flight cap, offline replay must stay deterministic, and every stored decision must say which path answered and why. |
+| Disclosure | Pre-registration of the decision wiring rules, written before any scored decision is produced. Every bank stays `decision_scoring_mode: unscored`, so no response and no stored row changes. |
+| Results exist? | No results computed at the time of writing. |
+
