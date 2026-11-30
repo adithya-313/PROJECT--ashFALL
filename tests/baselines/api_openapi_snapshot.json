@@ -37,12 +37,44 @@
     },
     "DecisionResponse": {
       "additionalProperties": false,
-      "description": "The answer to a decision request.",
+      "description": "The answer to a decision request.\n\nThe five fields after reason are optional: the \"unscored\" answer every bank receives today leaves them unset,\nand record_decision serializes with exclude_none, so a bank on \"unscored\" sees the same four keys as before.",
       "properties": {
         "decision": {
-          "const": "unscored",
+          "enum": [
+            "unscored",
+            "allow",
+            "warn",
+            "hold"
+          ],
           "title": "Decision",
           "type": "string"
+        },
+        "decision_path": {
+          "anyOf": [
+            {
+              "enum": [
+                "unscored",
+                "model",
+                "rules"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision Path"
+        },
+        "fallback_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallback Reason"
         },
         "mode": {
           "enum": [
@@ -59,6 +91,42 @@
         "reason": {
           "title": "Reason",
           "type": "string"
+        },
+        "reason_codes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Codes"
+        },
+        "score_calibrated": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score Calibrated"
+        },
+        "score_raw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score Raw"
         }
       },
       "required": [

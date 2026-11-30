@@ -276,7 +276,9 @@ async def record_decision(
         mode=mode,
         reason=DECISION_REASON,
     )
-    return 200, response.model_dump(mode="json")
+    # exclude_none is the decision endpoint's own serialization rule (A-076 (f)): a bank on "unscored" must see the
+    # same four keys it saw before the scoring fields existed, and the idempotency cache stores this same body.
+    return 200, response.model_dump(mode="json", exclude_none=True)
 
 
 async def record_transaction(

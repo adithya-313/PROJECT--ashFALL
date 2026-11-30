@@ -200,8 +200,9 @@ async def run_idempotent_post(request: Request, ctx: BankRequestContext, handler
 @router.post("/decisions", response_model=DecisionResponse, openapi_extra=request_schema(DecisionRequest))
 async def post_decision(request: Request) -> ORJSONResponse:
     """
-    Records a bank's request for a decision on a payment. Scoring does not exist yet, so the answer is always
-    "unscored" in the bank's mode. The same payment id under a different idempotency key is a 409.
+    Records a bank's request for a decision on a payment. Every bank is configured "unscored" today, so the answer
+    is "unscored" in the bank's mode and carries no scoring fields. The same payment id under a different
+    idempotency key is a 409.
     """
     ctx = await get_bank_context(request)
     decision_request = parse_body(ctx, DecisionRequest)
