@@ -116,11 +116,16 @@ class PaymentServingSettings:
         triton_http_url: The Triton HTTP endpoint, host and port (for example "localhost:8003").
         decision_timeout_ms: Longest one model call may take before it is abandoned.
         overload_max_in_flight: Most calls this process may have open at Triton at once.
+        calibrator_path: The shipped payment calibrator file (A-060), normally
+            models/mule_payment/payment_isotonic.json.
+        calibrator_sha256: The sha256 that file must have; any other file belongs to another model.
     """
 
     triton_http_url: str
     decision_timeout_ms: float
     overload_max_in_flight: int
+    calibrator_path: str
+    calibrator_sha256: str
 
 
 @dataclass(frozen=True)
@@ -214,6 +219,16 @@ def _finite_number(value: Any, name: str, config_path: Path) -> float:
     return number
 
 
+def _is_sha256_hex(value: str) -> bool:
+    """
+    WHAT: Says whether a string looks like a lowercase sha256 hex digest.
+
+    WHY: The calibrator is only trustworthy when it is compared against the exact digest the model card
+    records, so a malformed digest in config must stop start-up instead of matching nothing quietly.
+    """
+    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
+
+
 def load_decision_thresholds(config_path: Path = DEFAULT_THRESHOLDS_PATH) -> DecisionThresholds:
     """
     WHAT: Reads the A-074 hold and warn cut-offs from config/decision_thresholds.yaml.
@@ -247,21 +262,23 @@ def load_payment_serving_settings(
     config_path: Path = DEFAULT_SERVING_LIMITS_PATH,
 ) -> PaymentServingSettings:
     """
-    WHAT: Reads the payment scorer's Triton address, timeout and in-flight cap from
+    WHAT: Reads the payment scorer's Triton address, timeout, in-flight cap and calibrator identity from
     config/serving_limits.yaml.
 
-    WHY: The timeout and the in-flight cap are derived from measured latency, and the address comes
-    from the docker-compose port mapping; code must read all three rather than grow its own copies.
+    WHY: The timeout and the in-flight cap are derived from measured latency, the address comes from the
+    docker-compose port mapping, and the calibrator's path and sha256 are the shipped model artifact
+    (A-076 (f)); code must read all of them rather than grow its own copies.
 
     Args:
         config_path: Path of the serving limits file.
 
     Returns:
-        The three serving settings.
+        The serving settings, including the calibrator file and the sha256 it must have.
 
     Raises:
-        ValueError: If the file is not a mapping, a key is missing, the address is empty, the timeout
-            is not positive, or the cap is not a positive integer.
+        ValueError: If the file is not a mapping, a key is missing, the address or the calibrator path
+            is empty, the calibrator sha256 is not 64 lowercase hex digits, the timeout is not
+            positive, or the cap is not a positive integer.
     """
     payload = _load_yaml_mapping(config_path)
     url = _entry_value(payload, "payment_scorer_triton_http_url", config_path)
@@ -277,10 +294,22 @@ def load_payment_serving_settings(
         raise ValueError(
             f"{config_path} overload_max_in_flight must be a positive integer, got {overload!r}"
         )
+    calibrator_path = _entry_value(payload, "payment_calibrator_path", config_path)
+    if not isinstance(calibrator_path, str) or not calibrator_path.strip():
+        raise ValueError(
+            f"{config_path} payment_calibrator_path must be a non-empty string, got {calibrator_path!r}"
+        )
+    calibrator_sha256 = _entry_value(payload, "payment_calibrator_sha256", config_path)
+    if not isinstance(calibrator_sha256, str) or not _is_sha256_hex(calibrator_sha256):
+        raise ValueError(
+            f"{config_path} payment_calibrator_sha256 must be 64 lowercase hex digits, got {calibrator_sha256!r}"
+        )
     return PaymentServingSettings(
         triton_http_url=url,
         decision_timeout_ms=timeout_ms,
         overload_max_in_flight=overload,
+        calibrator_path=calibrator_path,
+        calibrator_sha256=calibrator_sha256,
     )
 
 
@@ -412,6 +441,51 @@ class PaymentScorer:
             return await self._infer(matrix)
         finally:
             self._in_flight -= 1
+
+    async def warm_up(self) -> list[float]:
+        """
+        WHAT: Sends one model call with a synthetic row, so the first real decision finds a warm connection.
+
+        WHY: A-076 (d) measured the first Triton HTTP call on a new connection at 97.854 ms, far above the
+        14.638 ms deadline, so the API pays that one-time cost at start-up instead of on a customer's
+        decision. The call is made without the deadline on purpose: it is the connection being warmed, and a
+        deadline failure here would leave the process without a warm client.
+
+        Returns:
+            The model's one raw probability for the synthetic row; the value itself is never used.
+
+        Raises:
+            The same Triton and network errors as score(), uncaught: a client that cannot answer at
+            start-up is a misconfiguration the API must not hide.
+        """
+        return await self._infer(self._warm_up_matrix())
+
+    def _warm_up_matrix(self) -> np.ndarray:
+        """
+        WHAT: Builds one valid row in the frozen feature order for the warm-up call.
+
+        WHY: Only the call matters, never its answer, so every numeric feature is 0.0 and every categorical
+        feature takes its first frozen encoding. That keeps the row encodable without borrowing a real
+        payment's data, and it is never stored or returned as a decision.
+
+        Returns:
+            A float32 matrix with one row and one column per frozen feature.
+        """
+        values: dict[str, Any] = {}
+        for name in self.feature_names:
+            encodings = self.categorical_encodings.get(name)
+            values[name] = encodings[0] if encodings else 0.0
+        table = pa.table({name: pa.array([value]) for name, value in values.items()})
+        return build_matrix(table, self.feature_names, self.categorical_encodings)
+
+    async def close(self) -> None:
+        """
+        WHAT: Closes the one Triton HTTP client this scorer created.
+
+        WHY: The client keeps pooled connections open; a worker that is stopping must release them instead
+        of leaving the sockets to the event loop's cleanup (lifespan shutdown).
+        """
+        await self._client.close()
 
     async def _infer(self, matrix: np.ndarray) -> list[float]:
         """
