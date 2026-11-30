@@ -26,3 +26,11 @@ payment_scorer_triton_http_url:
   value: localhost:8003
   label: policy
   derived_from: docker-compose triton port mapping
+payment_calibrator_path:
+  value: models/mule_payment/payment_isotonic.json
+  label: derived
+  derived_from: docs/handoff/level_18.md line 84
+payment_calibrator_sha256:
+  value: cdd790006f8e63b748c7a6bbb3ec7fa03d25299357a5d24a8b813e846196d9e1
+  label: derived
+  derived_from: docs/handoff/level_18.md line 84
