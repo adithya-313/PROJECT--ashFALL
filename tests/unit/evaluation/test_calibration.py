@@ -16,6 +16,7 @@ import xgboost
 
 from core.event_clock import IST
 from decisions.mule_account_model import account_model_feature_names
+from decisions.payment_calibration import load_calibrator
 from decisions.pu_learning import PUBaggedAccountModel
 from evaluation.calibration import (
     WorldRecord,
@@ -24,7 +25,6 @@ from evaluation.calibration import (
     calibration_metrics,
     isotonic_apply,
     isotonic_fit,
-    load_calibrator,
     truth_label,
     verify_task4_reproduction,
     write_calibrator,

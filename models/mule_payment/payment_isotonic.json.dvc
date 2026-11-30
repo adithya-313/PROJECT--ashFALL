@@ -1,0 +1,5 @@
+outs:
+- md5: b1ec29fc7aedcbb1d3f0ebf57e65e016
+  size: 7370
+  hash: md5
+  path: payment_isotonic.json

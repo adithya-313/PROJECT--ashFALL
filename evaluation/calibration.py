@@ -41,6 +41,7 @@ from sklearn.isotonic import IsotonicRegression
 
 from core.event_clock import ist_to_world_minute
 from decisions.mule_account_model import predict_account_days
+from decisions.payment_calibration import APPLICATION_RULE, Calibrator, isotonic_apply
 from decisions.pu_learning import PUBaggedAccountModel
 from evaluation.dataset_truth_join import _world_entries
 from evaluation.level17_scoring import GENUINE_ROLES, MULE_ROLES, one_row_per_account_day
@@ -72,30 +73,9 @@ DEFAULT_OUT_ROOT = REPO_ROOT / "runs" / "full" / "level18c" / "calibration"
 
 AMENDMENTS = ("A-060", "A-060a")
 BINS = 10
-APPLICATION_RULE = "linear interpolation between the thresholds, clipped to [y_min, y_max]"
 #: A-060a fixes the task 4 reproduction totals before any calibration value exists.
 EXPECTED_TEST_ROWS = 1_846_587
 EXPECTED_TEST_POSITIVES = 43_239
-
-
-@dataclass(frozen=True)
-class Calibrator:
-    """One fitted isotonic calibrator: its breakpoints and the clipping bounds."""
-
-    x_thresholds: tuple[float, ...]
-    y_thresholds: tuple[float, ...]
-    y_min: float = 0.0
-    y_max: float = 1.0
-
-    def payload(self) -> dict[str, Any]:
-        """Returns the committed JSON payload for this calibrator."""
-        return {
-            "x_thresholds": list(self.x_thresholds),
-            "y_thresholds": list(self.y_thresholds),
-            "y_min": self.y_min,
-            "y_max": self.y_max,
-            "application": APPLICATION_RULE,
-        }
 
 
 @dataclass(frozen=True)
@@ -189,29 +169,6 @@ def isotonic_fit(probabilities: Sequence[float] | np.ndarray, truth: Sequence[in
     return Calibrator(x_thresholds=x_thresholds, y_thresholds=y_thresholds)
 
 
-def isotonic_apply(calibrator: Calibrator, probabilities: Sequence[float] | np.ndarray) -> np.ndarray:
-    """
-    WHAT: Applies a calibrator with linear interpolation between its thresholds and a final clip.
-
-    WHY: A-060 ruling 7 fixes this application rule, so the number written in the calibrator file and
-    the number this run reports come from the same arithmetic.
-
-    Raises:
-        ValueError: If the values are empty, not one-dimensional or hold a non-finite value.
-    """
-    values = np.asarray(probabilities, dtype=np.float64)
-    if values.ndim != 1 or values.size == 0:
-        raise ValueError("isotonic_apply needs a non-empty one-dimensional score list")
-    if not bool(np.all(np.isfinite(values))):
-        raise ValueError("isotonic_apply received a non-finite score")
-    calibrated = np.interp(
-        values,
-        np.asarray(calibrator.x_thresholds, dtype=np.float64),
-        np.asarray(calibrator.y_thresholds, dtype=np.float64),
-    )
-    return np.clip(calibrated, calibrator.y_min, calibrator.y_max)
-
-
 def assert_ranking_preserved(
     probabilities: Sequence[float] | np.ndarray,
     calibrated: Sequence[float] | np.ndarray,
@@ -300,42 +257,6 @@ def write_calibrator(path: Path, calibrator: Calibrator) -> None:
     """Writes one calibrator as JSON with LF newlines so its sha256 is stable."""
     text = json.dumps(calibrator.payload(), indent=2) + "\n"
     Path(path).write_text(text, encoding="utf-8", newline="\n")
-
-
-def load_calibrator(path: Path) -> Calibrator:
-    """
-    WHAT: Loads a calibrator file after proving it holds only the A-060 ruling 7 fields.
-
-    WHY: A reviewer must be able to apply exactly the committed thresholds; an extra statistic or a
-    changed application rule would mean the file is not the one this module writes.
-
-    Raises:
-        ValueError: If the JSON is not a mapping with exactly the fixed keys, the bounds or the
-            application rule differ, or the thresholds are malformed or decreasing.
-    """
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError(f"{path} does not hold a JSON mapping")
-    expected_keys = {"x_thresholds", "y_thresholds", "y_min", "y_max", "application"}
-    if set(payload) != expected_keys:
-        raise ValueError(f"{path} holds keys {sorted(payload)}; expected {sorted(expected_keys)}")
-    if payload["y_min"] != 0.0 or payload["y_max"] != 1.0:
-        raise ValueError(f"{path} does not hold the fixed [0, 1] bounds")
-    if payload["application"] != APPLICATION_RULE:
-        raise ValueError(f"{path} does not hold the fixed application rule")
-    x_thresholds = payload["x_thresholds"]
-    y_thresholds = payload["y_thresholds"]
-    if not isinstance(x_thresholds, list) or not isinstance(y_thresholds, list):
-        raise ValueError(f"{path} holds no threshold lists")
-    if not x_thresholds or len(x_thresholds) != len(y_thresholds):
-        raise ValueError(f"{path} holds {len(x_thresholds)} x and {len(y_thresholds)} y thresholds")
-    x_values = tuple(float(value) for value in x_thresholds)
-    y_values = tuple(float(value) for value in y_thresholds)
-    if any(left > right for left, right in zip(x_values, x_values[1:])):
-        raise ValueError(f"{path} holds decreasing x thresholds")
-    if any(left > right for left, right in zip(y_values, y_values[1:])):
-        raise ValueError(f"{path} holds decreasing y thresholds")
-    return Calibrator(x_thresholds=x_values, y_thresholds=y_values)
 
 
 def verify_task4_reproduction(
