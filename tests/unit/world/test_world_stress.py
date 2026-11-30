@@ -361,8 +361,8 @@ def test_world_card_lists_applied_stress_tests() -> None:
 def test_events_and_manifest_unchanged_by_the_card() -> None:
     """
     WHAT: Asserts that exporting world cards does not modify the contents or schema of events.jsonl or manifest.json.
-            It runs an unlayered tiny simulation and asserts events SHA-256 matches 11C-1 and the manifest holds exactly
-        the expected keys, which since A-076 (b) include the recorded latency_timeout setting.
+    It runs an unlayered tiny simulation and asserts events SHA-256 matches 11C-1 and the manifest holds exactly
+    the expected keys, which since A-076 (b) include the recorded latency_timeout setting.
 
     WHY: Preserves strict byte-for-byte backwards compatibility across baseline fast-mode export files.
 
