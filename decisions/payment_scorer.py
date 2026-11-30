@@ -37,7 +37,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pyarrow as pa
@@ -51,6 +51,8 @@ from decisions.rules_fallback import FALLBACK_NO_PAYEE_VIEW, RULES_FALLBACK_ACTI
 
 __all__ = [
     "ALLOWED_SCORING_MODES",
+    "DecisionAction",
+    "DecisionPath",
     "DecisionThresholds",
     "FALLBACK_ENCODING_ERROR",
     "FALLBACK_MODEL_ERROR",
@@ -65,6 +67,7 @@ __all__ = [
     "load_decision_scoring_modes",
     "load_decision_thresholds",
     "load_payment_serving_settings",
+    "rules_verdict",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +88,11 @@ PAYEE_RISK = "payee_risk"
 RAW_SCORE_SCALE = "raw"
 
 ALLOWED_SCORING_MODES: tuple[str, ...] = ("unscored", "rules_only", "models_with_fallback")
+
+#: The four answers a decision can carry, and the three paths that can answer one. They are Literal types so the
+#: response model can accept a Verdict's action and path without a cast, and so a typo cannot reach a stored row.
+DecisionAction = Literal["unscored", "allow", "warn", "hold"]
+DecisionPath = Literal["unscored", "model", "rules"]
 
 #: The fallback reasons a Verdict can record when the model did not answer.
 FALLBACK_OVERLOAD = "overload"
@@ -161,8 +169,8 @@ class Verdict:
         reason_codes: The named reasons for this answer (for example the rules-fallback constants).
     """
 
-    action: str
-    path: str
+    action: DecisionAction
+    path: DecisionPath
     raw_score: float | None
     fallback_reason: str | None
     reason_codes: list[str]
@@ -543,7 +551,7 @@ def _payment_row_table(
     return pa.table({name: pa.array([row[name]]) for name in feature_names})
 
 
-def _action_for(raw_score: float, thresholds: DecisionThresholds) -> str:
+def _action_for(raw_score: float, thresholds: DecisionThresholds) -> DecisionAction:
     """
     WHAT: Maps one raw payment score to "hold", "warn" or "allow".
 
@@ -565,7 +573,7 @@ def _action_for(raw_score: float, thresholds: DecisionThresholds) -> str:
     return "allow"
 
 
-def _rules_verdict(
+def rules_verdict(
     payee_view: PayeeView,
     rules_config: RulesConfig,
     fallback_reason: str | None,
@@ -619,7 +627,7 @@ async def decide_payment(
     feature_values: Mapping[str, Any],
     payee_view: PayeeView,
     scoring_mode: str,
-    scorer: PaymentScorer,
+    scorer: PaymentScorer | None,
     thresholds: DecisionThresholds,
     rules_config: RulesConfig,
 ) -> Verdict:
@@ -633,7 +641,8 @@ async def decide_payment(
         feature_values: The payment's own feature values, by frozen model feature name.
         payee_view: The payee's view at the decision minute.
         scoring_mode: "unscored", "rules_only" or "models_with_fallback".
-        scorer: The payment scorer the model path calls.
+        scorer: The payment scorer the model path calls; None is allowed only when no mode asks for the
+            model, because the rules and unscored paths never call Triton.
         thresholds: The A-074 cut-offs on the raw score.
         rules_config: The loaded serving rules configuration used by the rules path.
 
@@ -649,8 +658,8 @@ async def decide_payment(
 
     Raises:
         ValueError: If scoring_mode is not one of ALLOWED_SCORING_MODES, payee_view is not a PayeeView,
-            rules_config is not a RulesConfig, a required payment feature is missing, or the scorer
-            returns a number of scores other than one.
+            rules_config is not a RulesConfig, models_with_fallback is asked for with no scorer, a
+            required payment feature is missing, or the scorer returns a number of scores other than one.
     """
     if not isinstance(payee_view, PayeeView):
         raise ValueError(f"payee_view must be a PayeeView, got {type(payee_view).__name__}")
@@ -662,23 +671,25 @@ async def decide_payment(
     if scoring_mode == "unscored":
         return Verdict(action="unscored", path="unscored", raw_score=None, fallback_reason=None, reason_codes=[])
     if scoring_mode == "rules_only":
-        return _rules_verdict(payee_view, rules_config, fallback_reason=None)
+        return rules_verdict(payee_view, rules_config, fallback_reason=None)
+    if scorer is None:
+        raise ValueError("models_with_fallback needs a payment scorer; the rules and unscored paths do not")
 
     table = _payment_row_table(feature_values, payee_view, scorer.feature_names)
     try:
         matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
     except ValueError:
         # build_matrix raises ValueError for exactly one reason: a category the model never saw.
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_ENCODING_ERROR)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_ENCODING_ERROR)
 
     try:
         scores = await scorer.score(matrix)
     except ScorerOverloadedError:
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_OVERLOAD)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_OVERLOAD)
     except asyncio.TimeoutError:
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_TIMEOUT)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_TIMEOUT)
     except (triton_http_aio.InferenceServerException, ClientConnectionError):
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_MODEL_ERROR)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_MODEL_ERROR)
 
     if len(scores) != 1:
         raise ValueError(f"payment scorer returned {len(scores)} scores for one payment")

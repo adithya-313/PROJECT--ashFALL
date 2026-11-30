@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from decisions.payee_visibility import (
     REASON_BANK_UNKNOWN,
@@ -41,7 +41,7 @@ FALLBACK_NO_PAYEE_VIEW: str = "fallback_no_payee_view"
 RULES_FALLBACK_ACTIVE: str = "rules_fallback_active"
 
 
-def rules_action(fired_count: int) -> str:
+def rules_action(fired_count: int) -> Literal["hold", "warn", "allow"]:
     """
     PURPOSE:
         Maps the count of triggered heuristic rules to an operational action under A-074.
@@ -50,7 +50,7 @@ def rules_action(fired_count: int) -> str:
         fired_count: Non-negative integer count of rules triggered.
 
     RETURNS:
-        str: "hold" if >= 2, "warn" if == 1, "allow" if 0.
+        Literal["hold", "warn", "allow"]: "hold" if >= 2, "warn" if == 1, "allow" if 0.
 
     ERRORS RAISED:
         ValueError: If fired_count is negative.
