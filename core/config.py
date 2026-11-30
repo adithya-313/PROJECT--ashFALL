@@ -43,6 +43,9 @@ class AppConfig(BaseSettings):
     log_level: str = "INFO"
     database_url: str
     redis_url: str
+    # Triton HTTP endpoint for the payment decision scorer. Optional: only required when a bank runs in
+    # models_with_fallback mode. Read from TRITON_HTTP_URL.
+    triton_http_url: str | None = None
     db_pool_min_size: int = 2
     db_pool_max_size: int = 10
     # OTLP endpoint for sending traces to Tempo. Override in .env for local dev outside Docker.

@@ -26,6 +26,11 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 #: service's HTTP port 8000 on host port 8003, because host port 8000 belongs to the FastAPI service.
 PAYMENT_SCORER_TRITON_HTTP_URL: str = "localhost:8003"
 
+#: Path (relative to the repo root) of the v2 payment calibrator that ships with the model under DVC.
+PAYMENT_CALIBRATOR_PATH: str = "models/mule_payment/payment_isotonic.json"
+#: SHA-256 of the shipped calibrator file. Derived from docs/handoff/level_18.md line 84.
+PAYMENT_CALIBRATOR_SHA256: str = "cdd790006f8e63b748c7a6bbb3ec7fa03d25299357a5d24a8b813e846196d9e1"
+
 
 def compute_file_sha256(path: Path) -> str:
     """
@@ -269,6 +274,16 @@ def derive_serving_limits(
             "value": PAYMENT_SCORER_TRITON_HTTP_URL,
             "label": "policy",
             "derived_from": "docker-compose triton port mapping",
+        },
+        "payment_calibrator_path": {
+            "value": PAYMENT_CALIBRATOR_PATH,
+            "label": "derived",
+            "derived_from": "docs/handoff/level_18.md line 84",
+        },
+        "payment_calibrator_sha256": {
+            "value": PAYMENT_CALIBRATOR_SHA256,
+            "label": "derived",
+            "derived_from": "docs/handoff/level_18.md line 84",
         },
     }
 

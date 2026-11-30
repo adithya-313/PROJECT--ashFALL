@@ -1,0 +1,651 @@
+# File: tests/integration/test_decision_scoring.py
+# Purpose: Proves a decision is scored under its bank's switch, before the transaction, and stored with its reasons
+#          (A-074, A-076). Every bank stays "unscored" in config/bank_api.yaml, so this file switches modes per test.
+
+"""
+WHAT: Integration tests for /v1/decisions on banks switched to rules_only or models_with_fallback.
+
+WHY: A-076 (e) puts the feature step and the scoring step before the decision transaction and stores the verdict with
+the row. These tests prove, without Triton, that:
+1. rules_only answers from the payee's fired-rule count and is stored with path "rules";
+2. models_with_fallback stores the raw and calibrated scores of a model answer;
+3. a model timeout falls back to the rules with "timeout" recorded;
+4. a Redis error on the payee GET falls back to the rules with "payee_risk_error" recorded;
+5. a duplicate payment id still gets its 409 and leaves exactly one row;
+6. the in-process client answers from the model with no deadline (A-076 (b)) and refuses a live-latency scorer;
+7. each feature-row status answers from the one path A-076 (h) names, and an incomplete_request row scores
+   exactly as the frozen model scores it offline.
+"""
+
+import asyncio
+import uuid
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import fakeredis
+import httpx
+import numpy as np
+import orjson
+import pyarrow as pa
+import pytest
+from pydantic import SecretStr
+from redis.exceptions import RedisError
+
+from api.main import app
+from api.v1 import decision_scoring
+from api.v1.bank_keys import issue_api_key
+from api.v1.bank_scope import bank_scoped_transaction
+from api.v1.bank_service import (
+    MODEL_DECISION_REASON,
+    InProcessBankClient,
+    compute_decision_features,
+    get_bank_mode,
+)
+from api.v1.decision_scoring import decide_for_transaction
+from api.v1.models import DecisionRequest
+from api.v1.signing import sign_outgoing
+from core.config import config
+from core.event_clock import IST, ManualClock
+from decisions.payment_encoding import build_matrix
+from decisions.payment_scorer import DEFAULT_FEATURE_ORDER_PATH, load_payment_feature_order
+from decisions.rules_fallback import FALLBACK_NO_PAYEE_VIEW, RULES_FALLBACK_ACTIVE
+from features.feature_log import canonical_feature_names, read_feature_log_row
+from features.ingest_watermark import (
+    POLLER_SOURCES,
+    record_payment_watermark,
+    record_poller_watermark,
+)
+from features.payee_risk_store import write_payee_risk
+from tests.integration.conftest import get_test_database_url
+
+pytestmark = pytest.mark.anyio
+
+BANKS = ("bank_0", "bank_1")
+RUN_ID = "66db9aa439b092ee"
+START_TIME = datetime(2026, 10, 28, 12, 0, 0, tzinfo=IST)
+EVENT_TIME_STR = "2026-10-28T12:00:00+05:30"
+PAYEE_ACCOUNT = "acc_recv_2"
+PAYEE_SNAPSHOT_TIME = datetime(2026, 10, 27, 12, 0, 0, tzinfo=IST)
+MODEL_RAW_SCORE = 0.5
+CALIBRATION_FACTOR = 2.0
+PAYEE_RAW_SCORE = 0.02
+#: The shipped frozen v2 export Triton serves. *.onnx is gitignored, so the offline-parity test skips without it.
+MODEL_PATH = (
+    Path(__file__).resolve().parents[2] / "serving" / "model_repository" / "mule_payment_xgb" / "1" / "model.onnx"
+)
+
+
+class FakePaymentScorer:
+    """
+    WHAT: A stand-in for PaymentScorer that answers every row with one fixed raw score and never calls Triton.
+
+    WHY: The decision wiring is what these tests check, not Triton. The fake keeps the real frozen feature order and
+    categorical encodings, so the encoding step the real scorer shares is exercised unchanged, and it can be told to
+    wait longer than the deadline or to raise a timeout.
+    """
+
+    def __init__(
+        self,
+        raw_score: float = MODEL_RAW_SCORE,
+        delay_seconds: float = 0.0,
+        error: BaseException | None = None,
+    ) -> None:
+        order = load_payment_feature_order(DEFAULT_FEATURE_ORDER_PATH)
+        self.feature_names = tuple(order["features"])
+        self.categorical_encodings = {
+            name: list(values) for name, values in order["categorical_encodings"].items()
+        }
+        self._raw_score = raw_score
+        self._delay_seconds = delay_seconds
+        self._error = error
+        self.enforces_latency_limits = False
+        self.calls = 0
+
+    async def score(self, matrix: Any) -> list[float]:
+        """WHAT: Returns one fake raw score per row, after the configured wait or failure."""
+        self.calls += 1
+        if self._delay_seconds:
+            await asyncio.sleep(self._delay_seconds)
+        if self._error is not None:
+            raise self._error
+        return [self._raw_score for _ in range(matrix.shape[0])]
+
+
+class FakeCalibrator:
+    """WHAT: A stand-in for PaymentCalibrator that doubles the raw score, so a stored calibrated score is visible."""
+
+    def calibrate(self, raw_score: float) -> float:
+        """WHAT: Returns the calibrated score for one raw score."""
+        return raw_score * CALIBRATION_FACTOR
+
+
+class FailingPayeeRedis:
+    """WHAT: A Redis client whose GET always fails, which is A-076 (g)'s Redis error on the payee lookup."""
+
+    def get(self, key: str) -> None:
+        """WHAT: Raises RedisError the way a broken or unreachable Redis server would."""
+        raise RedisError(f"payee store unavailable while reading {key}")
+
+
+def _set_watermarks(client: Any, bank_id: str, ts: datetime) -> None:
+    """WHAT: Polls every watermark source and the payment day once, so a feature row can be built."""
+    record_payment_watermark(client, 0, ts)
+    for source in POLLER_SOURCES:
+        record_poller_watermark(client, bank_id, source, ts)
+
+
+@pytest.fixture
+async def env(isolated_schema, monkeypatch: pytest.MonkeyPatch):
+    """WHAT: A throwaway schema, an in-memory Redis, an API key per bank and a manual clock, with app state wired."""
+    connection, schema_name = isolated_schema
+    await connection.execute("SELECT create_feature_log_partition($1::date)", START_TIME.date())
+
+    pool = await asyncpg.create_pool(
+        dsn=get_test_database_url(),
+        min_size=1,
+        max_size=3,
+        server_settings={"search_path": schema_name},
+    )
+    assert pool is not None
+
+    for bank_id in BANKS:
+        secret_text = f"test_secret_for_{bank_id}_32_chars_min!"
+        monkeypatch.setattr(config, f"bank_signing_secret_{bank_id}", SecretStr(secret_text))
+
+    api_keys: dict[str, str] = {}
+    for bank_id in BANKS:
+        _, api_keys[bank_id] = await issue_api_key(connection, bank_id)
+
+    clock = ManualClock(START_TIME)
+    redis_client = fakeredis.FakeRedis()
+    _set_watermarks(redis_client, "bank_0", START_TIME.astimezone(timezone.utc) + timedelta(hours=1))
+    _set_watermarks(redis_client, "bank_1", START_TIME.astimezone(timezone.utc) + timedelta(hours=1))
+
+    state_names = (
+        "db_pool",
+        "transport_clock",
+        "redis_client",
+        "decision_clock",
+        "payment_scorer",
+        "payment_calibrator",
+    )
+    saved_state: dict[str, Any] = {}
+    for name in state_names:
+        if hasattr(app.state, name):
+            saved_state[name] = getattr(app.state, name)
+
+    app.state.db_pool = pool
+    app.state.transport_clock = clock
+    app.state.redis_client = redis_client
+    app.state.decision_clock = clock
+
+    try:
+        yield {
+            "connection": connection,
+            "pool": pool,
+            "clock": clock,
+            "api_keys": api_keys,
+            "redis_client": redis_client,
+            "schema_name": schema_name,
+        }
+    finally:
+        for name in state_names:
+            if name in saved_state:
+                setattr(app.state, name, saved_state[name])
+            elif hasattr(app.state, name):
+                delattr(app.state, name)
+        await pool.close()
+
+
+def _switch_bank_mode(monkeypatch: pytest.MonkeyPatch, bank_id: str, mode: str) -> None:
+    """WHAT: Switches one bank's scoring mode for this test only, in the switch the API reads."""
+    monkeypatch.setitem(decision_scoring.DECISION_SCORING_MODES, bank_id, mode)
+
+
+def _seed_payee_risk(env: dict[str, Any], rules_fired: int, raw_score: float = PAYEE_RAW_SCORE) -> None:
+    """WHAT: Writes the payee's last account-day into the day-close store, which is what the day-close step writes."""
+    write_payee_risk(
+        env["redis_client"],
+        RUN_ID,
+        "bank_0",
+        PAYEE_ACCOUNT,
+        PAYEE_SNAPSHOT_TIME,
+        raw_score,
+        rules_fired,
+    )
+
+
+def _decision_payload(payment_id: str) -> dict[str, Any]:
+    """WHAT: A complete decision request for a payment whose payee is PAYEE_ACCOUNT at the sending bank."""
+    return {
+        "payment_id": payment_id,
+        "sender_account_id": "acc_002",
+        "receiver_bank_id": "bank_0",
+        "receiver_vpa": PAYEE_ACCOUNT,
+        "amount_paise": 150000,
+        "event_time": EVENT_TIME_STR,
+        "channel": "upi_app",
+        "payee_type": "person",
+    }
+
+
+def _signed_headers(
+    env_dict: dict[str, Any],
+    bank_id: str,
+    path: str,
+    body: bytes,
+    idempotency_key: str,
+) -> dict[str, str]:
+    """WHAT: Signs one POST as the bank and adds its API key and idempotency key, as a real client would."""
+    nonce = uuid.uuid4().hex
+    headers = sign_outgoing(bank_id, "POST", path, body, env_dict["clock"], nonce)
+    headers["X-Ashfall-Key"] = env_dict["api_keys"][bank_id]
+    headers["Idempotency-Key"] = idempotency_key
+    return headers
+
+
+async def _post_decision(env: dict[str, Any], payload: dict[str, Any], idempotency_key: str) -> httpx.Response:
+    """WHAT: Sends one signed decision request through the HTTP route and returns the response."""
+    body_bytes = orjson.dumps(payload)
+    headers = _signed_headers(env, "bank_0", "/v1/decisions", body_bytes, idempotency_key)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.post("/v1/decisions", content=body_bytes, headers=headers)
+
+
+async def _read_stored_decision(env: dict[str, Any], payment_id: str) -> dict[str, Any]:
+    """WHAT: Reads the stored decision row's scoring fields, decoding reason_codes from its JSON text."""
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        row = await scoped.fetchrow(
+            """
+            SELECT decision, mode, decision_path, score_raw, score_calibrated, fallback_reason, reason_codes
+            FROM bank_decision_requests WHERE payment_id = $1
+            """,
+            payment_id,
+        )
+    assert row is not None
+    return {
+        "decision": row["decision"],
+        "mode": row["mode"],
+        "decision_path": row["decision_path"],
+        "score_raw": row["score_raw"],
+        "score_calibrated": row["score_calibrated"],
+        "fallback_reason": row["fallback_reason"],
+        "reason_codes": orjson.loads(row["reason_codes"]) if row["reason_codes"] is not None else None,
+    }
+
+
+async def test_rules_only_two_rules_hold(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHAT: A bank on rules_only whose payee fired two rules answers hold from the rules, stored with path rules."""
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "rules_only")
+    _seed_payee_risk(env, rules_fired=2)
+
+    payment_id = f"{RUN_ID}-score-rules"
+    res = await _post_decision(env, _decision_payload(payment_id), "idem_score_rules")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["decision"] == "hold"
+    assert body["decision_path"] == "rules"
+    assert body["reason_codes"] == [RULES_FALLBACK_ACTIVE]
+    assert "score_raw" not in body
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored == {
+        "decision": "hold",
+        "mode": get_bank_mode("bank_0"),
+        "decision_path": "rules",
+        "score_raw": None,
+        "score_calibrated": None,
+        "fallback_reason": None,
+        "reason_codes": [RULES_FALLBACK_ACTIVE],
+    }
+
+
+async def test_models_stores_raw_and_calibrated_scores(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A bank on models_with_fallback with a fake model scoring 0.5 answers hold and stores both scores.
+
+    WHY: The model path must keep the raw score the cut-off applied to and the calibrated score the clients read, and
+    the feature row it read must be stored too even though shadow logging is off.
+    """
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    app.state.payment_scorer = FakePaymentScorer(raw_score=MODEL_RAW_SCORE)
+    app.state.payment_calibrator = FakeCalibrator()
+
+    payment_id = f"{RUN_ID}-score-model"
+    res = await _post_decision(env, _decision_payload(payment_id), "idem_score_model")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["decision"] == "hold"
+    assert body["decision_path"] == "model"
+    assert body["score_raw"] == MODEL_RAW_SCORE
+    assert body["score_calibrated"] == MODEL_RAW_SCORE * CALIBRATION_FACTOR
+    assert body["reason"] == MODEL_DECISION_REASON
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision"] == "hold"
+    assert stored["decision_path"] == "model"
+    assert stored["score_raw"] == MODEL_RAW_SCORE
+    assert stored["score_calibrated"] == MODEL_RAW_SCORE * CALIBRATION_FACTOR
+    assert stored["fallback_reason"] is None
+    assert stored["reason_codes"] == []
+
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        log_row = await read_feature_log_row(scoped, "bank_0", payment_id)
+    assert log_row is not None
+    assert log_row.status == "ok"
+
+
+async def test_models_timeout_falls_back_to_rules(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHAT: A model call that times out answers from the rules and stores path rules with fallback_reason timeout."""
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=1)
+    app.state.payment_scorer = FakePaymentScorer(error=asyncio.TimeoutError())
+    app.state.payment_calibrator = FakeCalibrator()
+
+    payment_id = f"{RUN_ID}-score-timeout"
+    res = await _post_decision(env, _decision_payload(payment_id), "idem_score_timeout")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["decision"] == "warn"
+    assert body["decision_path"] == "rules"
+    assert body["fallback_reason"] == "timeout"
+    assert "score_raw" not in body
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision"] == "warn"
+    assert stored["decision_path"] == "rules"
+    assert stored["fallback_reason"] == "timeout"
+    assert stored["score_raw"] is None
+
+
+async def test_payee_risk_redis_error_falls_back_to_rules(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHAT: A Redis error on the payee GET answers allow from the rules with payee_risk_error recorded (A-076 (g))."""
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "rules_only")
+    app.state.redis_client = FailingPayeeRedis()
+
+    payment_id = f"{RUN_ID}-score-redis"
+    res = await _post_decision(env, _decision_payload(payment_id), "idem_score_redis")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["decision"] == "allow"
+    assert body["decision_path"] == "rules"
+    assert body["fallback_reason"] == "payee_risk_error"
+    assert body["reason_codes"] == [FALLBACK_NO_PAYEE_VIEW]
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision"] == "allow"
+    assert stored["fallback_reason"] == "payee_risk_error"
+    assert stored["reason_codes"] == [FALLBACK_NO_PAYEE_VIEW]
+
+
+async def test_duplicate_payment_keeps_one_row(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHAT: A second decision for the same payment id is a 409, leaves exactly one row and stores no second verdict."""
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "rules_only")
+    _seed_payee_risk(env, rules_fired=2)
+
+    payment_id = f"{RUN_ID}-score-duplicate"
+    first = await _post_decision(env, _decision_payload(payment_id), "idem_score_dup_1")
+    assert first.status_code == 200
+    assert first.json()["decision"] == "hold"
+
+    second = await _post_decision(env, _decision_payload(payment_id), "idem_score_dup_2")
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "payment_already_decided"
+
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        count = await scoped.fetchval(
+            "SELECT COUNT(*) FROM bank_decision_requests WHERE payment_id = $1", payment_id
+        )
+    assert count == 1
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision"] == "hold"
+    assert stored["decision_path"] == "rules"
+
+
+async def test_in_process_client_models_without_deadline(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: The in-process client on a models bank, with a scorer slower than decision_timeout_ms, still answers "model".
+
+    WHY: A-076 (b): replay and fast runs honour no deadline, so a slow model call must not fall back on timing.
+    """
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer(raw_score=MODEL_RAW_SCORE, delay_seconds=0.05)
+
+    in_process = InProcessBankClient(
+        pool=env["pool"],
+        bank_id="bank_0",
+        clock=env["clock"],
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        payment_scorer=scorer,
+        payment_calibrator=FakeCalibrator(),
+    )
+
+    payment_id = f"{RUN_ID}-score-inproc"
+    outcome = await in_process.post(
+        "/v1/decisions",
+        orjson.dumps(_decision_payload(payment_id)),
+        idempotency_key="idem_score_inproc",
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision"] == "hold"
+    assert outcome.body["decision_path"] == "model"
+    assert outcome.body["score_raw"] == MODEL_RAW_SCORE
+    assert scorer.calls == 1
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision_path"] == "model"
+    assert stored["fallback_reason"] is None
+
+
+async def test_in_process_client_refuses_a_time_limited_scorer(env) -> None:
+    """
+    WHAT: The in-process client refuses a scorer built with the live deadline, and accepts one built without it.
+
+    WHY: A-076 (b): offline replay must answer deterministically, so a scorer whose answer depends on timing must
+    never reach the in-process path.
+    """
+    enforcing = FakePaymentScorer()
+    enforcing.enforces_latency_limits = True
+
+    with pytest.raises(ValueError, match="enforce_latency_limits=False"):
+        InProcessBankClient(
+            pool=env["pool"],
+            bank_id="bank_0",
+            clock=env["clock"],
+            payment_scorer=enforcing,
+            payment_calibrator=FakeCalibrator(),
+        )
+
+    permissive = FakePaymentScorer()
+    client = InProcessBankClient(
+        pool=env["pool"],
+        bank_id="bank_0",
+        clock=env["clock"],
+        payment_scorer=permissive,
+        payment_calibrator=FakeCalibrator(),
+    )
+    assert client._payment_scorer is permissive
+
+
+class NativeOfflineScorer:
+    """
+    WHAT: The real frozen v2 ONNX model, run on this machine instead of Triton.
+
+    WHY: The incomplete_request routing must leave the payment's absent optional field exactly as the model sees it
+    offline. A fake score could not show whether the serving path dropped or imputed that value.
+    """
+
+    def __init__(self) -> None:
+        import onnxruntime
+
+        order = load_payment_feature_order(DEFAULT_FEATURE_ORDER_PATH)
+        self.feature_names = tuple(order["features"])
+        self.categorical_encodings = {
+            name: list(values) for name, values in order["categorical_encodings"].items()
+        }
+        self.enforces_latency_limits = False
+        self.session: Any = onnxruntime.InferenceSession(str(MODEL_PATH), providers=["CPUExecutionProvider"])
+        self.calls = 0
+
+    async def score(self, matrix: Any) -> list[float]:
+        """WHAT: Returns the frozen model's raw probability (column 1) for each row, exactly as Triton serves it."""
+        self.calls += 1
+        probabilities = self.session.run(["probabilities"], {"input": np.asarray(matrix, dtype=np.float32)})[0]
+        return [float(row[1]) for row in probabilities]
+
+
+async def test_feature_status_routes_each_row(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: One constructed row per feature status answers from the path A-076 (h) names, with its own reason.
+
+    WHY: no_watermark must not be folded into feature_error (its count is reported apart), incomplete_request must
+    still ask the model, and only those two rows may reach the scorer.
+    """
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer()
+
+    payment_id = f"{RUN_ID}-score-status"
+    payload = _decision_payload(payment_id)
+    request = DecisionRequest.model_validate(payload)
+    incomplete_payload = {name: value for name, value in payload.items() if name != "payee_type"}
+
+    ok_row = await compute_decision_features(
+        "bank_0",
+        request,
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        feature_logging_enabled=True,
+    )
+    incomplete_row = await compute_decision_features(
+        "bank_0",
+        DecisionRequest.model_validate(incomplete_payload),
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        feature_logging_enabled=True,
+    )
+    assert ok_row is not None and ok_row.status == "ok"
+    assert incomplete_row is not None and incomplete_row.status == "incomplete_request"
+
+    all_none = {name: None for name in canonical_feature_names()}
+    rows = {
+        "ok": ok_row,
+        "incomplete_request": incomplete_row,
+        "no_watermark": replace(
+            ok_row,
+            status="no_watermark",
+            arrival_cutoff=None,
+            watermark_lag_ms=None,
+            feature_values=all_none,
+        ),
+        "error": replace(
+            ok_row,
+            status="error",
+            arrival_cutoff=None,
+            watermark_lag_ms=None,
+            feature_values=all_none,
+            error_type="RuntimeError",
+            error_message="the feature step failed",
+        ),
+    }
+
+    answers: dict[str, tuple[str, str | None]] = {}
+    for status, row in rows.items():
+        verdict = await decide_for_transaction(
+            bank_id="bank_0",
+            request=request,
+            feature_row=row,
+            redis_client=env["redis_client"],
+            scorer=scorer,
+        )
+        answers[status] = (verdict.path, verdict.fallback_reason)
+
+    assert answers == {
+        "ok": ("model", None),
+        "incomplete_request": ("model", None),
+        "no_watermark": ("rules", "no_watermark"),
+        "error": ("rules", "feature_error"),
+    }
+    assert scorer.calls == 2
+
+
+async def test_incomplete_request_scores_exactly_like_the_offline_model(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A request missing its optional payee_type answers from the model with the model's own offline raw score.
+
+    WHY: A-076 (h) keeps incomplete_request on the model path, so the absent field must reach the model as a
+    missing value. The expected score is build_matrix plus the shipped frozen v2 ONNX model run here, so any
+    imputation or dropped column in the serving path changes the score and fails the test.
+    """
+    if not MODEL_PATH.exists():
+        pytest.skip(f"{MODEL_PATH} is gitignored and absent; copy the frozen v2 export into place to run this test")
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = NativeOfflineScorer()
+
+    in_process = InProcessBankClient(
+        pool=env["pool"],
+        bank_id="bank_0",
+        clock=env["clock"],
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        payment_scorer=scorer,
+        payment_calibrator=FakeCalibrator(),
+    )
+
+    payment_id = f"{RUN_ID}-score-incomplete"
+    payload = _decision_payload(payment_id)
+    payload.pop("payee_type")
+    outcome = await in_process.post(
+        "/v1/decisions",
+        orjson.dumps(payload),
+        idempotency_key="idem_score_incomplete",
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "model"
+    # The response is serialized with exclude_none (A-076 (f)), so "no fallback" is an absent field.
+    assert "fallback_reason" not in outcome.body
+    assert scorer.calls == 1
+
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["decision_path"] == "model"
+    assert stored["fallback_reason"] is None
+
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        log_row = await read_feature_log_row(scoped, "bank_0", payment_id)
+    assert log_row is not None
+    assert log_row.status == "incomplete_request"
+    assert log_row.missing_request_fields == ["payee_type"]
+
+    values = dict(zip(canonical_feature_names(), log_row.feature_values, strict=True))
+    table = pa.table(
+        {
+            name: pa.array([PAYEE_RAW_SCORE if name == "payee_risk" else values[name]])
+            for name in scorer.feature_names
+        }
+    )
+    matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
+    probabilities = scorer.session.run(["probabilities"], {"input": matrix})[0]
+    assert stored["score_raw"] == float(probabilities[0][1])

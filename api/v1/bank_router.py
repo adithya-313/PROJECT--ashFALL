@@ -26,6 +26,7 @@ from api.v1.bank_service import (
     record_withdrawal,
     run_idempotent_operation,
 )
+from api.v1.decision_scoring import DECISION_SCORING_MODES, decide_for_transaction
 from api.v1.errors import ApiError
 from api.v1.idempotency import hash_request
 from api.v1.models import (
@@ -202,8 +203,9 @@ async def run_idempotent_post(request: Request, ctx: BankRequestContext, handler
 async def post_decision(request: Request) -> ORJSONResponse:
     """
     Records a bank's request for a decision on a payment. Every bank is configured "unscored" today, so the answer
-    is "unscored" in the bank's mode and carries no scoring fields. The same payment id under a different
-    idempotency key is a 409.
+    is "unscored" in the bank's mode and carries no scoring fields. A bank switched to rules_only or
+    models_with_fallback is answered by decide_for_transaction under its switch before the write, and that answer is
+    what gets stored. The same payment id under a different idempotency key is a 409.
     """
     ctx = await get_bank_context(request)
     decision_request = parse_body(ctx, DecisionRequest)
@@ -221,6 +223,8 @@ async def post_decision(request: Request) -> ORJSONResponse:
 
     # A-076 (e): the feature step runs before the transaction and only reads, so it happens here rather than inside
     # the idempotency handler. A duplicate or replayed request still answers from the stored row as before.
+    # A models bank needs the row even when shadow logging is off, because the row is the model's input.
+    scoring_mode = DECISION_SCORING_MODES[ctx.bank_id]
     feature_row = await compute_decision_features(
         ctx.bank_id,
         decision_request,
@@ -230,6 +234,16 @@ async def post_decision(request: Request) -> ORJSONResponse:
         screener=screener,
         dpip_key=dpip_key,
         registry=registry,
+        feature_logging_enabled=True if scoring_mode == "models_with_fallback" else None,
+    )
+
+    # A-076 (e): score before the write as well. A duplicate's verdict is discarded by the unique constraint below.
+    verdict = await decide_for_transaction(
+        bank_id=ctx.bank_id,
+        request=decision_request,
+        feature_row=feature_row,
+        redis_client=redis_client,
+        scorer=getattr(request.app.state, "payment_scorer", None),
     )
 
     async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
@@ -238,6 +252,8 @@ async def post_decision(request: Request) -> ORJSONResponse:
             ctx.bank_id,
             decision_request,
             feature_row=feature_row,
+            verdict=verdict,
+            calibrator=getattr(request.app.state, "payment_calibrator", None),
         )
 
     return await run_idempotent_post(request, ctx, handler)

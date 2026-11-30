@@ -165,7 +165,7 @@ async def live_scores(matrix: np.ndarray, settings: PaymentServingSettings) -> l
             slow call is never reported as a score difference.
         RuntimeError: If the scorer ends with a call still counted in flight.
     """
-    scorer = PaymentScorer(settings)
+    scorer = PaymentScorer(settings, True)
     await scorer._infer(matrix[0:1])
     scores: list[float] = []
     for index in range(matrix.shape[0]):
@@ -230,7 +230,7 @@ async def decide_one(
     Raises:
         RuntimeError: If the scorer ends with a call still counted in flight.
     """
-    scorer = PaymentScorer(settings)
+    scorer = PaymentScorer(settings, True)
     verdict = await decide_payment(
         feature_values, payee_view, SCORING_MODE, scorer, thresholds, rules_config
     )

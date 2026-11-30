@@ -37,7 +37,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pyarrow as pa
@@ -51,6 +51,8 @@ from decisions.rules_fallback import FALLBACK_NO_PAYEE_VIEW, RULES_FALLBACK_ACTI
 
 __all__ = [
     "ALLOWED_SCORING_MODES",
+    "DecisionAction",
+    "DecisionPath",
     "DecisionThresholds",
     "FALLBACK_ENCODING_ERROR",
     "FALLBACK_MODEL_ERROR",
@@ -65,6 +67,7 @@ __all__ = [
     "load_decision_scoring_modes",
     "load_decision_thresholds",
     "load_payment_serving_settings",
+    "rules_verdict",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +88,11 @@ PAYEE_RISK = "payee_risk"
 RAW_SCORE_SCALE = "raw"
 
 ALLOWED_SCORING_MODES: tuple[str, ...] = ("unscored", "rules_only", "models_with_fallback")
+
+#: The four answers a decision can carry, and the three paths that can answer one. They are Literal types so the
+#: response model can accept a Verdict's action and path without a cast, and so a typo cannot reach a stored row.
+DecisionAction = Literal["unscored", "allow", "warn", "hold"]
+DecisionPath = Literal["unscored", "model", "rules"]
 
 #: The fallback reasons a Verdict can record when the model did not answer.
 FALLBACK_OVERLOAD = "overload"
@@ -116,11 +124,16 @@ class PaymentServingSettings:
         triton_http_url: The Triton HTTP endpoint, host and port (for example "localhost:8003").
         decision_timeout_ms: Longest one model call may take before it is abandoned.
         overload_max_in_flight: Most calls this process may have open at Triton at once.
+        calibrator_path: The shipped payment calibrator file (A-060), normally
+            models/mule_payment/payment_isotonic.json.
+        calibrator_sha256: The sha256 that file must have; any other file belongs to another model.
     """
 
     triton_http_url: str
     decision_timeout_ms: float
     overload_max_in_flight: int
+    calibrator_path: str
+    calibrator_sha256: str
 
 
 @dataclass(frozen=True)
@@ -156,8 +169,8 @@ class Verdict:
         reason_codes: The named reasons for this answer (for example the rules-fallback constants).
     """
 
-    action: str
-    path: str
+    action: DecisionAction
+    path: DecisionPath
     raw_score: float | None
     fallback_reason: str | None
     reason_codes: list[str]
@@ -214,6 +227,16 @@ def _finite_number(value: Any, name: str, config_path: Path) -> float:
     return number
 
 
+def _is_sha256_hex(value: str) -> bool:
+    """
+    WHAT: Says whether a string looks like a lowercase sha256 hex digest.
+
+    WHY: The calibrator is only trustworthy when it is compared against the exact digest the model card
+    records, so a malformed digest in config must stop start-up instead of matching nothing quietly.
+    """
+    return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
+
+
 def load_decision_thresholds(config_path: Path = DEFAULT_THRESHOLDS_PATH) -> DecisionThresholds:
     """
     WHAT: Reads the A-074 hold and warn cut-offs from config/decision_thresholds.yaml.
@@ -247,21 +270,23 @@ def load_payment_serving_settings(
     config_path: Path = DEFAULT_SERVING_LIMITS_PATH,
 ) -> PaymentServingSettings:
     """
-    WHAT: Reads the payment scorer's Triton address, timeout and in-flight cap from
+    WHAT: Reads the payment scorer's Triton address, timeout, in-flight cap and calibrator identity from
     config/serving_limits.yaml.
 
-    WHY: The timeout and the in-flight cap are derived from measured latency, and the address comes
-    from the docker-compose port mapping; code must read all three rather than grow its own copies.
+    WHY: The timeout and the in-flight cap are derived from measured latency, the address comes from the
+    docker-compose port mapping, and the calibrator's path and sha256 are the shipped model artifact
+    (A-076 (f)); code must read all of them rather than grow its own copies.
 
     Args:
         config_path: Path of the serving limits file.
 
     Returns:
-        The three serving settings.
+        The serving settings, including the calibrator file and the sha256 it must have.
 
     Raises:
-        ValueError: If the file is not a mapping, a key is missing, the address is empty, the timeout
-            is not positive, or the cap is not a positive integer.
+        ValueError: If the file is not a mapping, a key is missing, the address or the calibrator path
+            is empty, the calibrator sha256 is not 64 lowercase hex digits, the timeout is not
+            positive, or the cap is not a positive integer.
     """
     payload = _load_yaml_mapping(config_path)
     url = _entry_value(payload, "payment_scorer_triton_http_url", config_path)
@@ -277,10 +302,22 @@ def load_payment_serving_settings(
         raise ValueError(
             f"{config_path} overload_max_in_flight must be a positive integer, got {overload!r}"
         )
+    calibrator_path = _entry_value(payload, "payment_calibrator_path", config_path)
+    if not isinstance(calibrator_path, str) or not calibrator_path.strip():
+        raise ValueError(
+            f"{config_path} payment_calibrator_path must be a non-empty string, got {calibrator_path!r}"
+        )
+    calibrator_sha256 = _entry_value(payload, "payment_calibrator_sha256", config_path)
+    if not isinstance(calibrator_sha256, str) or not _is_sha256_hex(calibrator_sha256):
+        raise ValueError(
+            f"{config_path} payment_calibrator_sha256 must be 64 lowercase hex digits, got {calibrator_sha256!r}"
+        )
     return PaymentServingSettings(
         triton_http_url=url,
         decision_timeout_ms=timeout_ms,
         overload_max_in_flight=overload,
+        calibrator_path=calibrator_path,
+        calibrator_sha256=calibrator_sha256,
     )
 
 
@@ -345,12 +382,14 @@ class PaymentScorer:
         Triton client binds to the loop that creates it.
     """
 
-    def __init__(self, settings: PaymentServingSettings) -> None:
+    def __init__(self, settings: PaymentServingSettings, enforce_latency_limits: bool) -> None:
         """
         WHAT: Loads the frozen feature order, checks its sha256, and creates the one Triton HTTP client.
 
         Args:
             settings: The Triton address, timeout and in-flight cap from config/serving_limits.yaml.
+            enforce_latency_limits: True on the live API path (timeout + in-flight cap); False on the
+                in-process/replay path (no deadline, no cap). Model errors still surface either way.
 
         Raises:
             ValueError: If the frozen feature order is malformed or its sha256 does not match its
@@ -367,6 +406,7 @@ class PaymentScorer:
         }
         self._timeout_seconds = settings.decision_timeout_ms / 1000.0
         self._overload_max_in_flight = settings.overload_max_in_flight
+        self._enforce_latency_limits = enforce_latency_limits
         self._in_flight = 0
         self._client = triton_http_aio.InferenceServerClient(url=settings.triton_http_url)
 
@@ -374,6 +414,16 @@ class PaymentScorer:
     def in_flight(self) -> int:
         """WHAT: How many calls this scorer currently has open at Triton; zero when it is idle."""
         return self._in_flight
+
+    @property
+    def enforces_latency_limits(self) -> bool:
+        """
+        WHAT: Whether this scorer applies the live deadline and in-flight cap.
+
+        WHY: A-076 (b) splits the two paths, and the in-process client must be able to refuse a scorer built
+        for live serving: a deadline there would make an offline answer depend on timing.
+        """
+        return self._enforce_latency_limits
 
     async def score(self, matrix: np.ndarray) -> list[float]:
         """
@@ -397,16 +447,63 @@ class PaymentScorer:
             aiohttp.ClientConnectionError: If the server cannot be reached or the connection drops.
             ValueError: If Triton returns a different number of scores than rows sent.
         """
-        if self._in_flight >= self._overload_max_in_flight:
+        if self._enforce_latency_limits and self._in_flight >= self._overload_max_in_flight:
             raise ScorerOverloadedError(
                 f"payment scorer already has {self._in_flight} of {self._overload_max_in_flight} "
                 "requests in flight"
             )
         self._in_flight += 1
         try:
-            return await asyncio.wait_for(self._infer(matrix), timeout=self._timeout_seconds)
+            if self._enforce_latency_limits:
+                return await asyncio.wait_for(self._infer(matrix), timeout=self._timeout_seconds)
+            return await self._infer(matrix)
         finally:
             self._in_flight -= 1
+
+    async def warm_up(self) -> list[float]:
+        """
+        WHAT: Sends one model call with a synthetic row, so the first real decision finds a warm connection.
+
+        WHY: A-076 (d) measured the first Triton HTTP call on a new connection at 97.854 ms, far above the
+        14.638 ms deadline, so the API pays that one-time cost at start-up instead of on a customer's
+        decision. The call is made without the deadline on purpose: it is the connection being warmed, and a
+        deadline failure here would leave the process without a warm client.
+
+        Returns:
+            The model's one raw probability for the synthetic row; the value itself is never used.
+
+        Raises:
+            The same Triton and network errors as score(), uncaught: a client that cannot answer at
+            start-up is a misconfiguration the API must not hide.
+        """
+        return await self._infer(self._warm_up_matrix())
+
+    def _warm_up_matrix(self) -> np.ndarray:
+        """
+        WHAT: Builds one valid row in the frozen feature order for the warm-up call.
+
+        WHY: Only the call matters, never its answer, so every numeric feature is 0.0 and every categorical
+        feature takes its first frozen encoding. That keeps the row encodable without borrowing a real
+        payment's data, and it is never stored or returned as a decision.
+
+        Returns:
+            A float32 matrix with one row and one column per frozen feature.
+        """
+        values: dict[str, Any] = {}
+        for name in self.feature_names:
+            encodings = self.categorical_encodings.get(name)
+            values[name] = encodings[0] if encodings else 0.0
+        table = pa.table({name: pa.array([value]) for name, value in values.items()})
+        return build_matrix(table, self.feature_names, self.categorical_encodings)
+
+    async def close(self) -> None:
+        """
+        WHAT: Closes the one Triton HTTP client this scorer created.
+
+        WHY: The client keeps pooled connections open; a worker that is stopping must release them instead
+        of leaving the sockets to the event loop's cleanup (lifespan shutdown).
+        """
+        await self._client.close()
 
     async def _infer(self, matrix: np.ndarray) -> list[float]:
         """
@@ -464,7 +561,7 @@ def _payment_row_table(
     return pa.table({name: pa.array([row[name]]) for name in feature_names})
 
 
-def _action_for(raw_score: float, thresholds: DecisionThresholds) -> str:
+def _action_for(raw_score: float, thresholds: DecisionThresholds) -> DecisionAction:
     """
     WHAT: Maps one raw payment score to "hold", "warn" or "allow".
 
@@ -486,7 +583,7 @@ def _action_for(raw_score: float, thresholds: DecisionThresholds) -> str:
     return "allow"
 
 
-def _rules_verdict(
+def rules_verdict(
     payee_view: PayeeView,
     rules_config: RulesConfig,
     fallback_reason: str | None,
@@ -540,7 +637,7 @@ async def decide_payment(
     feature_values: Mapping[str, Any],
     payee_view: PayeeView,
     scoring_mode: str,
-    scorer: PaymentScorer,
+    scorer: PaymentScorer | None,
     thresholds: DecisionThresholds,
     rules_config: RulesConfig,
 ) -> Verdict:
@@ -554,7 +651,8 @@ async def decide_payment(
         feature_values: The payment's own feature values, by frozen model feature name.
         payee_view: The payee's view at the decision minute.
         scoring_mode: "unscored", "rules_only" or "models_with_fallback".
-        scorer: The payment scorer the model path calls.
+        scorer: The payment scorer the model path calls; None is allowed only when no mode asks for the
+            model, because the rules and unscored paths never call Triton.
         thresholds: The A-074 cut-offs on the raw score.
         rules_config: The loaded serving rules configuration used by the rules path.
 
@@ -570,8 +668,8 @@ async def decide_payment(
 
     Raises:
         ValueError: If scoring_mode is not one of ALLOWED_SCORING_MODES, payee_view is not a PayeeView,
-            rules_config is not a RulesConfig, a required payment feature is missing, or the scorer
-            returns a number of scores other than one.
+            rules_config is not a RulesConfig, models_with_fallback is asked for with no scorer, a
+            required payment feature is missing, or the scorer returns a number of scores other than one.
     """
     if not isinstance(payee_view, PayeeView):
         raise ValueError(f"payee_view must be a PayeeView, got {type(payee_view).__name__}")
@@ -583,23 +681,25 @@ async def decide_payment(
     if scoring_mode == "unscored":
         return Verdict(action="unscored", path="unscored", raw_score=None, fallback_reason=None, reason_codes=[])
     if scoring_mode == "rules_only":
-        return _rules_verdict(payee_view, rules_config, fallback_reason=None)
+        return rules_verdict(payee_view, rules_config, fallback_reason=None)
+    if scorer is None:
+        raise ValueError("models_with_fallback needs a payment scorer; the rules and unscored paths do not")
 
     table = _payment_row_table(feature_values, payee_view, scorer.feature_names)
     try:
         matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
     except ValueError:
         # build_matrix raises ValueError for exactly one reason: a category the model never saw.
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_ENCODING_ERROR)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_ENCODING_ERROR)
 
     try:
         scores = await scorer.score(matrix)
     except ScorerOverloadedError:
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_OVERLOAD)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_OVERLOAD)
     except asyncio.TimeoutError:
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_TIMEOUT)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_TIMEOUT)
     except (triton_http_aio.InferenceServerException, ClientConnectionError):
-        return _rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_MODEL_ERROR)
+        return rules_verdict(payee_view, rules_config, fallback_reason=FALLBACK_MODEL_ERROR)
 
     if len(scores) != 1:
         raise ValueError(f"payment scorer returned {len(scores)} scores for one payment")

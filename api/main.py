@@ -27,6 +27,7 @@ from api.middleware.request_id import RequestIDMiddleware
 from api.models.health import HealthResponse
 from api.routers import scoring
 from api.v1.bank_router import router as bank_router
+from api.v1.decision_scoring import start_payment_scoring
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
 from core.config import config
@@ -96,6 +97,11 @@ async def lifespan(app: fastapi.FastAPI):
             app.state.registry_gateway = create_registry_gateway()
             logger.info("Registry connection pool initialized", base_url=app.state.registry_gateway.base_url)
 
+    # Prepare the payment decision path. Every bank is "unscored" today, so this call does nothing new and
+    # the API needs neither Triton nor the calibrator; a bank switched to the model path is proved here
+    # (calibrator sha256, Triton address, one warm-up call) before any request is served (A-076 (d), (f)).
+    await start_payment_scoring(app)
+
     # Start the GPU metrics background task. asyncio.create_task schedules it to run
     # concurrently alongside request handling. It exits on its own if nvidia-smi is absent.
     asyncio.create_task(poll_gpu_metrics())
@@ -103,6 +109,10 @@ async def lifespan(app: fastapi.FastAPI):
     yield
 
     # Cleanly close resources on shutdown
+    # The payment scorer exists only when a bank runs models_with_fallback; its Triton client is optional state.
+    payment_scorer = getattr(app.state, "payment_scorer", None)
+    if payment_scorer is not None:
+        await payment_scorer.close()
     registry_gateway = getattr(app.state, "registry_gateway", None)
     if registry_gateway is not None:
         await registry_gateway.aclose()
