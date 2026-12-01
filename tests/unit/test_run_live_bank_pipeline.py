@@ -11,6 +11,7 @@ import pytest
 
 import scripts.run_live_bank_pipeline as pipeline
 from features.account_keys import get_default_settings
+from features.ingest_watermark import POLLER_SOURCES
 
 pytestmark = pytest.mark.anyio
 
@@ -44,25 +45,28 @@ async def test_pollers_repeat_for_every_bank_and_a_failure_stops_all(monkeypatch
 
     monkeypatch.setattr(pipeline, "apply_account_events_since", fake_apply("events"))
     monkeypatch.setattr(pipeline, "apply_withdrawals_since", fake_apply("withdrawals"))
+    monkeypatch.setattr(pipeline, "apply_complaints_since", fake_apply("complaints"), raising=False)
+    monkeypatch.setattr(pipeline, "apply_feedback_since", fake_apply("feedback"), raising=False)
     settings = replace(get_default_settings(), live_pipeline_poll_interval_seconds=0.001)
     pool = FakePool()
     stop_event = asyncio.Event()
     jobs = pipeline.build_poller_jobs(pool, object(), banks=BANKS, settings=settings, stop_event=stop_event)
 
     async def fail_after_every_poller_ran_twice() -> None:
-        while len(calls) < 4 or min(len(cursors) for cursors in calls.values()) < 2:
+        while len(calls) < len(POLLER_SOURCES) * len(BANKS) or min(len(cursors) for cursors in calls.values()) < 2:
             await asyncio.sleep(0.001)
         raise ValueError("broken task")
 
     jobs["failing"] = fail_after_every_poller_ran_twice()
 
     with pytest.raises(ValueError, match="broken task"):
-        await pipeline.run_jobs_until_stopped(jobs, stop_event=stop_event, seconds=10)
+        await pipeline.run_jobs_until_stopped(jobs, stop_event=stop_event, seconds=2)
 
-    assert set(calls) == {(source, bank) for source in ("events", "withdrawals") for bank in BANKS}
+    # The bank watermark needs every one of these sources, so each must be polled for each bank.
+    assert set(calls) == {(source, bank) for source in POLLER_SOURCES for bank in BANKS}
     for cursors in calls.values():
         assert cursors[:2] == [0, 1]
-    assert len(set(map(id, pool.connections))) == 4
+    assert len(set(map(id, pool.connections))) == len(calls)
     assert stop_event.is_set()
     assert [task for task in asyncio.all_tasks() if task.get_name() in jobs] == []
 

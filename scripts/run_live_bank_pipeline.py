@@ -11,8 +11,8 @@
 #   keys a payment decision reads (A-075 (c), (d)).
 # - features.account_stream.run_payment_updater applies the Kafka payment topic to Redis and advances the payment
 #   watermark.
-# - one poller per bank for account events, and one per bank for cash withdrawals, which advance the other two
-#   watermarks a feature row needs.
+# - per bank, one poller each for account events, cash withdrawals, complaints and feedback. A feature row needs the
+#   watermark of all four (features.ingest_watermark.POLLER_SOURCES); without one the row is "no_watermark".
 #
 # Each task that reads PostgreSQL has its own pooled connection, because one asyncpg connection cannot run two
 # queries at the same time.
@@ -36,6 +36,7 @@ from core.config import config  # noqa: E402
 from decisions.payment_scorer import load_decision_scoring_modes  # noqa: E402
 from decisions.rules_config import load_serving_rules_config  # noqa: E402
 from features.account_keys import AccountFeaturesSettings, get_default_settings  # noqa: E402
+from features.account_labels import apply_complaints_since, apply_feedback_since  # noqa: E402
 from features.account_stream import (  # noqa: E402
     apply_account_events_since,
     apply_withdrawals_since,
@@ -95,7 +96,7 @@ async def poll_bank_source(
     Args:
         pool: asyncpg pool; this task holds one connection from it for its whole life.
         redis_client: Redis client that receives the feature state and the poller watermark.
-        apply_since: apply_account_events_since or apply_withdrawals_since.
+        apply_since: one of the four apply_*_since functions.
         bank_id: The bank whose rows are read.
         settings: Account feature settings; they give the poll interval.
         stop_event: The loop ends once this is set.
@@ -126,10 +127,12 @@ def build_poller_jobs(
     settings: AccountFeaturesSettings,
     stop_event: asyncio.Event,
 ) -> dict[str, Coroutine[Any, Any, None]]:
-    """WHAT: Returns one named polling coroutine for each bank and each of the two polled tables."""
+    """WHAT: Returns one named polling coroutine for each bank and each of the four polled tables."""
     sources = {
         "account-events": apply_account_events_since,
         "withdrawals": apply_withdrawals_since,
+        "complaints": apply_complaints_since,
+        "feedback": apply_feedback_since,
     }
     jobs: dict[str, Coroutine[Any, Any, None]] = {}
     for bank_id in banks:
@@ -187,8 +190,8 @@ async def run(args: argparse.Namespace) -> None:
     closed_through = {bank: boundary for bank in banks}
 
     redis_client = redis.Redis.from_url(config.redis_url)
-    # One connection for the day close plus one for each poller (two per bank).
-    connections_needed = 1 + 2 * len(banks)
+    # One connection for the day close plus one for each poller (four per bank).
+    connections_needed = 1 + 4 * len(banks)
     pool = await asyncpg.create_pool(dsn=config.database_url, min_size=1, max_size=connections_needed)
     stop_event = asyncio.Event()
     try:
