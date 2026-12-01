@@ -130,6 +130,20 @@ def load_bank_modes(path: Path | str | None = None) -> dict[str, str]:
     return bank_modes
 
 
+def load_bank_scoring_modes(path: Path | str | None = None) -> dict[str, str]:
+    """
+    Reads each bank's decision_scoring_mode from config/bank_api.yaml without importing the api or model code.
+
+    Input: path, the bank API config file; defaults to config/bank_api.yaml.
+    Output: {bank id: "unscored" | "rules_only" | "models_with_fallback"}.
+    Errors: a missing file, section or value raises. The API and the decision scorer validate the allowed values.
+    """
+    target_path = Path(path) if path is not None else DEFAULT_BANK_API_CONFIG_PATH
+    raw_data: Any = load_yaml(target_path)
+    modes = raw_data["bank_api"]["decision_scoring_mode"]["value"]
+    return {str(bank): str(mode) for bank, mode in modes.items()}
+
+
 def load_max_identifier_length(path: Path | str | None = None) -> int:
     """
     WHAT: Reads max_identifier_length directly from config/bank_api.yaml without importing the api package.
@@ -283,6 +297,7 @@ class MockBankConnectors:
         loop: asyncio.AbstractEventLoop,
         max_identifier_length: int | None = None,
         opened_accounts: Sequence[tuple[int, str, str, str, int, int, int]] | None = None,
+        scoring_modes: dict[str, str] | None = None,
     ) -> None:
         """
         Initialises mock bank connectors with required transports and policy configuration.
@@ -298,7 +313,10 @@ class MockBankConnectors:
             max_identifier_length: Optional key length limit; read from config if None.
             opened_accounts: Optional sequence of accounts opened mid-run to join
                 account_bank_map at their opening minute.
+            scoring_modes: Each bank's decision_scoring_mode; read from config if None. A bank that is not
+                "unscored" gets receiver_vpa in its decision requests.
         """
+        self.scoring_modes = load_bank_scoring_modes() if scoring_modes is None else scoring_modes
         self.transports = transports
         self.modes = modes
         self.account_bank_map = account_bank_map
@@ -410,7 +428,9 @@ class MockBankConnectors:
             "channel": self.feed_config.channel_value,
             "payee_type": resolved_payee_type,
         }
-        if include_receiver_vpa:
+        # A bank that scores needs the payee address: the payee features come from it, and the model was
+        # trained on replay requests, which always carry it. An unscored bank keeps today's exact bytes.
+        if include_receiver_vpa or self.scoring_modes[sender_bank_id] != "unscored":
             body_dict["receiver_vpa"] = bank_visible_vpa(payment.to_account)
         body_bytes = orjson.dumps(body_dict)
         idempotency_key = make_decision_idempotency_key(
@@ -713,6 +733,7 @@ async def run_world_through_banks(
     feed_config: BankFeedConfig | None = None,
     bank_modes: dict[str, str] | None = None,
     decision_timeout_seconds: float | None = None,
+    scoring_modes: dict[str, str] | None = None,
 ) -> ConnectorRunReport:
     """
     WHAT: Executes a complete interactive world simulation dispatched through bank connectors.
@@ -758,6 +779,7 @@ async def run_world_through_banks(
         feed_config=cfg,
         decision_timeout_seconds=timeout,
         loop=loop,
+        scoring_modes=scoring_modes,
     )
     hook = connectors.make_hook()
 
