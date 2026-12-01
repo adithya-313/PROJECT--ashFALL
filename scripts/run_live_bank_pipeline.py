@@ -15,9 +15,9 @@
 # by an applied payment event. Running the real consumer beside the pipeline is what makes a live plant's
 # watermark (and therefore its feature rows) advance.
 #
-# WHAT is NOT run here: the account-event and cash-withdrawal pollers (apply_account_events_since,
-# apply_withdrawals_since). Neither loop runs them, so a live plant started by this script does not ingest
-# bank_account_events rows or withdrawal rows into Redis; replay drives them explicitly.
+# WHAT is run here: the account-event and cash-withdrawal pollers (apply_account_events_since,
+# apply_withdrawals_since) alongside run_bank_feature_pipeline and run_payment_updater, so a live plant's
+# Redis state and ingestion watermark advance from all sources.
 
 import argparse
 import asyncio
@@ -36,7 +36,11 @@ from core.config import config  # noqa: E402
 from decisions.payment_scorer import load_decision_scoring_modes  # noqa: E402
 from decisions.rules_config import load_serving_rules_config  # noqa: E402
 from features.account_keys import get_default_settings  # noqa: E402
-from features.account_stream import run_payment_updater  # noqa: E402
+from features.account_stream import (  # noqa: E402
+    apply_account_events_since,
+    apply_withdrawals_since,
+    run_payment_updater,
+)
 from features.account_summaries import IST  # noqa: E402
 from features.bank_pipeline import run_bank_feature_pipeline  # noqa: E402
 from features.day_close import TritonAccountScorer  # noqa: E402
@@ -103,6 +107,28 @@ async def run(args: argparse.Namespace) -> None:
                         settings=settings,
                         group_id=f"{args.run_id}.account-feature-updater",
                         topic=config.kafka_upi_topic,
+                    )
+                ),
+                asyncio.create_task(
+                    apply_account_events_since(
+                        pg,
+                        redis_client,
+                        settings=settings,
+                        bank_id=banks[0] if banks else "bank_0",
+                        after_id=0,
+                        clock=None,
+                        run_id=args.run_id,
+                    )
+                ),
+                asyncio.create_task(
+                    apply_withdrawals_since(
+                        pg,
+                        redis_client,
+                        settings=settings,
+                        bank_id=banks[0] if banks else "bank_0",
+                        after_id=0,
+                        clock=None,
+                        run_id=args.run_id,
                     )
                 ),
             ]
