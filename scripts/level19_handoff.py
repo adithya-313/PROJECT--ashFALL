@@ -117,18 +117,18 @@ def render(root: Path = REPO_ROOT) -> str:
         "- The Windows clock tick is 15.625 ms: measure latency in the Linux container.",
         "- `requirements.txt` and `requirements-ml.txt` cannot be installed together (protobuf).",
         "- The overload cap comes from one noisy sweep.",
-        "- Span durations use the wall clock, so a few decisions fall outside the 90 to 100% coverage policy.",
         "",
         "Open when this note was written (2026-12-01):",
         "",
         "- PR #200 (Level 19f) is not merged into level-19.",
-        "- On that branch `test_incomplete_request_scores_exactly_like_the_offline_model` still expects the old "
-        "routing and fails.",
-        "- On that branch a request without `receiver_vpa` is model-scored although two of the three named fields "
-        "are null.",
-        "- On that branch a replay with a `models_with_fallback` bank raises \"needs a payment scorer\": "
-        "`replay/runner.py` reads shadow/live modes instead of the scoring switch.",
-        "- The live check through the container API was not run: no bank signing secrets are configured.",
+        "- The live-world hook sends no `receiver_vpa`, so on PR #200 every live-world decision is "
+        "`incomplete_request` and answers from the rules; the model is never asked.",
+        "- The API creates its Redis client only when `DECISION_FEATURE_LOGGING_ENABLED` is true, so a model bank "
+        "without it gets `no_watermark` on every decision.",
+        "- The API's bank role cannot create a missing daily `feature_log` partition; such a decision returns 500.",
+        "- In a live run of a past-dated world every day closes before its data arrives: no payee-risk keys.",
+        "- On PR #200 a complete request with no registry screener has a null `payee_registry_match` and is still "
+        "model-scored.",
         "- The Level 19 showcase and its laptop evidence are not written.",
         "",
     ]
