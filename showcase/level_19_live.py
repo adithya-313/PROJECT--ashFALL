@@ -43,6 +43,7 @@ from api.v1.bank_keys import issue_api_key
 from core.config import config
 from core.event_clock import WallClock
 from features.account_keys import watermark_key_for_payment_partition
+from features.ingest_watermark import get_bank_watermark
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BANKS = ("bank_0", "bank_1", "bank_2")
@@ -219,7 +220,7 @@ class LiveStack:
     async def _send_primer(self) -> None:
         """
         Posts one payment so the payment watermark exists before the world's first decision, and waits until the
-        pipeline has consumed it. Without it the first decisions would be no_watermark.
+        pipeline has consumed it and every bank has a full watermark. Without it the decisions would be no_watermark.
         """
         primer = {
             "payment_id": f"{self.run_id}-primer", "side": "debit", "account_id": "acc_primer",
@@ -231,10 +232,11 @@ class LiveStack:
         for _ in range(240):
             if self.pipeline is not None and self.pipeline.poll() is not None:
                 raise RuntimeError(f"the live pipeline stopped early: {self.pipeline_log}")
-            if self.store.get(self.watermark_key) is not None:
+            # A bank's watermark exists only when the payments AND all four pollers have recorded one.
+            if all(get_bank_watermark(self.store, bank) is not None for bank in BANKS):
                 return
             await asyncio.sleep(0.5)
-        raise RuntimeError("the payment watermark did not appear within two minutes")
+        raise RuntimeError("the bank watermarks did not appear within two minutes")
 
     def pipeline_running(self) -> bool:
         """True while the live pipeline script is alive."""
