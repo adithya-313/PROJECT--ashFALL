@@ -332,7 +332,7 @@ async def full_check_1() -> CheckOutcome:
         "statuses": stats["statuses"], "paths": stats["paths"], "model_scored": stats["model_scored"],
         "decisions": stats["total"], "p99_ms_stored_stages": p99_before_insert, "p99_ms_feature_compute": p99_features,
         "budget_ms": budget["max_ms"], "feature_budget_ms": budget["feature_computation_max_ms"],
-        "decision_failures": 0,
+        "decision_failures": 0, "pipeline_start_attempts": _STATE["stack"].pipeline_start_attempts,
     }
     line = breakdown_text(stats["statuses"], stats["model_scored"], stats["total"])
     key = f"{line}; stored-stage p99 {p99_before_insert:.1f} ms"

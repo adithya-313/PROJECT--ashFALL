@@ -52,7 +52,12 @@ REDIS_DATABASE = 7
 TOPIC = "l19.showcase.upi.payments"
 API_URL = "http://localhost:8000"
 TRITON_READY_URL = "http://localhost:8003/v2/health/ready"
+PIPELINE_START_ATTEMPTS = 3
 SERVICES_THAT_MUST_RUN = ("postgres", "redis", "redpanda", "triton", "nationalsim")
+
+
+class PipelineStoppedEarly(RuntimeError):
+    """The live pipeline script exited before it had consumed the first payment."""
 
 
 def compose(override: Path | None, *args: str, check: bool = True) -> str:
@@ -96,6 +101,7 @@ class LiveStack:
     saved_secrets: dict[str, Any] = field(default_factory=dict)
     stopped: bool = False
     host_database_url: str = ""
+    pipeline_start_attempts: int = 0
 
     @property
     def watermark_key(self) -> str:
@@ -194,13 +200,24 @@ class LiveStack:
             "KAFKA_UPI_TOPIC": TOPIC,
             "PYTHONPATH": str(REPO_ROOT),
         }
-        with self.pipeline_log.open("wb") as log:
-            self.pipeline = subprocess.Popen(
-                [sys.executable, "-B", "scripts/run_live_bank_pipeline.py", "--run-id", self.run_id,
-                 "--closed-through", "2026-08-31"],
-                stdout=log, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=child_env,
-            )
-        await self._send_primer()
+        # The pipeline opens its database connections as it starts; on Windows one of them is now and then reset
+        # by Docker's network. That is a start-up flake, not a pipeline fault, so the start is tried up to three
+        # times. A pipeline that dies after the first payment was consumed is NOT restarted: it fails the run.
+        for attempt in range(1, PIPELINE_START_ATTEMPTS + 1):
+            with self.pipeline_log.open("wb") as log:
+                self.pipeline = subprocess.Popen(
+                    [sys.executable, "-B", "scripts/run_live_bank_pipeline.py", "--run-id", self.run_id,
+                     "--closed-through", "2026-08-31"],
+                    stdout=log, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=child_env,
+                )
+            try:
+                await self._send_primer()
+            except PipelineStoppedEarly:
+                if attempt == PIPELINE_START_ATTEMPTS:
+                    raise
+                continue
+            self.pipeline_start_attempts = attempt
+            return
 
     async def _wait_until_up(self) -> None:
         """Waits up to two minutes for the API and for Triton to answer."""
@@ -231,7 +248,7 @@ class LiveStack:
         await self.clients["bank_0"].post("/v1/transactions", orjson.dumps(primer), uuid.uuid4().hex)
         for _ in range(240):
             if self.pipeline is not None and self.pipeline.poll() is not None:
-                raise RuntimeError(f"the live pipeline stopped early: {self.pipeline_log}")
+                raise PipelineStoppedEarly(f"the live pipeline stopped early: {self.pipeline_log}")
             # A bank's watermark exists only when the payments AND all four pollers have recorded one.
             if all(get_bank_watermark(self.store, bank) is not None for bank in BANKS):
                 return
