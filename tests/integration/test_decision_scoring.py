@@ -648,3 +648,143 @@ async def test_incomplete_request_scores_exactly_like_the_offline_model(env, mon
     matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
     probabilities = scorer.session.run(["probabilities"], {"input": matrix})[0]
     assert stored["score_raw"] == float(probabilities[0][1])
+
+
+def _model_bank_client(env: dict[str, Any], scorer: Any) -> InProcessBankClient:
+    """WHAT: An in-process bank_0 client that runs the real serving path with the given scorer."""
+    return InProcessBankClient(
+        pool=env["pool"],
+        bank_id="bank_0",
+        clock=env["clock"],
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        payment_scorer=scorer,
+        payment_calibrator=FakeCalibrator(),
+    )
+
+
+async def test_missing_payee_type_answers_from_the_rules(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHAT: A request without payee_type answers from the rules with incomplete_request and never calls the model."""
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer()
+    payload = _decision_payload(f"{RUN_ID}-score-no-payee-type")
+    payload.pop("payee_type")
+
+    outcome = await _model_bank_client(env, scorer).post(
+        "/v1/decisions", orjson.dumps(payload), idempotency_key="idem_no_payee_type"
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "rules"
+    assert outcome.body["fallback_reason"] == "incomplete_request"
+    assert scorer.calls == 0
+
+
+async def test_missing_only_channel_stays_on_the_model(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WHAT: channel feeds no model feature, so a request without it is still answered by the model."""
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer()
+    payload = _decision_payload(f"{RUN_ID}-score-no-channel")
+    payload.pop("channel")
+
+    outcome = await _model_bank_client(env, scorer).post(
+        "/v1/decisions", orjson.dumps(payload), idempotency_key="idem_no_channel"
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "model"
+    assert "fallback_reason" not in outcome.body
+    assert scorer.calls == 1
+
+
+async def test_no_watermark_wins_over_incomplete_request(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A row that is both without a watermark and missing payee_type is counted as no_watermark.
+
+    WHY: The reason order is fixed. The feature step leaves missing_request_fields empty on a no_watermark row, so
+    the row with both properties is built here by hand and given to the real routing function.
+    """
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer()
+    request = DecisionRequest.model_validate(_decision_payload(f"{RUN_ID}-score-both"))
+    ok_row = await compute_decision_features(
+        "bank_0",
+        request,
+        redis_client=env["redis_client"],
+        decision_clock=env["clock"],
+        feature_logging_enabled=True,
+    )
+    assert ok_row is not None and ok_row.status == "ok"
+    both = replace(
+        ok_row,
+        status="no_watermark",
+        arrival_cutoff=None,
+        watermark_lag_ms=None,
+        feature_values={name: None for name in canonical_feature_names()},
+        missing_request_fields=["payee_type"],
+    )
+
+    verdict = await decide_for_transaction(
+        bank_id="bank_0",
+        request=request,
+        feature_row=both,
+        redis_client=env["redis_client"],
+        scorer=scorer,
+    )
+
+    assert (verdict.path, verdict.fallback_reason) == ("rules", "no_watermark")
+    assert scorer.calls == 0
+
+
+class RecordingOfflineScorer(NativeOfflineScorer):
+    """WHAT: The frozen offline model that also keeps the matrix the serving path handed to it."""
+
+    async def score(self, matrix: Any) -> list[float]:
+        """WHAT: Remembers the matrix, then scores it with the frozen model."""
+        self.matrix = np.array(matrix, dtype=np.float32)
+        return await super().score(matrix)
+
+
+@pytest.mark.needs_dvc
+async def test_other_bank_payee_scores_like_the_offline_model(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A payment to another bank's account scores exactly as the frozen v2 model scores its logged row offline,
+          and payee_same_bank_risk reaches the model as NaN.
+
+    WHY: The sending bank cannot see another bank's payee, so that value is unknown. Filling it with 0 would tell the
+    model the payee is risk-free.
+    """
+    monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    scorer = RecordingOfflineScorer()
+    payment_id = f"{RUN_ID}-score-other-bank"
+    payload = _decision_payload(payment_id)
+    payload["receiver_bank_id"] = "bank_1"
+
+    outcome = await _model_bank_client(env, scorer).post(
+        "/v1/decisions", orjson.dumps(payload), idempotency_key="idem_other_bank"
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "model"
+    assert scorer.calls == 1
+    column = scorer.feature_names.index("payee_same_bank_risk")
+    assert np.isnan(scorer.matrix[0, column])
+
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        log_row = await read_feature_log_row(scoped, "bank_0", payment_id)
+    assert log_row is not None and log_row.status == "ok"
+    values = dict(zip(canonical_feature_names(), log_row.feature_values, strict=True))
+    assert values["payee_same_bank_risk"] is None
+    # payee_risk is not in the log row: another bank's payee is never visible, so it is missing too.
+    values["payee_risk"] = None
+    table = pa.table({name: pa.array([values[name]]) for name in scorer.feature_names})
+    matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
+    probabilities = scorer.session.run(["probabilities"], {"input": matrix})[0]
+    stored = await _read_stored_decision(env, payment_id)
+    assert stored["score_raw"] == float(probabilities[0][1])
