@@ -13,8 +13,8 @@ the row. These tests prove, without Triton, that:
 4. a Redis error on the payee GET falls back to the rules with "payee_risk_error" recorded;
 5. a duplicate payment id still gets its 409 and leaves exactly one row;
 6. the in-process client answers from the model with no deadline (A-076 (b)) and refuses a live-latency scorer;
-7. each feature-row status answers from the one path A-076 (h) names, and an incomplete_request row scores
-   exactly as the frozen model scores it offline.
+7. each feature-row status answers from the one path A-076 (h) names, and an incomplete_request row answers
+   from the rules.
 """
 
 import asyncio
@@ -590,13 +590,11 @@ async def test_feature_status_routes_each_row(env, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.needs_dvc
-async def test_incomplete_request_scores_exactly_like_the_offline_model(env, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_incomplete_request_answers_from_the_rules(env, monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    WHAT: A request missing its optional payee_type answers from the model with the model's own offline raw score.
+    WHAT: A request missing payee_type answers from the rules and the frozen model is never called.
 
-    WHY: A-076 (h) keeps incomplete_request on the model path, so the absent field must reach the model as a
-    missing value. The expected score is build_matrix plus the shipped frozen v2 ONNX model run here, so any
-    imputation or dropped column in the serving path changes the score and fails the test.
+    Ruling: the architect's 19f ruling moved incomplete_request from the model path to the rules (A-076).
     """
     monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
     _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
@@ -623,14 +621,13 @@ async def test_incomplete_request_scores_exactly_like_the_offline_model(env, mon
     )
 
     assert outcome.status == 200
-    assert outcome.body["decision_path"] == "model"
-    # The response is serialized with exclude_none (A-076 (f)), so "no fallback" is an absent field.
-    assert "fallback_reason" not in outcome.body
-    assert scorer.calls == 1
+    assert outcome.body["decision_path"] == "rules"
+    assert outcome.body["fallback_reason"] == "incomplete_request"
+    assert scorer.calls == 0
 
     stored = await _read_stored_decision(env, payment_id)
-    assert stored["decision_path"] == "model"
-    assert stored["fallback_reason"] is None
+    assert stored["decision_path"] == "rules"
+    assert stored["fallback_reason"] == "incomplete_request"
 
     async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
         log_row = await read_feature_log_row(scoped, "bank_0", payment_id)
@@ -638,16 +635,7 @@ async def test_incomplete_request_scores_exactly_like_the_offline_model(env, mon
     assert log_row.status == "incomplete_request"
     assert log_row.missing_request_fields == ["payee_type"]
 
-    values = dict(zip(canonical_feature_names(), log_row.feature_values, strict=True))
-    table = pa.table(
-        {
-            name: pa.array([PAYEE_RAW_SCORE if name == "payee_risk" else values[name]])
-            for name in scorer.feature_names
-        }
-    )
-    matrix = build_matrix(table, scorer.feature_names, scorer.categorical_encodings)
-    probabilities = scorer.session.run(["probabilities"], {"input": matrix})[0]
-    assert stored["score_raw"] == float(probabilities[0][1])
+    assert stored["score_raw"] is None
 
 
 def _model_bank_client(env: dict[str, Any], scorer: Any) -> InProcessBankClient:
@@ -788,3 +776,24 @@ async def test_other_bank_payee_scores_like_the_offline_model(env, monkeypatch: 
     probabilities = scorer.session.run(["probabilities"], {"input": matrix})[0]
     stored = await _read_stored_decision(env, payment_id)
     assert stored["score_raw"] == float(probabilities[0][1])
+
+
+async def test_missing_receiver_vpa_answers_from_the_rules(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A request without receiver_vpa answers from the rules with incomplete_request.
+
+    WHY: Without the payee address two trigger features, first_payment_to_payee and payee_registry_match, are null.
+    """
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    scorer = FakePaymentScorer()
+    payload = _decision_payload(f"{RUN_ID}-score-no-vpa")
+    payload.pop("receiver_vpa")
+
+    outcome = await _model_bank_client(env, scorer).post(
+        "/v1/decisions", orjson.dumps(payload), idempotency_key="idem_no_vpa"
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "rules"
+    assert outcome.body["fallback_reason"] == "incomplete_request"
+    assert scorer.calls == 0
