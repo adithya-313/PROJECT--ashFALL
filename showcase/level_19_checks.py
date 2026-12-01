@@ -222,6 +222,23 @@ async def bank_0_stats(prefix: str) -> dict[str, Any]:
     }
 
 
+async def bank_0_score_summary(prefix: str) -> dict[str, Any]:
+    """The highest stored raw score of the world's bank_0 decisions and how many reached the warn and hold cuts."""
+    thresholds = load_yaml(REPO_ROOT / "config/decision_thresholds.yaml")
+    read_input("config/decision_thresholds.yaml")
+    connection = await asyncpg.connect(_STATE["host_url"])
+    try:
+        row = await connection.fetchrow(
+            "SELECT max(score_raw) AS highest, count(*) FILTER (WHERE score_raw >= $2) AS at_warn, "
+            "count(*) FILTER (WHERE score_raw >= $3) AS at_hold FROM bank_decision_requests "
+            "WHERE bank_id = 'bank_0' AND payment_id LIKE $1", prefix + "%",
+            thresholds["warn"]["value"], thresholds["hold"]["value"])
+    finally:
+        await connection.close()
+    return {"highest_raw": row["highest"], "at_or_above_warn": row["at_warn"], "at_or_above_hold": row["at_hold"],
+            "warn_cut": thresholds["warn"]["value"], "hold_cut": thresholds["hold"]["value"]}
+
+
 def synthetic_calls(count: int, tag: str) -> list[tuple[bytes, str]]:
     """
     `count` decision requests (body, idempotency key) between bank_0 accounts of the live world, with fresh
@@ -264,6 +281,9 @@ async def post_calls(calls: list[tuple[bytes, str]], concurrent: bool) -> list[d
             outcome = await client.post("/v1/decisions", body, key)
         except BankCallError as error:
             return f"error:{error.status}:{error.code}"
+        except httpx.HTTPError as error:
+            # The connection itself failed (a burst can exhaust the server's connections): a refusal, counted.
+            return f"error:transport:{type(error).__name__}"
         return outcome.body
 
     if concurrent:
@@ -419,13 +439,20 @@ async def full_check_4() -> CheckOutcome:
     await get_live()
     cap = load_yaml(REPO_ROOT / "config/serving_limits.yaml")["overload_max_in_flight"]["value"]
     read_input("config/serving_limits.yaml")
-    burst_size = cap * setting("burst_multiple")
-    burst = answer_counts(await post_calls(synthetic_calls(burst_size, "burst"), concurrent=True))
-    await asyncio.sleep(2)
+    bursts: dict[int, dict[str, int]] = {}
+    burst: dict[str, int] = {}
+    burst_size = 0
+    for multiple in setting("burst_multiples"):
+        burst_size = cap * multiple
+        burst = answer_counts(await post_calls(synthetic_calls(burst_size, f"burst{multiple}"), concurrent=True))
+        bursts[burst_size] = burst
+        await asyncio.sleep(2)
+        if burst.get("rules:overload", 0) > 0:
+            break
     after = answer_counts(await post_calls(synthetic_calls(10, "calm"), concurrent=False))
     overloaded = burst.get("rules:overload", 0)
     if overloaded == 0:
-        raise ValueError(f"19-4: the burst of {burst_size} produced no overload fallback ({burst})")
+        raise ValueError(f"19-4: no burst produced an overload fallback ({bursts})")
     refusals = {key: n for key, n in burst.items() if key.startswith("error")}
     if refusals:
         raise ValueError(f"19-4: the burst was refused: {refusals}")
@@ -435,7 +462,7 @@ async def full_check_4() -> CheckOutcome:
     require_model_scored("19-4", {"ok": model_total}, model_total, burst_size + 10)
     if model_after != 10:
         raise ValueError(f"19-4: only {model_after} of 10 calm requests were answered by the model ({after})")
-    numbers = {"cap": cap, "burst_size": burst_size, "burst": burst, "after": after,
+    numbers = {"cap": cap, "burst_size": burst_size, "burst": burst, "all_bursts": bursts, "after": after,
                "overload_fallbacks": overloaded, "model_scored_in_burst": model_scored_burst,
                "model_scored_after": model_after}
     key = f"burst of {burst_size} (cap {cap}): {burst}; calm after: {after}"
@@ -449,12 +476,13 @@ async def full_check_5() -> CheckOutcome:
     report = _STATE["report"]
     stats = await bank_0_stats(_STATE["run_id"] + "-p-")
     require_model_scored("19-5", stats["statuses"], stats["model_scored"], stats["total"])
+    scores = await bank_0_score_summary(_STATE["run_id"] + "-p-")
     result = report.output.result
     held_ids = {view.planned_payment_id for view in result.held_payments}
     executed_ids = set(result.planned_payment_ids)
     if report.live_holds == 0:
         line = breakdown_text(stats["statuses"], stats["model_scored"], stats["total"])
-        raise ValueError(f"19-5: the live bank held no payment ({line})")
+        raise ValueError(f"19-5: the live bank held no payment ({line}; scores {scores})")
     if not held_ids:
         raise ValueError("19-5: the bank answered hold but the world lists no held payment")
     leaked = sorted(held_ids & executed_ids)

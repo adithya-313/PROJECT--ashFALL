@@ -129,6 +129,16 @@ def render(root: Path = REPO_ROOT) -> str:
         "The partitions must be created beforehand, as the integration tests and replay do.",
         "- The dev database is unmigrated: run `scripts/run_migrations.py` before using it.",
         "",
+        "Showcase checks that fail on the laptop (reports/showcase/level_19/laptop_evidence.json):",
+        "",
+        "- 19-4 (overload burst): bursts of 4, 8 and 16 times the in-flight cap never reached the scorer's cap. "
+        "Under load the registry answers time out, `payee_registry_match` is null and the payment goes to the rules "
+        "as `incomplete_request`; some requests also failed at the connection. The cap is exercised only by the "
+        "direct sweep behind `overload_max_in_flight`.",
+        "- 19-5 (live hold): in the live world the highest raw score of bank_0's decisions is below the warn cut, "
+        "because without payee-risk keys the model never scores a payment high enough. A live hold is covered by "
+        "the unit and integration tests of the world hook, not by a model answer.",
+        "",
     ]
     return "\n".join(lines)
 

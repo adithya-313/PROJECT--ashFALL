@@ -62,3 +62,8 @@ Live-world gaps, found when the live check was run (2026-12-01):
 - A live past-dated world cannot produce payee-risk keys within a day: a day closes by real arrival time plus the 86400 s allowed lateness, and the container API records no world arrival time. Key writing is proven by replay (L1b: replay with `replay_payee_risk_scoring` switched on) and by unit tests.
 - The API's bank role cannot create a missing daily `feature_log` partition; such a decision returns 500. The partitions must be created beforehand, as the integration tests and replay do.
 - The dev database is unmigrated: run `scripts/run_migrations.py` before using it.
+
+Showcase checks that fail on the laptop (reports/showcase/level_19/laptop_evidence.json):
+
+- 19-4 (overload burst): bursts of 4, 8 and 16 times the in-flight cap never reached the scorer's cap. Under load the registry answers time out, `payee_registry_match` is null and the payment goes to the rules as `incomplete_request`; some requests also failed at the connection. The cap is exercised only by the direct sweep behind `overload_max_in_flight`.
+- 19-5 (live hold): in the live world the highest raw score of bank_0's decisions is below the warn cut, because without payee-risk keys the model never scores a payment high enough. A live hold is covered by the unit and integration tests of the world hook, not by a model answer.

@@ -42,11 +42,11 @@ showcase_level_19:
     reason: "Decisions sent while Triton is stopped (check 3)."
     derived_from: "enough to count a fallback reason, few enough that each waits at most one timeout"
 
-  burst_multiple:
-    value: 4
+  burst_multiples:
+    value: [4, 8, 16]
     label: policy
-    reason: "The overload burst is this many times config/serving_limits.yaml overload_max_in_flight, sent at once (check 4)."
-    derived_from: "any multiple above 1 forces the cap to act; 4 makes it certain"
+    reason: "Burst sizes, as multiples of config/serving_limits.yaml overload_max_in_flight, sent at once in turn until one overloads the scorer (check 4). A small burst may be absorbed by the feature step before it reaches the scorer."
+    derived_from: "any multiple above 1 can force the cap to act; the larger ones make it likely"
 
   span_coverage_min:
     value: 0.90
