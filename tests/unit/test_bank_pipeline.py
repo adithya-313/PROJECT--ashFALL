@@ -3,7 +3,7 @@
 """Unit tests for features/bank_pipeline.py."""
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -127,3 +127,51 @@ async def test_pipeline_refuses_a_bank_without_a_starting_boundary() -> None:
             closed_through={},
             settings=get_default_settings(),
         )
+
+
+@pytest.mark.anyio
+async def test_a_day_closes_only_after_its_payments_were_consumed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    The wall clock says the day is long over, but it closes only once the bank's watermark passes the day end plus
+    the allowed lateness. The close is also told to read the shared (not run-scoped) watermarks.
+    """
+    settings = replace(get_default_settings(), live_pipeline_poll_interval_seconds=0.01)
+    day_end = _ist(2026, 11, 28)
+    needed = day_end + timedelta(seconds=settings.allowed_lateness_seconds)
+    watermarks = iter([None, needed - timedelta(seconds=1), needed])
+    closed: list[tuple[datetime, bool]] = []
+    ticks: list[float] = []
+
+    async def fake_close(pg: Any, redis: Any, **kwargs: Any) -> Any:
+        closed.append((kwargs["boundary"], kwargs["run_scoped_watermarks"]))
+        return SimpleNamespace(lock_acquired=True)
+
+    async def fake_sleep(seconds: float) -> None:
+        ticks.append(seconds)
+
+    monkeypatch.setattr(bank_pipeline, "close_bank_day", fake_close)
+    closed_after_tick: list[int] = []
+
+    class ThreeTicks:
+        def is_set(self) -> bool:
+            if ticks:
+                closed_after_tick.append(len(closed))
+            return len(ticks) >= 3
+
+    await run_bank_feature_pipeline(
+        pg=object(),
+        redis_client=object(),
+        run_id=RUN_ID,
+        banks=["bank_0"],
+        scorer=SimpleNamespace(),
+        closed_through={"bank_0": _ist(2026, 11, 27)},
+        settings=settings,
+        clock=lambda: _ist(2027, 1, 1),
+        consumed_through=lambda bank_id: next(watermarks),
+        run_scoped_watermarks=False,
+        stop_event=ThreeTicks(),
+        sleep=fake_sleep,
+    )
+
+    assert closed_after_tick == [0, 0, 1]
+    assert closed == [(day_end, False)]

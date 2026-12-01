@@ -45,6 +45,7 @@ from features.account_stream import (  # noqa: E402
 from features.account_summaries import IST  # noqa: E402
 from features.bank_pipeline import run_bank_feature_pipeline  # noqa: E402
 from features.day_close import TritonAccountScorer  # noqa: E402
+from features.ingest_watermark import get_bank_watermark  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +210,9 @@ async def run(args: argparse.Namespace) -> None:
                 settings=settings,
                 rules_config=load_serving_rules_config(),
                 stop_event=stop_event,
+                # A day closes only once its data was consumed, and a live plant writes shared watermarks.
+                consumed_through=lambda bank_id: get_bank_watermark(redis_client, bank_id),
+                run_scoped_watermarks=False,
             )
             jobs["payment-updater"] = run_payment_updater(
                 redis_client,
