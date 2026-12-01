@@ -1,30 +1,30 @@
 # File: scripts/run_live_bank_pipeline.py
-# Purpose: Runs the Level 19d live bank feature pipeline beside the real consumer of payment events, so a live
-#          world's payee-risk store and its ingestion watermark both advance.
+# Purpose: Keeps a live world's feature state fresh: closes finished days, applies payments from Kafka and polls
+#          each bank's account events and cash withdrawals, until it is stopped.
 #
-# Run from the repo root, with PostgreSQL, Redis and Kafka up:
+# Run from the repo root, with PostgreSQL, Redis, Kafka and Triton up:
 #     PYTHONPATH=. python scripts/run_live_bank_pipeline.py --run-id <16-hex run id> --closed-through 2026-10-27
+# Add --seconds 120 to stop on its own after that many seconds; otherwise press Ctrl+C.
 #
-# WHAT the two tasks are (both real, neither reimplemented here):
-# - features.bank_pipeline.run_bank_feature_pipeline closes every finished IST day for each bank, which is the
-#   day-close step that writes the payee-risk keys a payment decision reads (A-075 (c), A-075 (d)).
-# - features.account_stream.run_payment_updater consumes the schema-2 payment topic and applies each side to
-#   Redis, which is also what records the bank's ingestion watermark (record_watermark_for_side).
+# The long-running tasks (none of their work is reimplemented here):
+# - features.bank_pipeline.run_bank_feature_pipeline closes every finished IST day, which writes the payee-risk
+#   keys a payment decision reads (A-075 (c), (d)).
+# - features.account_stream.run_payment_updater applies the Kafka payment topic to Redis and advances the payment
+#   watermark.
+# - one poller per bank for account events, and one per bank for cash withdrawals, which advance the other two
+#   watermarks a feature row needs.
 #
-# WHY both: the day-close loop alone never touches the payment watermark, because the watermark is advanced only
-# by an applied payment event. Running the real consumer beside the pipeline is what makes a live plant's
-# watermark (and therefore its feature rows) advance.
-#
-# WHAT is run here: the account-event and cash-withdrawal pollers (apply_account_events_since,
-# apply_withdrawals_since) alongside run_bank_feature_pipeline and run_payment_updater, so a live plant's
-# Redis state and ingestion watermark advance from all sources.
+# Each task that reads PostgreSQL has its own pooled connection, because one asyncpg connection cannot run two
+# queries at the same time.
 
 import argparse
 import asyncio
 import logging
 import sys
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 import asyncpg
 import redis
@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.config import config  # noqa: E402
 from decisions.payment_scorer import load_decision_scoring_modes  # noqa: E402
 from decisions.rules_config import load_serving_rules_config  # noqa: E402
-from features.account_keys import get_default_settings  # noqa: E402
+from features.account_keys import AccountFeaturesSettings, get_default_settings  # noqa: E402
 from features.account_stream import (  # noqa: E402
     apply_account_events_since,
     apply_withdrawals_since,
@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """WHAT: Reads the run id, the banks to serve and the last already-closed IST day from the command line."""
+    """WHAT: Reads the run id, banks, last closed IST day and optional time limit from the command line."""
     parser = argparse.ArgumentParser(
         description="Run the live bank feature pipeline beside the payment consumer for one live run."
     )
@@ -65,6 +65,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="Last IST day already closed, YYYY-MM-DD; the pipeline closes the days after it.",
     )
+    parser.add_argument(
+        "--seconds",
+        type=float,
+        default=None,
+        help="Stop cleanly after this many seconds; without it the pipeline runs until Ctrl+C.",
+    )
     return parser.parse_args(argv)
 
 
@@ -74,86 +80,153 @@ def starting_boundary(day_text: str) -> datetime:
     return datetime(day.year, day.month, day.day, tzinfo=IST)
 
 
+async def poll_bank_source(
+    pool: Any,
+    redis_client: Any,
+    *,
+    apply_since: Callable[..., Awaitable[int]],
+    bank_id: str,
+    settings: AccountFeaturesSettings,
+    stop_event: asyncio.Event,
+) -> None:
+    """
+    WHAT: Polls one table of one bank into Redis again and again until the stop event is set.
+
+    Args:
+        pool: asyncpg pool; this task holds one connection from it for its whole life.
+        redis_client: Redis client that receives the feature state and the poller watermark.
+        apply_since: apply_account_events_since or apply_withdrawals_since.
+        bank_id: The bank whose rows are read.
+        settings: Account feature settings; they give the poll interval.
+        stop_event: The loop ends once this is set.
+
+    Each pass starts after the highest row id the previous pass returned. A database or Redis error is not
+    caught here, so it stops the whole pipeline.
+    """
+    last_id = 0
+    async with pool.acquire() as connection:
+        while not stop_event.is_set():
+            # No clock and no run id: a live plant uses database time and the shared (not run-scoped)
+            # watermarks, which are the ones the decision API reads.
+            last_id = await apply_since(
+                connection,
+                redis_client,
+                settings=settings,
+                bank_id=bank_id,
+                after_id=last_id,
+            )
+            await asyncio.sleep(settings.live_pipeline_poll_interval_seconds)
+
+
+def build_poller_jobs(
+    pool: Any,
+    redis_client: Any,
+    *,
+    banks: list[str],
+    settings: AccountFeaturesSettings,
+    stop_event: asyncio.Event,
+) -> dict[str, Coroutine[Any, Any, None]]:
+    """WHAT: Returns one named polling coroutine for each bank and each of the two polled tables."""
+    sources = {
+        "account-events": apply_account_events_since,
+        "withdrawals": apply_withdrawals_since,
+    }
+    jobs: dict[str, Coroutine[Any, Any, None]] = {}
+    for bank_id in banks:
+        for source_name, apply_since in sources.items():
+            jobs[f"{source_name}:{bank_id}"] = poll_bank_source(
+                pool,
+                redis_client,
+                apply_since=apply_since,
+                bank_id=bank_id,
+                settings=settings,
+                stop_event=stop_event,
+            )
+    return jobs
+
+
+async def run_jobs_until_stopped(
+    jobs: dict[str, Coroutine[Any, Any, Any]],
+    *,
+    stop_event: asyncio.Event,
+    seconds: float | None,
+) -> None:
+    """
+    WHAT: Runs every job side by side until the time limit passes or one of them ends.
+
+    Args:
+        jobs: Named coroutines that are all meant to run forever.
+        stop_event: Set during cleanup so that polling loops know to finish.
+        seconds: Time limit, or None to run until cancelled (Ctrl+C).
+
+    Raises:
+        The error of a job that failed, after the other jobs have been cancelled.
+        RuntimeError: If a job returned by itself, because none of them should.
+    """
+    tasks = [asyncio.create_task(job, name=name) for name, job in jobs.items()]
+    try:
+        done, _ = await asyncio.wait(tasks, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stop_event.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    # An empty "done" set means the time limit passed, which is a normal stop.
+    for task in done:
+        task.result()  # re-raises the job's own error
+        logger.error("live pipeline task %s returned although it should run forever", task.get_name())
+        raise RuntimeError(f"live pipeline task {task.get_name()} returned unexpectedly")
+
+
 async def run(args: argparse.Namespace) -> None:
-    """WHAT: Runs the day-close loop and the payment consumer together until either one stops."""
+    """WHAT: Opens Redis and PostgreSQL, builds every long-running job and runs them until stopped."""
     settings = get_default_settings()
     banks = args.banks if args.banks else sorted(load_decision_scoring_modes())
     boundary = starting_boundary(args.closed_through)
     closed_through = {bank: boundary for bank in banks}
 
     redis_client = redis.Redis.from_url(config.redis_url)
-    pool = await asyncpg.create_pool(dsn=config.database_url, min_size=1, max_size=2)
+    # One connection for the day close plus one for each poller (two per bank).
+    connections_needed = 1 + 2 * len(banks)
+    pool = await asyncpg.create_pool(dsn=config.database_url, min_size=1, max_size=connections_needed)
     stop_event = asyncio.Event()
-    tasks: list[asyncio.Task[None]] = []
     try:
-        async with pool.acquire() as pg:
-            tasks = [
-                asyncio.create_task(
-                    run_bank_feature_pipeline(
-                        pg,
-                        redis_client,
-                        run_id=args.run_id,
-                        banks=banks,
-                        scorer=TritonAccountScorer(settings.payee_risk_triton_http_url),
-                        closed_through=closed_through,
-                        settings=settings,
-                        rules_config=load_serving_rules_config(),
-                        stop_event=stop_event,
-                    )
-                ),
-                asyncio.create_task(
-                    run_payment_updater(
-                        redis_client,
-                        settings=settings,
-                        group_id=f"{args.run_id}.account-feature-updater",
-                        topic=config.kafka_upi_topic,
-                    )
-                ),
-                asyncio.create_task(
-                    apply_account_events_since(
-                        pg,
-                        redis_client,
-                        settings=settings,
-                        bank_id=banks[0] if banks else "bank_0",
-                        after_id=0,
-                        clock=None,
-                        run_id=args.run_id,
-                    )
-                ),
-                asyncio.create_task(
-                    apply_withdrawals_since(
-                        pg,
-                        redis_client,
-                        settings=settings,
-                        bank_id=banks[0] if banks else "bank_0",
-                        after_id=0,
-                        clock=None,
-                        run_id=args.run_id,
-                    )
-                ),
-            ]
+        async with pool.acquire() as day_close_connection:
+            jobs = build_poller_jobs(
+                pool, redis_client, banks=banks, settings=settings, stop_event=stop_event
+            )
+            jobs["day-close"] = run_bank_feature_pipeline(
+                day_close_connection,
+                redis_client,
+                run_id=args.run_id,
+                banks=banks,
+                scorer=TritonAccountScorer(settings.payee_risk_triton_http_url),
+                closed_through=closed_through,
+                settings=settings,
+                rules_config=load_serving_rules_config(),
+                stop_event=stop_event,
+            )
+            jobs["payment-updater"] = run_payment_updater(
+                redis_client,
+                settings=settings,
+                group_id=f"{args.run_id}.account-feature-updater",
+                topic=config.kafka_upi_topic,
+            )
             logger.info(
                 "live bank pipeline started for run %s, banks %s, days after %s",
                 args.run_id,
                 banks,
                 args.closed_through,
             )
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            await run_jobs_until_stopped(jobs, stop_event=stop_event, seconds=args.seconds)
     finally:
-        stop_event.set()
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
         await pool.close()
         redis_client.close()
 
-    # Re-raise whatever stopped the first task (a Triton error, a bad Kafka message) instead of exiting quietly.
-    for task in done:
-        task.result()
-
 
 def main(argv: list[str] | None = None) -> int:
-    """WHAT: Runs the pipeline until it fails or is interrupted, and returns the process exit code."""
+    """WHAT: Runs the pipeline until it fails, times out or is interrupted, and returns the exit code."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     args = parse_args(argv)
     try:
