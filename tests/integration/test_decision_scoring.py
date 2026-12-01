@@ -35,7 +35,7 @@ from pydantic import SecretStr
 from redis.exceptions import RedisError
 
 from api.main import app
-from api.v1 import decision_scoring
+from api.v1 import bank_service, decision_scoring
 from api.v1.bank_keys import issue_api_key
 from api.v1.bank_scope import bank_scoped_transaction
 from api.v1.bank_service import (
@@ -52,6 +52,7 @@ from core.event_clock import IST, ManualClock
 from decisions.payment_encoding import build_matrix
 from decisions.payment_scorer import DEFAULT_FEATURE_ORDER_PATH, load_payment_feature_order
 from decisions.rules_fallback import FALLBACK_NO_PAYEE_VIEW, RULES_FALLBACK_ACTIVE
+from features import decision_features
 from features.feature_log import canonical_feature_names, read_feature_log_row
 from features.ingest_watermark import (
     POLLER_SOURCES,
@@ -59,6 +60,7 @@ from features.ingest_watermark import (
     record_poller_watermark,
 )
 from features.payee_risk_store import write_payee_risk
+from features.registry_screening import FakeRegistryScreener
 from tests.integration.conftest import get_test_database_url
 
 pytestmark = pytest.mark.anyio
@@ -154,6 +156,18 @@ async def env(isolated_schema, monkeypatch: pytest.MonkeyPatch):
     for bank_id in BANKS:
         secret_text = f"test_secret_for_{bank_id}_32_chars_min!"
         monkeypatch.setattr(config, f"bank_signing_secret_{bank_id}", SecretStr(secret_text))
+
+    # A model-path row needs a registry answer: without one payee_registry_match is null and A-076 sends the
+    # payment to the rules. This screener answers "no match" to every question.
+    monkeypatch.setattr(config, "dpip_participant_key", SecretStr("test_dpip_key_32_bytes_long_000!"))
+    real_compute_row = bank_service.compute_decision_row
+
+    def compute_row_with_registry(**kwargs: Any) -> Any:
+        if kwargs.get("screener") is None:
+            kwargs["screener"] = FakeRegistryScreener()
+        return real_compute_row(**kwargs)
+
+    monkeypatch.setattr(bank_service, "compute_decision_row", compute_row_with_registry)
 
     api_keys: dict[str, str] = {}
     for bank_id in BANKS:
@@ -797,3 +811,30 @@ async def test_missing_receiver_vpa_answers_from_the_rules(env, monkeypatch: pyt
     assert outcome.body["decision_path"] == "rules"
     assert outcome.body["fallback_reason"] == "incomplete_request"
     assert scorer.calls == 0
+
+
+async def test_null_registry_answer_goes_to_the_rules(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: A complete request whose registry feature is null answers from the rules with incomplete_request.
+
+    WHY: A-076 triggers on the null feature value, not on what the request carried. With no registry screener
+    payee_registry_match is null.
+    """
+    monkeypatch.setattr(bank_service, "compute_decision_row", decision_features.compute_decision_row)
+    _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
+    _seed_payee_risk(env, rules_fired=0)
+    scorer = FakePaymentScorer()
+    payment_id = f"{RUN_ID}-score-no-registry"
+
+    outcome = await _model_bank_client(env, scorer).post(
+        "/v1/decisions", orjson.dumps(_decision_payload(payment_id)), idempotency_key="idem_no_registry"
+    )
+
+    assert outcome.status == 200
+    assert outcome.body["decision_path"] == "rules"
+    assert outcome.body["fallback_reason"] == "incomplete_request"
+    assert scorer.calls == 0
+    async with bank_scoped_transaction(env["connection"], "bank_0") as scoped:
+        log_row = await read_feature_log_row(scoped, "bank_0", payment_id)
+    assert log_row is not None and log_row.status == "ok"
+    assert dict(zip(canonical_feature_names(), log_row.feature_values, strict=True))["payee_registry_match"] is None

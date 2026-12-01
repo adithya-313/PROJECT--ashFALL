@@ -250,9 +250,8 @@ async def decide_for_transaction(
            payee_risk_error (A-076 (g)).
         3. Feature-row status takes priority: error -> feature_error, no_watermark -> no_watermark.
            A row that is both no_watermark and incomplete gets no_watermark (rule 3 wins).
-        4. A request without receiver_vpa or payee_type -> rules path with fallback_reason
-           "incomplete_request" (A-076 (h)). Without receiver_vpa the row has no first_payment_to_payee and no
-           payee_registry_match.
+        4. If first_payment_to_payee, payee_registry_match or payee_type is null in the feature row -> rules
+           path with fallback_reason "incomplete_request" (A-076).
         5. A request missing only channel (feeds no feature) is still model-scored.
         6. decide_payment applies the bank's mode with the A-074 thresholds and the frozen rules.
 
@@ -280,13 +279,15 @@ async def decide_for_transaction(
         # Priority 2: status no_watermark -> no_watermark (wins over incomplete_request)
         if feature_row.status == "no_watermark":
             return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_NO_WATERMARK)
-        # Priority 3: missing trigger fields -> incomplete_request
-        # These are the two request fields whose absence leaves a trigger feature null: receiver_vpa empties
-        # first_payment_to_payee and payee_registry_match, and payee_type is itself a feature.
-        missing_trigger_fields = [
-            name for name in ("receiver_vpa", "payee_type") if name in feature_row.missing_request_fields
+        # Priority 3: a null trigger FEATURE -> incomplete_request (A-076). The cause does not matter: a field the
+        # request did not carry, or a registry that could not answer.
+        values = feature_values_by_name(feature_row)
+        null_trigger_features = [
+            name
+            for name in ("first_payment_to_payee", "payee_registry_match", "payee_type")
+            if values[name] is None
         ]
-        if missing_trigger_fields:
+        if null_trigger_features:
             return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason="incomplete_request")
 
     feature_values = feature_values_by_name(feature_row) if feature_row is not None else {}
