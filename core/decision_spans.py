@@ -38,10 +38,30 @@ OUTER_STAGE_NAMES = (FEATURE_COMPUTE, PAYEE_RISK_READ, MODEL_SCORING, ACTION)
 _tracer = trace.get_tracer(__name__)
 
 
+class SpanClock:
+    """
+    Gives span timestamps that move with time.perf_counter_ns.
+
+    The wall clock is read once, so the timestamps still say when the decision happened. After that only
+    perf_counter is used, because the wall clock can step (measured in the Linux container: up to 459.6 ms),
+    which would stretch or shrink a span compared with the measured decision time.
+    """
+
+    def __init__(self) -> None:
+        self._wall_start_ns = time.time_ns()
+        self._perf_start_ns = time.perf_counter_ns()
+
+    def now_ns(self) -> int:
+        """The current moment in nanoseconds since the epoch, advanced by perf_counter only."""
+        return self._wall_start_ns + (time.perf_counter_ns() - self._perf_start_ns)
+
+
 class DecisionTrace:
     """The stage times and not-yet-ended spans of one decision."""
 
     def __init__(self) -> None:
+        # One clock for the whole decision, so nested and neighbouring spans line up.
+        self.clock = SpanClock()
         self.stage_times_ms: dict[str, float] = {}
         self.finished_spans: list[tuple[Span, int]] = []
         self.duplicate = False
@@ -92,17 +112,19 @@ def stage(name: str) -> Iterator[None]:
         yield
         return
     current = _current_trace.get()
-    span = _tracer.start_span(name)
-    started = time.perf_counter()
+    clock = SpanClock() if current is None else current.clock
+    start_ns = clock.now_ns()
+    span = _tracer.start_span(name, start_time=start_ns)
     try:
         with trace.use_span(span, end_on_exit=False):
             yield
     finally:
+        end_ns = clock.now_ns()
         if current is None:
-            span.end()
+            span.end(end_time=end_ns)
         else:
-            current.stage_times_ms[name] = (time.perf_counter() - started) * 1000.0
-            current.finished_spans.append((span, time.time_ns()))
+            current.stage_times_ms[name] = (end_ns - start_ns) / 1_000_000.0
+            current.finished_spans.append((span, end_ns))
 
 
 def mark_duplicate() -> None:
