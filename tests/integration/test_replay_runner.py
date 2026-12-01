@@ -34,9 +34,11 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
 from api.services.outbox_relay import start_producer
+from api.v1 import decision_scoring
 from core.config import config
 from features.account_keys import get_default_settings, watermark_key_for_payment_partition
 from features.account_stream import consume_available
+from replay import runner as replay_runner
 from replay.registry_replay import load_registry_replay_settings
 from replay.runner import (
     REGISTRY_WIRED_REASON,
@@ -48,6 +50,7 @@ from replay.runner import (
     run_replay,
 )
 from tests.integration.conftest import get_test_database_url
+from tests.integration.test_decision_scoring import FakeCalibrator, FakePaymentScorer
 from tests.integration.test_replay_recording import RejectingTransport
 from world.bank_connectors import MockBankConnectors, load_bank_modes
 from world.bank_feed import project_run, resolve_bank_id
@@ -655,3 +658,51 @@ async def test_end_to_end_replay_event_decisions(
     main_fl_after = await pg_conn.fetchval("SELECT count(*) FROM feature_log") if fl_exists else 0
     assert main_tx_after == main_tx_before
     assert main_fl_after == main_fl_before
+
+
+async def test_replay_asks_the_model_for_a_models_bank(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    WHAT: With bank_0 switched to models_with_fallback, a replay builds one payment scorer, calls it and closes it.
+
+    WHY: The switch is decision_scoring_mode, not the shadow/live bank mode. Triton and the calibrator file are
+    replaced by fakes, because only the replay wiring is under test.
+    """
+    fake = FakePaymentScorer()
+    closed: list[bool] = []
+
+    async def close() -> None:
+        closed.append(True)
+
+    fake.close = close
+    monkeypatch.setitem(decision_scoring.DECISION_SCORING_MODES, "bank_0", "models_with_fallback")
+    monkeypatch.setattr(replay_runner, "PaymentScorer", lambda settings, enforce_latency_limits: fake)
+    monkeypatch.setattr(replay_runner, "load_payment_calibrator", lambda path, sha256: FakeCalibrator())
+
+    cfg = load_bank_feed_config()
+    bank_modes = load_bank_modes()
+    prepared = prepare_world(WORLD_SETTINGS, None)
+    account_bank_map = {
+        acc: resolve_bank_id(ledger.bank_index, cfg) for ledger in prepared.world.ledgers for acc in ledger.accounts
+    }
+    connectors = MockBankConnectors(
+        transports={b: RejectingTransport() for b in bank_modes},
+        modes=bank_modes,
+        account_bank_map=account_bank_map,
+        clock_start=prepared.plan.clock.start_date,
+        feed_config=cfg,
+        decision_timeout_seconds=5.0,
+        loop=asyncio.get_running_loop(),
+    )
+    recorded_world = record_world_for_replay(WORLD_SETTINGS, RunnerSettings(fraud_enabled=True), connectors)
+
+    await run_replay(
+        recorded_world,
+        project_run(recorded_world.output),
+        admin_pg=get_test_database_url(),
+        base_redis_url=host_side_redis_url(),
+        redis_client_factory=host_redis_factory,
+        decisions_per_event_payment=True,
+    )
+
+    assert fake.calls > 0
+    assert closed == [True]

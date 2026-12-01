@@ -32,6 +32,7 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 
 from api.services.outbox_relay import count_waiting, relay_one_batch, start_producer
 from api.v1.bank_service import InProcessBankClient
+from api.v1.decision_scoring import DECISION_SCORING_MODES
 from core.config import config
 from core.event_clock import ManualClock, WallClock
 from decisions.payment_calibration import PaymentCalibrator, load_payment_calibrator
@@ -1207,6 +1208,8 @@ async def run_replay(
     producer = None
     consumer = None
     registry_consumer = None
+    # Declared here so the cleanup below can close its Triton client.
+    model_scorer: PaymentScorer | None = None
     registry: RegistryDrain | None = None
     workspace_pool = None
     ws_redis = None
@@ -1317,9 +1320,10 @@ async def run_replay(
         # A-076 (b): a replay may score a models_with_fallback bank, but never under the live latency limits.
         # One scorer and the one calibrator its scores are stored with are built for the whole run, and only
         # when a bank asks for the model; unscored and rules_only runs build neither, so they need no Triton.
-        model_scorer: PaymentScorer | None = None
+        # The switch is decision_scoring_mode, the same one InProcessBankClient reads; bank_modes is only shadow/live.
+        model_banks = {bank for bank in bank_modes if DECISION_SCORING_MODES[bank] == "models_with_fallback"}
         model_calibrator: PaymentCalibrator | None = None
-        if any(mode == "models_with_fallback" for mode in bank_modes.values()):
+        if model_banks:
             serving_settings = load_payment_serving_settings()
             model_calibrator = load_payment_calibrator(
                 Path(serving_settings.calibrator_path), serving_settings.calibrator_sha256
@@ -1329,7 +1333,7 @@ async def run_replay(
         clients: dict[str, InProcessBankClient] = {}
         for bank_id in bank_modes:
             bank_screener = registry_driver.screener_for(bank_id) if registry_driver is not None else None
-            model_bank = bank_modes[bank_id] == "models_with_fallback"
+            model_bank = bank_id in model_banks
             clients[bank_id] = InProcessBankClient(
                 pool=workspace_pool,
                 bank_id=bank_id,
@@ -1670,6 +1674,12 @@ async def run_replay(
                 await registry_consumer.stop()
             except Exception as exc:
                 logger.warning("Error stopping registry consumer: %s", exc)
+
+        if model_scorer is not None:
+            try:
+                await model_scorer.close()
+            except Exception as exc:
+                logger.warning("Error closing the payment scorer: %s", exc)
 
         if producer is not None:
             try:
