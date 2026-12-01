@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, cast
 
 import asyncpg
@@ -33,6 +34,8 @@ from api.services.outbox_relay import count_waiting, relay_one_batch, start_prod
 from api.v1.bank_service import InProcessBankClient
 from core.config import config
 from core.event_clock import ManualClock, WallClock
+from decisions.payment_calibration import PaymentCalibrator, load_payment_calibrator
+from decisions.payment_scorer import PaymentScorer, load_payment_serving_settings
 from features.account_keys import AccountFeaturesSettings, get_default_settings
 from features.account_labels import apply_complaints_since, apply_feedback_since
 from features.account_snapshots import select_daily_snapshot_accounts, write_account_snapshots
@@ -1311,9 +1314,22 @@ async def run_replay(
             op_b_idx = opened[4]
             account_bank_map[op_acc] = resolve_bank_id(op_b_idx, feed_cfg)
 
+        # A-076 (b): a replay may score a models_with_fallback bank, but never under the live latency limits.
+        # One scorer and the one calibrator its scores are stored with are built for the whole run, and only
+        # when a bank asks for the model; unscored and rules_only runs build neither, so they need no Triton.
+        model_scorer: PaymentScorer | None = None
+        model_calibrator: PaymentCalibrator | None = None
+        if any(mode == "models_with_fallback" for mode in bank_modes.values()):
+            serving_settings = load_payment_serving_settings()
+            model_calibrator = load_payment_calibrator(
+                Path(serving_settings.calibrator_path), serving_settings.calibrator_sha256
+            )
+            model_scorer = PaymentScorer(serving_settings, enforce_latency_limits=False)
+
         clients: dict[str, InProcessBankClient] = {}
         for bank_id in bank_modes:
             bank_screener = registry_driver.screener_for(bank_id) if registry_driver is not None else None
+            model_bank = bank_modes[bank_id] == "models_with_fallback"
             clients[bank_id] = InProcessBankClient(
                 pool=workspace_pool,
                 bank_id=bank_id,
@@ -1325,6 +1341,8 @@ async def run_replay(
                 run_scoped_watermarks=True,
                 decision_feature_logging=True,
                 screener=bank_screener,
+                payment_scorer=model_scorer if model_bank else None,
+                payment_calibrator=model_calibrator if model_bank else None,
                 dpip_key=registry_driver.key if bank_screener is not None and registry_driver is not None else None,
             )
 

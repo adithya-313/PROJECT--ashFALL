@@ -5,7 +5,10 @@
 # transaction sides, and account events with 100% fidelity, guarantees byte-identical world output
 # in shadow mode, matches HTTP wire transport row-for-row, and preserves R7 failure domain visibility.
 
+import asyncio
 from collections.abc import AsyncGenerator
+from datetime import date
+from types import SimpleNamespace
 from typing import Any, cast
 
 import asyncpg
@@ -35,11 +38,13 @@ from tests.integration.test_bank_endpoints import (
 )
 from world.bank_connectors import (
     BankTransport,
+    MockBankConnectors,
     run_world_through_banks,
 )
 from world.bank_feed import project_run
+from world.bank_feed_config import load_bank_feed_config
 from world.interactive_events import interactive_event_lines
-from world.interactive_records import allow_all
+from world.interactive_records import PaymentView, allow_all
 from world.interactive_runner import (
     FastRunSettings,
     RunnerSettings,
@@ -130,6 +135,63 @@ async def secondary_schema() -> AsyncGenerator[tuple[asyncpg.Connection, asyncpg
             await pool.close()
         await conn.close()
         await drop_schema(database_url, schema_name)
+
+
+class AnsweringTransport:
+    """WHAT: A bank transport that answers every decision with one fixed decision string and counts the calls."""
+
+    def __init__(self, decision: str, mode: str = "live") -> None:
+        self.decision = decision
+        self.mode = mode
+        self.calls = 0
+
+    async def post(self, path: str, body_bytes: bytes, idempotency_key: str) -> Any:
+        """WHAT: Returns one decision body in the configured mode carrying the configured decision."""
+        self.calls += 1
+        return SimpleNamespace(status=200, body={"mode": self.mode, "decision": self.decision}, replayed=False)
+
+
+def _live_connectors(decision: str, mode: str = "live") -> tuple[MockBankConnectors, AnsweringTransport]:
+    """WHAT: Connectors for one bank whose transport answers every decision with `decision`."""
+    transport = AnsweringTransport(decision, mode=mode)
+    connectors = MockBankConnectors(
+        transports={"bank_0": transport},
+        modes={"bank_0": mode},
+        account_bank_map={"acc_person_a": "bank_0", "acc_person_b": "bank_0"},
+        clock_start=date(2026, 1, 1),
+        feed_config=load_bank_feed_config(),
+        decision_timeout_seconds=5.0,
+        loop=asyncio.get_running_loop(),
+    )
+    return connectors, transport
+
+
+async def test_live_bank_holds_and_warns_on_the_banks_answer() -> None:
+    """
+    WHAT: A live bank acts on a hold, lets a warned payment through, and a shadow bank acts on neither.
+
+    WHY: The hook's answer is the world's instruction: the interactive loop applies a payment only when the hook
+    answers "allow" (world/interactive_loop.py), so "hold" is exactly "not executed". A warn is advice and must not
+    block, and a shadow bank's answer must stay ignored.
+    """
+    view = PaymentView("66db9aa439b092ee-p-000001", 60, "acc_person_a", "acc_person_b", 5000)
+
+    connectors, _ = _live_connectors("hold")
+    hook = connectors.make_hook()
+    assert await asyncio.to_thread(hook, view) == "hold"
+    assert connectors.live_holds == 1
+    assert connectors.live_warnings == 0
+
+    connectors.transports["bank_0"] = AnsweringTransport("warn")
+    assert await asyncio.to_thread(hook, view) == "allow"
+    assert connectors.live_warnings == 1
+    assert connectors.live_holds == 1
+
+    shadow, _ = _live_connectors("hold", mode="shadow")
+    shadow_hook = shadow.make_hook()
+    assert await asyncio.to_thread(shadow_hook, view) == "allow"
+    assert shadow.live_holds == 0
+    assert shadow.live_warnings == 0
 
 
 async def test_a_in_process_connectors_end_to_end(env: EndpointEnv) -> None:

@@ -315,6 +315,8 @@ class MockBankConnectors:
         self.decisions_replayed: int = 0
         self.decision_failures: list[tuple[str, str, str]] = []
         self.live_fallbacks: int = 0
+        self.live_warnings: int = 0
+        self.live_holds: int = 0
         self.sent_by_kind: dict[str, int] = {
             "transaction": 0,
             "withdrawal": 0,
@@ -433,7 +435,9 @@ class MockBankConnectors:
                 are replay-only (Decision D4).
 
         Returns:
-            Synchronous function accepting PaymentView and returning 'allow', 'hold', or 'decline'.
+            Synchronous function accepting PaymentView and returning 'allow' or 'hold'. A shadow bank always
+            allows; a live bank allows on "allow", allows with a counted warning on "warn", holds on "hold",
+            and allows with a counted fallback on any other answer.
 
         Raises:
             ValueError: If decisions_per_event_payment is True.
@@ -503,8 +507,17 @@ class MockBankConnectors:
             decision_val = str(outcome.body["decision"])
             if decision_val == "allow":
                 return "allow"
+            if decision_val == "warn":
+                # A warning is advice, not a block: the live world can only allow or hold a payment, so a warn
+                # lets it through and is counted, rather than being silently dropped.
+                self.live_warnings += 1
+                return "allow"
+            if decision_val == "hold":
+                # The bank's hold is carried out: the interactive loop does not apply a held payment.
+                self.live_holds += 1
+                return "hold"
 
-            # Issue 14-6: Live mode falls back to 'allow' until Level 19.
+            # Any other answer is not an instruction the live bank can carry out; allow it and count that.
             self.live_fallbacks += 1
             return "allow"
 
@@ -674,7 +687,8 @@ class MockBankConnectors:
 class ConnectorRunReport:
     """
     WHAT: Immutable summary report produced by running a world simulation through bank connectors.
-    WHY: Aggregates counts of decisions sent/replayed/failed, live mode fallbacks, feed records delivered,
+    WHY: Aggregates counts of decisions sent/replayed/failed, live mode holds, warnings and fallbacks, feed records
+    delivered, unmapped hardware events dropped, active bank operating modes, and raw world simulation output.
     unmapped hardware events dropped, active bank operating modes, and raw world simulation output.
     """
 
@@ -682,6 +696,8 @@ class ConnectorRunReport:
     decisions_replayed: int
     decision_failures: tuple[tuple[str, str, str], ...]
     live_fallbacks: int
+    live_warnings: int
+    live_holds: int
     sent_by_kind: dict[str, int]
     replayed_by_kind: dict[str, int]
     dropped_device_events_by_kind: dict[str, int]
@@ -778,6 +794,8 @@ async def run_world_through_banks(
         decisions_replayed=connectors.decisions_replayed,
         decision_failures=tuple(connectors.decision_failures),
         live_fallbacks=connectors.live_fallbacks,
+        live_warnings=connectors.live_warnings,
+        live_holds=connectors.live_holds,
         sent_by_kind=dict(connectors.sent_by_kind),
         replayed_by_kind=dict(connectors.replayed_by_kind),
         dropped_device_events_by_kind=dict(feed.dropped_device_events_by_kind),

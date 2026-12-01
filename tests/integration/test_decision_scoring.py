@@ -589,6 +589,7 @@ async def test_feature_status_routes_each_row(env, monkeypatch: pytest.MonkeyPat
     assert scorer.calls == 2
 
 
+@pytest.mark.needs_dvc
 async def test_incomplete_request_scores_exactly_like_the_offline_model(env, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     WHAT: A request missing its optional payee_type answers from the model with the model's own offline raw score.
@@ -597,8 +598,6 @@ async def test_incomplete_request_scores_exactly_like_the_offline_model(env, mon
     missing value. The expected score is build_matrix plus the shipped frozen v2 ONNX model run here, so any
     imputation or dropped column in the serving path changes the score and fails the test.
     """
-    if not MODEL_PATH.exists():
-        pytest.skip(f"{MODEL_PATH} is gitignored and absent; copy the frozen v2 export into place to run this test")
     monkeypatch.setattr(config, "decision_feature_logging_enabled", False)
     _switch_bank_mode(monkeypatch, "bank_0", "models_with_fallback")
     _seed_payee_risk(env, rules_fired=0)
