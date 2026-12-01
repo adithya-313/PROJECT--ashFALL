@@ -1,0 +1,67 @@
+# =====================================================================
+# SHOWCASE LEVEL 19: the numbers the Level 19 showcase uses.
+# Every value is a showcase setting, not a model or serving number: the serving limits, the budgets and the
+# thresholds are read from their own files (config/serving_limits.yaml, config/evaluation.yaml,
+# config/decision_thresholds.yaml) and never copied here.
+# =====================================================================
+
+showcase_level_19:
+  evidence_file:
+    value: "reports/showcase/level_19/laptop_evidence.json"
+    label: policy
+    reason: "Where the FULL (laptop) run records its numbers, so the quick (CI) run can check them."
+    derived_from: "task C3/C4 of Level 19g"
+
+  live_world:
+    value: {seed: 101, n_people: 20, n_shops: 6, n_days: 51, range_name: "training"}
+    label: policy
+    reason: "The small world the live checks run through the container API (795 planned payments)."
+    derived_from: "the same world as the Level 14 showcase HTTP check and the Level 19 live check"
+
+  quick_world:
+    value: {seed: 101, n_people: 20, n_shops: 6, n_days: 51, range_name: "training"}
+    label: policy
+    reason: "The world check 7 runs in-process in the CI quick run; 51 days is the shortest horizon the world generator accepts (festival peak day 50), and bank_0 needs people in it."
+    derived_from: "the Level 14 showcase quick world"
+
+  consistency_sample_rows:
+    value: 50
+    label: policy
+    reason: "How many logged model decisions check 2 re-scores with the native frozen model."
+    derived_from: "enough rows to see a wrong column order, few enough to run in seconds"
+
+  consistency_tolerance:
+    value: 0.000001
+    label: policy
+    reason: "Largest allowed difference between the score Triton returned and the native frozen model's score for the same row (both read the same float32 inputs)."
+    derived_from: "ONNX parity tolerance order of magnitude in reports/level_18/console/onnx_parity.json (1e-5), tightened because both sides run the same file"
+
+  outage_requests:
+    value: 20
+    label: policy
+    reason: "Decisions sent while Triton is stopped (check 3)."
+    derived_from: "enough to count a fallback reason, few enough that each waits at most one timeout"
+
+  burst_multiple:
+    value: 4
+    label: policy
+    reason: "The overload burst is this many times config/serving_limits.yaml overload_max_in_flight, sent at once (check 4)."
+    derived_from: "any multiple above 1 forces the cap to act; 4 makes it certain"
+
+  span_coverage_min:
+    value: 0.90
+    label: policy
+    reason: "A-077 (d): stage spans cover at least this share of the measured decision time."
+    derived_from: "docs/research/amendments.md A-077"
+
+  span_coverage_max:
+    value: 1.00
+    label: policy
+    reason: "A-077 (d): stage spans cover at most this share of the measured decision time."
+    derived_from: "docs/research/amendments.md A-077"
+
+  no_pipeline_redis_db:
+    value: 15
+    label: policy
+    reason: "Check 7 uses this Redis database, which must hold no keys, so that no watermark exists."
+    derived_from: "a database number the compose stack and the other showcases do not use"

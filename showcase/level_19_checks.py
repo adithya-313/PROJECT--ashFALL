@@ -1,0 +1,630 @@
+# File: showcase/level_19_checks.py
+# Purpose: The seven Level 19 checks. FULL mode (the laptop) runs checks 1 to 6 against a live container stack and
+#          writes reports/showcase/level_19/laptop_evidence.json; QUICK mode (CI) checks that evidence file and runs
+#          check 7 for real.
+"""
+WHAT: Each check_19_N function is one showcase check. In FULL mode it measures and records its numbers in the
+evidence file; in QUICK mode, checks 1 to 6 verify what the laptop recorded (the file exists, parses, the check
+passed, and the reports it read still have the recorded sha256), and check 7 runs for real because it needs no
+model and no Docker.
+
+WHY: The model path needs Triton, which CI does not have. The laptop run is the proof; the CI run proves that the
+proof is still attached to the files it was made from.
+
+ANTI-CHEAT: every check that is about the model path prints its feature-status breakdown (ok, no_watermark,
+incomplete_request, error) and its model-scored count, and FAILS when the model-scored count is 0.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import subprocess
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, cast
+
+import asyncpg
+import httpx
+import numpy as np
+import orjson
+import pyarrow as pa
+import yaml
+
+from api.v1 import decision_scoring
+from api.v1.bank_clients import BankCallError
+from api.v1.bank_service import InProcessBankClient
+from core.config_validator import load_yaml
+from core.event_clock import ManualClock
+from decisions.payment_scorer import PaymentScorer
+from showcase.framework import CheckOutcome, NotRun
+from showcase.level_19_live import (
+    BANKS,
+    TRITON_READY_URL,
+    LiveStack,
+    compose,
+)
+from world.bank_connectors import BankTransport, MockBankConnectors, run_world_through_banks
+from world.bank_feed import resolve_bank_id
+from world.bank_feed_config import load_bank_feed_config
+from world.interactive_records import PaymentView, RunnerSettings
+from world.interactive_runner import FastRunSettings, prepare_world, run_interactive_world
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = "config/showcase_level_19.yaml"
+LATENCY_REPORT = "reports/latency/level_19_decision_with_spans.json"
+MODEL_PATH = "serving/model_repository/mule_payment_xgb/1/model.onnx"
+STATUSES = ("ok", "no_watermark", "incomplete_request", "error")
+CHECK_IDS = ("19-1", "19-2", "19-3", "19-4", "19-5", "19-6", "19-7")
+SCORING_MODES = {"bank_0": "models_with_fallback", "bank_1": "unscored", "bank_2": "unscored"}
+LIVE_MODES = {"bank_0": "live", "bank_1": "shadow", "bank_2": "shadow"}
+
+# What the FULL run has recorded so far; the last check writes it to the evidence file.
+_RECORDS: dict[str, dict[str, Any]] = {}
+_INPUTS: dict[str, str] = {}
+_STATE: dict[str, Any] = {}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Settings and small helpers
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def setting(name: str) -> Any:
+    """The value of one showcase setting from config/showcase_level_19.yaml."""
+    return load_yaml(REPO_ROOT / CONFIG_PATH)["showcase_level_19"][name]["value"]
+
+
+def world_settings(name: str) -> FastRunSettings:
+    """The tiny world named in the showcase config ("live_world" or "quick_world")."""
+    block = setting(name)
+    return FastRunSettings(
+        block["seed"], block["n_people"], block["n_shops"], block["n_days"], block["range_name"]
+    )
+
+
+def evidence_path() -> Path:
+    """The evidence file's path."""
+    return REPO_ROOT / setting("evidence_file")
+
+
+def sha256_of(relative_path: str) -> str:
+    """The sha256 of one repository file; a missing file raises."""
+    return hashlib.sha256((REPO_ROOT / relative_path).read_bytes()).hexdigest()
+
+
+def read_input(relative_path: str) -> bytes:
+    """Reads a file the checks depend on and remembers its sha256 for the evidence file."""
+    data = (REPO_ROOT / relative_path).read_bytes()
+    _INPUTS[relative_path] = hashlib.sha256(data).hexdigest()
+    return data
+
+
+def percentile_99(values: list[float]) -> float:
+    """The 99th percentile (linear), the same rule as the latency method."""
+    return float(np.percentile(values, 99))
+
+
+def breakdown_text(statuses: dict[str, int], model_scored: int, total: int) -> str:
+    """One line: the status counts and the model-scored count."""
+    parts = ", ".join(f"{name} {statuses.get(name, 0)}" for name in STATUSES)
+    return f"{parts}; model-scored {model_scored} of {total}"
+
+
+def require_model_scored(label: str, statuses: dict[str, int], model_scored: int, total: int) -> None:
+    """The anti-cheat rule: "0 of 0" and "0 of N" never pass."""
+    if total == 0 or model_scored == 0:
+        line = breakdown_text(statuses, model_scored, total)
+        raise ValueError(f"{label}: no decision was scored by the model ({line})")
+
+
+def record(check_id: str, status: str, key_number: str, numbers: dict[str, Any]) -> None:
+    """Remembers one check's result for the evidence file."""
+    _RECORDS[check_id] = {"status": status, "key_number": key_number, "numbers": numbers}
+
+
+def git_commit() -> str:
+    """The full commit hash, with +dirty when the working tree has uncommitted changes."""
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=REPO_ROOT)
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True, cwd=REPO_ROOT)
+    return commit.stdout.strip() + ("+dirty" if status.stdout.strip() else "")
+
+
+def write_evidence() -> None:
+    """Writes the evidence file from everything recorded so far."""
+    path = evidence_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document = {
+        "commit": git_commit(),
+        "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "inputs_sha256": dict(sorted(_INPUTS.items())),
+        "checks": {check_id: _RECORDS[check_id] for check_id in CHECK_IDS if check_id in _RECORDS},
+    }
+    path.write_bytes(orjson.dumps(document, option=orjson.OPT_INDENT_2))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The live stack and its world (FULL mode)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+async def get_live() -> dict[str, Any]:
+    """Starts the live stack and runs the tiny live world through it, once; later checks reuse the result."""
+    if "stack" in _STATE:
+        return _STATE
+    settings = world_settings("live_world")
+    runner = RunnerSettings(fraud_enabled=True)
+    run_id = run_interactive_world(settings, runner).result.run_id
+    stack = await LiveStack.start(run_id)
+    _STATE["stack"] = stack
+    report = await run_world_through_banks(
+        settings, runner, transports=cast(dict[str, BankTransport], dict(stack.clients)),
+        bank_modes=dict(LIVE_MODES), scoring_modes=dict(SCORING_MODES),
+    )
+    _STATE["report"] = report
+    _STATE["run_id"] = run_id
+    _STATE["host_url"] = stack.host_database_url
+    await wait_until_relay_drained(stack)
+    return _STATE
+
+
+async def wait_until_relay_drained(stack: LiveStack) -> None:
+    """Waits until the outbox relay has published everything, so the pipeline has seen every payment."""
+    connection = await asyncpg.connect(stack.host_database_url)
+    try:
+        previous = -1
+        for _ in range(120):
+            waiting = await connection.fetchval("SELECT count(*) FROM outbox WHERE processed_at IS NULL")
+            if waiting == 0 and previous == 0:
+                return
+            previous = waiting
+            await asyncio.sleep(5)
+        raise RuntimeError("the outbox relay did not drain within ten minutes")
+    finally:
+        await connection.close()
+
+
+async def bank_0_stats(prefix: str) -> dict[str, Any]:
+    """
+    The bank_0 decisions whose payment id starts with `prefix`: feature statuses, decision paths with reasons,
+    the model-scored count and the stored stage times.
+    """
+    connection = await asyncpg.connect(_STATE["host_url"])
+    try:
+        statuses = Counter({
+            row["status"]: row["n"] for row in await connection.fetch(
+                "SELECT status, count(*) n FROM feature_log WHERE bank_id = 'bank_0' AND payment_id LIKE $1 "
+                "GROUP BY 1", prefix + "%")
+        })
+        paths = {
+            f"{row['decision_path']}:{row['fallback_reason']}": row["n"] for row in await connection.fetch(
+                "SELECT decision_path, fallback_reason, count(*) n FROM bank_decision_requests "
+                "WHERE bank_id = 'bank_0' AND payment_id LIKE $1 GROUP BY 1, 2", prefix + "%")
+        }
+        scored = await connection.fetchval(
+            "SELECT count(*) FROM bank_decision_requests WHERE bank_id = 'bank_0' AND payment_id LIKE $1 "
+            "AND score_raw IS NOT NULL", prefix + "%")
+        stage_rows = await connection.fetch(
+            "SELECT f.stage_times_ms FROM feature_log f JOIN bank_decision_requests d "
+            "ON d.bank_id = f.bank_id AND d.payment_id = f.payment_id "
+            "WHERE f.bank_id = 'bank_0' AND f.payment_id LIKE $1 AND d.decision_path = 'model' "
+            "AND f.stage_times_ms IS NOT NULL", prefix + "%")
+    finally:
+        await connection.close()
+    stages = [orjson.loads(row["stage_times_ms"]) for row in stage_rows]
+    return {
+        "statuses": dict(statuses),
+        "paths": paths,
+        "model_scored": int(scored),
+        "total": int(sum(paths.values())),
+        "stage_times": stages,
+    }
+
+
+def synthetic_calls(count: int, tag: str) -> list[tuple[bytes, str]]:
+    """
+    `count` decision requests (body, idempotency key) between bank_0 accounts of the live world, with fresh
+    payment ids that carry the world's run id.
+    """
+    run_id = _STATE["run_id"]
+    settings = world_settings("live_world")
+    prepared = prepare_world(settings, None)
+    feed_config = load_bank_feed_config()
+    account_bank_map = {
+        account: resolve_bank_id(ledger.bank_index, feed_config)
+        for ledger in prepared.world.ledgers
+        for account in ledger.accounts
+    }
+    person_prefix = next(p for p, kind in feed_config.payee_type_by_account_prefix.items() if kind == "person")
+    bank_0_people = sorted(
+        account for account, bank in account_bank_map.items() if bank == "bank_0" and account.startswith(person_prefix)
+    )
+    connectors = MockBankConnectors(
+        transports={}, modes=dict(LIVE_MODES), account_bank_map=account_bank_map,
+        clock_start=prepared.plan.clock.start_date, feed_config=feed_config, decision_timeout_seconds=5.0,
+        loop=asyncio.get_running_loop(), scoring_modes=dict(SCORING_MODES),
+    )
+    calls = []
+    for index in range(count):
+        payer = bank_0_people[index % len(bank_0_people)]
+        payee = bank_0_people[(index + 1) % len(bank_0_people)]
+        view = PaymentView(f"{run_id}-s{tag}-{index:06d}", 60 * 24 * 3 + index, payer, payee, 100000 + index)
+        call = connectors.build_decision_request(view)
+        calls.append((call.body_bytes, f"showcase-{tag}-{index}"))
+    return calls
+
+
+async def post_calls(calls: list[tuple[bytes, str]], concurrent: bool) -> list[dict[str, Any] | str]:
+    """Sends the requests to bank_0; each answer is its response body, or the error code text on a refusal."""
+    client = _STATE["stack"].clients["bank_0"]
+
+    async def one(body: bytes, key: str) -> dict[str, Any] | str:
+        try:
+            outcome = await client.post("/v1/decisions", body, key)
+        except BankCallError as error:
+            return f"error:{error.status}:{error.code}"
+        return outcome.body
+
+    if concurrent:
+        return list(await asyncio.gather(*(one(body, key) for body, key in calls)))
+    return [await one(body, key) for body, key in calls]
+
+
+def answer_counts(answers: list[dict[str, Any] | str]) -> dict[str, int]:
+    """Counts answers as 'path:reason', with refusals counted under their error text."""
+    counts: Counter[str] = Counter()
+    for answer in answers:
+        if isinstance(answer, str):
+            counts[answer] += 1
+        else:
+            counts[f"{answer.get('decision_path')}:{answer.get('fallback_reason')}"] += 1
+    return dict(counts)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Checks 1 to 6 (FULL mode)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+async def full_check_1() -> CheckOutcome:
+    """The tiny live world on model decisions, and its server-side latency against the budget."""
+    await get_live()
+    report = _STATE["report"]
+    stats = await bank_0_stats(_STATE["run_id"] + "-p-")
+    require_model_scored("19-1", stats["statuses"], stats["model_scored"], stats["total"])
+    if report.decision_failures:
+        raise ValueError(f"19-1: {len(report.decision_failures)} decisions failed, first {report.decision_failures[0]}")
+    budget = load_yaml(REPO_ROOT / "config/evaluation.yaml")["latency"]
+    read_input("config/evaluation.yaml")
+    before_insert = [
+        stage["decision.feature_compute"] + stage["decision.payee_risk_read"] + stage.get("decision.model_scoring", 0.0)
+        for stage in stats["stage_times"]
+    ]
+    features = [stage["decision.feature_compute"] for stage in stats["stage_times"]]
+    p99_before_insert = percentile_99(before_insert)
+    p99_features = percentile_99(features)
+    if p99_before_insert > float(budget["max_ms"]):
+        raise ValueError(f"19-1: p99 of the stored stages {p99_before_insert:.2f} ms is over {budget['max_ms']} ms")
+    if p99_features > float(budget["feature_computation_max_ms"]):
+        raise ValueError(f"19-1: feature p99 {p99_features:.2f} ms is over {budget['feature_computation_max_ms']} ms")
+    numbers = {
+        "statuses": stats["statuses"], "paths": stats["paths"], "model_scored": stats["model_scored"],
+        "decisions": stats["total"], "p99_ms_stored_stages": p99_before_insert, "p99_ms_feature_compute": p99_features,
+        "budget_ms": budget["max_ms"], "feature_budget_ms": budget["feature_computation_max_ms"],
+        "decision_failures": 0,
+    }
+    line = breakdown_text(stats["statuses"], stats["model_scored"], stats["total"])
+    key = f"{line}; stored-stage p99 {p99_before_insert:.1f} ms"
+    record("19-1", "PASS", key, numbers)
+    return CheckOutcome(key, numbers)
+
+
+async def full_check_2() -> CheckOutcome:
+    """Stored score_raw equals the native frozen v2 model on the logged feature rows."""
+    import onnxruntime
+
+    from decisions.payment_encoding import build_matrix, load_payment_feature_order
+    from decisions.payment_scorer import DEFAULT_FEATURE_ORDER_PATH
+    from features.feature_log import canonical_feature_names
+
+    await get_live()
+    stack = _STATE["stack"]
+    if sum(1 for _ in stack.store.scan_iter("*:payee_risk:*")) != 0:
+        raise ValueError("19-2: payee_risk keys exist, so the offline rows would need their payee_risk values")
+    sample = setting("consistency_sample_rows")
+    tolerance = setting("consistency_tolerance")
+    connection = await asyncpg.connect(_STATE["host_url"])
+    try:
+        rows = await connection.fetch(
+            "SELECT f.feature_values, d.score_raw FROM feature_log f JOIN bank_decision_requests d "
+            "ON d.bank_id = f.bank_id AND d.payment_id = f.payment_id "
+            "WHERE f.bank_id = 'bank_0' AND d.decision_path = 'model' AND f.payment_id LIKE $1 "
+            "ORDER BY f.payment_id LIMIT $2", _STATE["run_id"] + "-p-%", sample)
+    finally:
+        await connection.close()
+    stats = await bank_0_stats(_STATE["run_id"] + "-p-")
+    require_model_scored("19-2", stats["statuses"], len(rows), len(rows))
+    order = load_payment_feature_order(DEFAULT_FEATURE_ORDER_PATH)
+    read_input("config/mule_payment_feature_order.yaml")
+    names = canonical_feature_names()
+    logged = [dict(zip(names, orjson.loads(row["feature_values"]), strict=True)) for row in rows]
+    # Nothing writes payee_risk in the live stack (checked above), so the model saw it as missing.
+    table = pa.table({
+        name: pa.array([None if name == "payee_risk" else values[name] for values in logged])
+        for name in order["features"]
+    })
+    encodings = {name: list(values) for name, values in order["categorical_encodings"].items()}
+    matrix = build_matrix(table, tuple(order["features"]), encodings)
+    session = onnxruntime.InferenceSession(str(REPO_ROOT / MODEL_PATH), providers=["CPUExecutionProvider"])
+    native = [float(p[1]) for p in session.run(["probabilities"], {"input": np.asarray(matrix, dtype=np.float32)})[0]]
+    stored = [float(row["score_raw"]) for row in rows]
+    worst = max(abs(a - b) for a, b in zip(stored, native, strict=True))
+    if worst > tolerance:
+        raise ValueError(f"19-2: stored and native scores differ by up to {worst:.3e}, above {tolerance}")
+    numbers = {
+        "rows_compared": len(rows), "max_abs_difference": worst, "tolerance": tolerance,
+        "statuses": stats["statuses"], "model_scored": len(rows),
+    }
+    key = f"{len(rows)} model-scored rows re-scored natively; max difference {worst:.2e}"
+    record("19-2", "PASS", key, numbers)
+    return CheckOutcome(key, numbers)
+
+
+async def full_check_3() -> CheckOutcome:
+    """Triton stopped mid-run: decisions continue on the rules, with their reasons counted."""
+    await get_live()
+    stack = _STATE["stack"]
+    before = answer_counts(await post_calls(synthetic_calls(10, "pre"), concurrent=False))
+    model_before = before.get("model:None", 0)
+    if model_before == 0:
+        raise ValueError(f"19-3: no model answer before the outage ({before})")
+    compose(stack.override, "stop", "triton")
+    try:
+        outage = answer_counts(await post_calls(synthetic_calls(setting("outage_requests"), "out"), concurrent=False))
+    finally:
+        compose(stack.override, "start", "triton")
+    await _wait_for_triton()
+    after = answer_counts(await post_calls(synthetic_calls(10, "post"), concurrent=False))
+    errors = {key: n for key, n in outage.items() if key.startswith("error") or key.startswith("model:")}
+    if errors:
+        raise ValueError(f"19-3: during the outage, answers other than rules fallbacks: {errors}")
+    if sum(outage.values()) != setting("outage_requests"):
+        raise ValueError(f"19-3: {sum(outage.values())} answers for {setting('outage_requests')} requests")
+    model_after = after.get("model:None", 0)
+    if model_after == 0:
+        raise ValueError(f"19-3: the model did not come back after Triton restarted ({after})")
+    numbers = {"before": before, "during_outage_by_reason": outage, "after_restart": after,
+               "model_scored_before": model_before, "model_scored_after": model_after}
+    key = f"outage {outage}; model before {model_before}, after restart {model_after}"
+    record("19-3", "PASS", key, numbers)
+    return CheckOutcome(key, numbers)
+
+
+async def _wait_for_triton() -> None:
+    """Waits until Triton answers again, and a little longer for the API's connection to recover."""
+    async with httpx.AsyncClient() as client:
+        for _ in range(60):
+            try:
+                if (await client.get(TRITON_READY_URL)).status_code == 200:
+                    return
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(2)
+    raise RuntimeError("Triton did not come back within two minutes")
+
+
+async def full_check_4() -> CheckOutcome:
+    """An overload burst answers some decisions from the rules, then the model answers again."""
+    await get_live()
+    cap = load_yaml(REPO_ROOT / "config/serving_limits.yaml")["overload_max_in_flight"]["value"]
+    read_input("config/serving_limits.yaml")
+    burst_size = cap * setting("burst_multiple")
+    burst = answer_counts(await post_calls(synthetic_calls(burst_size, "burst"), concurrent=True))
+    await asyncio.sleep(2)
+    after = answer_counts(await post_calls(synthetic_calls(10, "calm"), concurrent=False))
+    overloaded = burst.get("rules:overload", 0)
+    if overloaded == 0:
+        raise ValueError(f"19-4: the burst of {burst_size} produced no overload fallback ({burst})")
+    refusals = {key: n for key, n in burst.items() if key.startswith("error")}
+    if refusals:
+        raise ValueError(f"19-4: the burst was refused: {refusals}")
+    model_scored_burst = burst.get("model:None", 0)
+    model_after = after.get("model:None", 0)
+    model_total = model_scored_burst + model_after
+    require_model_scored("19-4", {"ok": model_total}, model_total, burst_size + 10)
+    if model_after != 10:
+        raise ValueError(f"19-4: only {model_after} of 10 calm requests were answered by the model ({after})")
+    numbers = {"cap": cap, "burst_size": burst_size, "burst": burst, "after": after,
+               "overload_fallbacks": overloaded, "model_scored_in_burst": model_scored_burst,
+               "model_scored_after": model_after}
+    key = f"burst of {burst_size} (cap {cap}): {burst}; calm after: {after}"
+    record("19-4", "PASS", key, numbers)
+    return CheckOutcome(key, numbers)
+
+
+async def full_check_5() -> CheckOutcome:
+    """A live bank's hold stops a payment in the world: the held payments never happened."""
+    await get_live()
+    report = _STATE["report"]
+    stats = await bank_0_stats(_STATE["run_id"] + "-p-")
+    require_model_scored("19-5", stats["statuses"], stats["model_scored"], stats["total"])
+    result = report.output.result
+    held_ids = {view.planned_payment_id for view in result.held_payments}
+    executed_ids = set(result.planned_payment_ids)
+    if report.live_holds == 0:
+        line = breakdown_text(stats["statuses"], stats["model_scored"], stats["total"])
+        raise ValueError(f"19-5: the live bank held no payment ({line})")
+    if not held_ids:
+        raise ValueError("19-5: the bank answered hold but the world lists no held payment")
+    leaked = sorted(held_ids & executed_ids)
+    if leaked:
+        raise ValueError(f"19-5: held payments were executed anyway: {leaked[:3]}")
+    numbers = {"live_holds": report.live_holds, "live_warnings": report.live_warnings,
+               "held_payments": len(held_ids), "held_that_executed": 0,
+               "statuses": stats["statuses"], "model_scored": stats["model_scored"]}
+    key = (f"{report.live_holds} holds, {len(held_ids)} held payments, none executed; "
+           f"model-scored {stats['model_scored']}")
+    record("19-5", "PASS", key, numbers)
+    return CheckOutcome(key, numbers)
+
+
+async def full_check_6() -> CheckOutcome:
+    """Stage spans cover 90 to 100 percent of the measured time, and p99 with spans stays within the budget."""
+    report = orjson.loads(read_input(LATENCY_REPORT))
+    budget = load_yaml(REPO_ROOT / "config/evaluation.yaml")["latency"]
+    read_input("config/evaluation.yaml")
+    models = report["models"]
+    require_model_scored("19-6", models["feature_statuses"], models["model_scored"], sum(models["paths"].values()))
+    coverage = models["span_coverage"]
+    low, high = setting("span_coverage_min"), setting("span_coverage_max")
+    if coverage["min"] < low or coverage["max"] > high:
+        raise ValueError(
+            f"19-6: span coverage runs from {coverage['min']:.4f} to {coverage['max']:.4f}, outside {low} to {high}"
+        )
+    medians = report["medians_of_run_p99_ms"]
+    decision_limit = float(budget["max_ms"])
+    feature_limit = float(budget["feature_computation_max_ms"])
+    if medians["decision"] > decision_limit or medians["feature_compute"] > feature_limit:
+        raise ValueError(
+            f"19-6: p99 {medians['decision']:.2f} / {medians['feature_compute']:.2f} ms is over the budget"
+        )
+    numbers = {"coverage_min": coverage["min"], "coverage_median": coverage["p50"], "coverage_max": coverage["max"],
+               "decision_median_p99_ms": medians["decision"], "feature_median_p99_ms": medians["feature_compute"],
+               "budget_ms": budget["max_ms"], "feature_budget_ms": budget["feature_computation_max_ms"],
+               "statuses": models["feature_statuses"], "model_scored": models["model_scored"]}
+    key = (f"coverage {coverage['min']:.4f} to {coverage['max']:.4f}; p99 {medians['decision']:.1f} ms "
+           f"(budget {budget['max_ms']}); model-scored {models['model_scored']}")
+    record("19-6", "PASS", key, numbers)
+    return CheckOutcome(key, numbers)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Check 7 (both modes) and the quick-mode evidence checks
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class UncalledScorer:
+    """A scorer that must never be asked: with no watermark every decision answers from the rules."""
+
+    def __init__(self) -> None:
+        order = yaml.safe_load((REPO_ROOT / "config/mule_payment_feature_order.yaml").read_text(encoding="utf-8"))
+        self.feature_names = tuple(order["features"])
+        self.categorical_encodings = {name: list(values) for name, values in order["categorical_encodings"].items()}
+        self.enforces_latency_limits = False
+        self.calls = 0
+
+    async def score(self, matrix: Any) -> list[float]:
+        """Counts the call and refuses it."""
+        self.calls += 1
+        raise AssertionError("the model was asked although the bank has no watermark")
+
+
+async def check_19_7(workspace: Any) -> CheckOutcome:
+    """An in-process run with no pipeline: every decision is no_watermark, answered by the rules, with no error."""
+    import redis
+
+    from showcase.level_14_support_c import START_TIME, workspace_bank_env
+    from showcase.level_16_support import host_side_redis_url
+
+    database = setting("no_pipeline_redis_db")
+    store = redis.Redis.from_url(host_side_redis_url().rsplit("/", 1)[0] + f"/{database}")
+    if store.dbsize() != 0:
+        raise NotRun(f"Redis database {database} is not empty, so a watermark might exist")
+    settings = world_settings("quick_world")
+    # The bank role may not create tables, so the owner makes the daily partitions first, as the tests do.
+    start_date = prepare_world(settings, None).plan.clock.start_date
+    await workspace.connection.execute(
+        "SELECT create_feature_log_partition(d::date) FROM generate_series($1::date, $2::date, interval '1 day') AS d",
+        start_date - timedelta(days=1), start_date + timedelta(days=settings.n_days + 2),
+    )
+    scorer = UncalledScorer()
+    saved_mode = decision_scoring.DECISION_SCORING_MODES["bank_0"]
+    decision_scoring.DECISION_SCORING_MODES["bank_0"] = "models_with_fallback"
+    try:
+        async with workspace_bank_env(workspace) as (_keys, clock, pool):
+            transports = {
+                bank: InProcessBankClient(
+                    pool=pool, bank_id=bank, clock=clock, redis_client=store,
+                    decision_clock=ManualClock(START_TIME),
+                    payment_scorer=cast(PaymentScorer, scorer) if bank == "bank_0" else None,
+                )
+                for bank in BANKS
+            }
+            report = await run_world_through_banks(
+                settings,
+                RunnerSettings(fraud_enabled=True),
+                transports=cast(dict[str, BankTransport], dict(transports)),
+                scoring_modes=dict(SCORING_MODES),
+            )
+        statuses = Counter({
+            row["status"]: row["n"] for row in await workspace.connection.fetch(
+                "SELECT status, count(*) n FROM feature_log WHERE bank_id = 'bank_0' GROUP BY 1")
+        })
+        paths = {
+            f"{row['decision_path']}:{row['fallback_reason']}": row["n"] for row in await workspace.connection.fetch(
+                "SELECT decision_path, fallback_reason, count(*) n FROM bank_decision_requests "
+                "WHERE bank_id = 'bank_0' GROUP BY 1, 2")
+        }
+    finally:
+        decision_scoring.DECISION_SCORING_MODES["bank_0"] = saved_mode
+        store.close()
+    total = sum(paths.values())
+    if report.decision_failures:
+        raise ValueError(f"19-7: {len(report.decision_failures)} decisions failed, first {report.decision_failures[0]}")
+    if total == 0:
+        raise ValueError("19-7: bank_0 made no decision, so the check proves nothing")
+    if set(statuses) != {"no_watermark"} or paths != {"rules:no_watermark": total}:
+        raise ValueError(f"19-7: expected every decision no_watermark on the rules, got {dict(statuses)} / {paths}")
+    if scorer.calls != 0:
+        raise ValueError(f"19-7: the model was asked {scorer.calls} times")
+    numbers = {"statuses": dict(statuses), "paths": paths, "decisions": total, "model_calls": 0, "errors": 0}
+    key = f"{total} of {total} decisions no_watermark, all answered by the rules, 0 errors, 0 model calls"
+    record("19-7", "PASS", key, numbers)
+    if not _STATE.get("quick", True):
+        write_evidence()
+    return CheckOutcome(key, numbers)
+
+
+def verify_evidence(check_id: str) -> CheckOutcome:
+    """
+    QUICK mode, checks 1 to 6: the laptop evidence file must exist, parse, hold this check as PASS, and every input
+    it read must still have the recorded sha256.
+    """
+    path = evidence_path()
+    if not path.is_file():
+        raise ValueError(f"{path} does not exist; run the FULL showcase on the laptop and commit it")
+    document = orjson.loads(path.read_bytes())
+    entry = document["checks"].get(check_id)
+    if entry is None:
+        raise ValueError(f"{path} has no record of check {check_id}")
+    failed = {name: record_["status"] for name, record_ in document["checks"].items() if record_["status"] != "PASS"}
+    if failed:
+        raise ValueError(f"the laptop evidence records checks that did not pass: {failed}")
+    changed = [name for name, digest in document["inputs_sha256"].items() if sha256_of(name) != digest]
+    if changed:
+        raise ValueError(f"inputs changed since the laptop run recorded them: {changed}")
+    key = f"laptop evidence ({document['commit'][:12]}): {entry['key_number']}"
+    return CheckOutcome(key, {"verified_from": str(path.relative_to(REPO_ROOT)), **entry})
+
+
+def make_check(check_id: str, full: Any, quick: bool) -> Any:
+    """The check function for one id: FULL measures, QUICK verifies the laptop evidence."""
+
+    async def run(workspace: Any) -> CheckOutcome:
+        try:
+            if quick:
+                return verify_evidence(check_id)
+            return await full()
+        except (ValueError, RuntimeError, KeyError) as error:
+            record(check_id, "FAIL", str(error), {})
+            raise
+
+    return run
+
+
+async def teardown() -> None:
+    """Removes the live stack, if this run started one."""
+    stack = _STATE.pop("stack", None)
+    if stack is not None:
+        await stack.stop()

@@ -1,0 +1,274 @@
+# File: showcase/level_19_live.py
+# Purpose: Starts, and always removes again, the private live stack the FULL Level 19 showcase runs against: a
+#          throwaway database, Redis database 7, a throwaway Kafka topic, the container API and outbox relay
+#          started with a local override, and the live pipeline script.
+"""
+WHAT: LiveStack makes the container API serve bank_0 on models_with_fallback in live mode, with the real Triton
+model, and keeps the live pipeline script running beside it.
+
+WHY: The showcase has to show real decisions through the real container, but it must not change the owner's
+database, Redis data or repository files. Everything here is created under a name of its own and removed in stop(),
+which runs even after a failed check (it is also registered with atexit).
+
+HOW THE OVERRIDE WORKS: a docker compose override file and a copy of config/bank_api.yaml are written to a
+temporary folder. They set the database, the Redis database, the signing secrets, the registry key, the stage-span
+switch and bank_0's modes for the API and the relay only. Nothing in the repository changes.
+
+TERM: live stack = the containers and processes one FULL showcase run starts for itself.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import atexit
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import httpx
+import orjson
+import redis
+from pydantic import SecretStr
+
+from api.v1.bank_clients import SignedHttpBankClient
+from api.v1.bank_keys import issue_api_key
+from core.config import config
+from core.event_clock import WallClock
+from features.account_keys import watermark_key_for_payment_partition
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BANKS = ("bank_0", "bank_1", "bank_2")
+DATABASE_NAME = "ashfall_l19_showcase"
+REDIS_DATABASE = 7
+TOPIC = "l19.showcase.upi.payments"
+API_URL = "http://localhost:8000"
+TRITON_READY_URL = "http://localhost:8003/v2/health/ready"
+SERVICES_THAT_MUST_RUN = ("postgres", "redis", "redpanda", "triton", "nationalsim")
+
+
+def compose(override: Path | None, *args: str, check: bool = True) -> str:
+    """Runs one docker compose command (with the override file when given) and returns its output."""
+    command = ["docker", "compose", "-f", "docker-compose.yml"]
+    if override is not None:
+        command += ["-f", str(override)]
+    done = subprocess.run(command + ["--profile", "serving", *args], capture_output=True, text=True, cwd=REPO_ROOT)
+    if check and done.returncode != 0:
+        raise RuntimeError(f"docker compose {' '.join(args)} failed: {done.stderr[-800:]}")
+    return done.stdout
+
+
+def running_services() -> set[str]:
+    """The compose services that are running now."""
+    return set(compose(None, "ps", "--format", "{{.Service}}").split())
+
+
+def env_file_value(file: str, name: str) -> str:
+    """One value from a KEY=value file; a missing file or key raises."""
+    for line in (REPO_ROOT / file).read_text(encoding="utf-8").splitlines():
+        if line.startswith(name + "="):
+            return line.split("=", 1)[1]
+    raise ValueError(f"{name} not found in {file}")
+
+
+@dataclass
+class LiveStack:
+    """The running live stack. Create it with `await LiveStack.start()`, remove it with stop()."""
+
+    temp_dir: Path
+    override: Path
+    run_id: str
+    secrets_by_bank: dict[str, str]
+    previously_running: set[str]
+    clients: dict[str, SignedHttpBankClient] = field(default_factory=dict)
+    http: httpx.AsyncClient | None = None
+    pipeline: subprocess.Popen[bytes] | None = None
+    pipeline_log: Path | None = None
+    store: Any = None
+    saved_secrets: dict[str, Any] = field(default_factory=dict)
+    stopped: bool = False
+    host_database_url: str = ""
+
+    @property
+    def watermark_key(self) -> str:
+        """The Redis key of the payment watermark of partition 0."""
+        return watermark_key_for_payment_partition(partition=0)
+
+    @classmethod
+    async def start(cls, run_id: str) -> LiveStack:
+        """
+        Builds everything, starts it and waits until the API and the model answer.
+
+        Input: run_id, the 16-hex id the showcase world will carry (the pipeline closes days for that run).
+        Raises: RuntimeError when a service does not come up; the partly built stack is removed first.
+        """
+        temp_dir = Path(tempfile.mkdtemp(prefix="showcase19_"))
+        stack = cls(
+            temp_dir=temp_dir,
+            override=temp_dir / "override.yml",
+            run_id=run_id,
+            secrets_by_bank={bank: secrets.token_hex(32) for bank in BANKS},
+            previously_running=running_services(),
+        )
+        atexit.register(stack.stop_sync)
+        try:
+            await stack._build()
+        except BaseException:
+            stack.stop_sync()
+            raise
+        return stack
+
+    def _write_override(self, container_database_url: str) -> None:
+        """Writes the compose override and the bank_0 config copy into the temporary folder."""
+        text = (REPO_ROOT / "config" / "bank_api.yaml").read_text(encoding="utf-8")
+        head, tail = text.split("decision_scoring_mode:", 1)
+        tail = tail.replace("bank_0: unscored", "bank_0: models_with_fallback", 1)
+        head = head.replace("bank_0: shadow", "bank_0: live", 1)
+        bank_config = self.temp_dir / "bank_api.yaml"
+        bank_config.write_text(head + "decision_scoring_mode:" + tail, encoding="utf-8")
+        dpip_key = env_file_value("envs/nationalsim.env", "NATIONALSIM_DPIP_KEY")
+        secret_lines = "".join(
+            f"      BANK_SIGNING_SECRET_{bank.upper()}: {secret}\n" for bank, secret in self.secrets_by_bank.items()
+        )
+        self.override.write_text(
+            "services:\n  api:\n    environment:\n"
+            f"      DATABASE_URL: {container_database_url}\n"
+            f"      REDIS_URL: redis://redis:6379/{REDIS_DATABASE}\n"
+            "      DECISION_STAGE_SPANS_ENABLED: \"true\"\n"
+            f"      DPIP_PARTICIPANT_KEY: {dpip_key}\n{secret_lines}"
+            f"    volumes:\n      - {bank_config.as_posix()}:/app/config/bank_api.yaml:ro\n"
+            "  outbox-relay:\n    environment:\n"
+            f"      DATABASE_URL: {container_database_url}\n      KAFKA_UPI_TOPIC: {TOPIC}\n",
+            encoding="utf-8",
+        )
+
+    async def _build(self) -> None:
+        """The start-up steps, in order."""
+        user = compose(None, "exec", "-T", "postgres", "printenv", "POSTGRES_USER").strip()
+        database_url = env_file_value(".env", "DATABASE_URL")
+        container_url = database_url.rsplit("/", 1)[0] + "/" + DATABASE_NAME
+        host_url = container_url.replace("@postgres:", "@localhost:")
+        self.host_database_url = host_url
+        self._write_override(container_url)
+
+        compose(None, "exec", "-T", "postgres", "createdb", "-U", user, DATABASE_NAME)
+        child_env = {**os.environ, "DATABASE_URL": host_url}
+        subprocess.run(
+            [sys.executable, "-B", "scripts/run_migrations.py"], check=True, capture_output=True, cwd=REPO_ROOT,
+            env=child_env,
+        )
+        connection = await asyncpg.connect(host_url)
+        try:
+            # The bank role may not create tables, so the owner makes the daily partitions first, as replay does.
+            await connection.execute(
+                "SELECT create_feature_log_partition(d::date), create_account_snapshots_partition(d::date) "
+                "FROM generate_series(DATE '2026-08-31', current_date + 2, interval '1 day') AS d"
+            )
+            keys = {bank: (await issue_api_key(connection, bank))[1] for bank in BANKS}
+        finally:
+            await connection.close()
+
+        compose(self.override, "up", "-d", "--build", "triton", "api", "outbox-relay")
+        for name in BANKS:
+            self.saved_secrets[name] = getattr(config, f"bank_signing_secret_{name}")
+            setattr(config, f"bank_signing_secret_{name}", SecretStr(self.secrets_by_bank[name]))
+        self.http = httpx.AsyncClient(base_url=API_URL, timeout=30.0)
+        await self._wait_until_up()
+        self.clients = {bank: SignedHttpBankClient(self.http, bank, keys[bank], WallClock()) for bank in BANKS}
+
+        self.store = redis.Redis.from_url(f"redis://localhost:6379/{REDIS_DATABASE}")
+        self.pipeline_log = self.temp_dir / "pipeline.log"
+        child_env = {
+            **os.environ,
+            "DATABASE_URL": host_url,
+            "REDIS_URL": f"redis://localhost:6379/{REDIS_DATABASE}",
+            "KAFKA_BOOTSTRAP_SERVERS": "localhost:19092",
+            "KAFKA_UPI_TOPIC": TOPIC,
+            "PYTHONPATH": str(REPO_ROOT),
+        }
+        with self.pipeline_log.open("wb") as log:
+            self.pipeline = subprocess.Popen(
+                [sys.executable, "-B", "scripts/run_live_bank_pipeline.py", "--run-id", self.run_id,
+                 "--closed-through", "2026-08-31"],
+                stdout=log, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=child_env,
+            )
+        await self._send_primer()
+
+    async def _wait_until_up(self) -> None:
+        """Waits up to two minutes for the API and for Triton to answer."""
+        assert self.http is not None
+        for _ in range(60):
+            try:
+                api_ok = (await self.http.get("/health")).status_code == 200
+                async with httpx.AsyncClient() as triton_client:
+                    triton_ok = (await triton_client.get(TRITON_READY_URL)).status_code == 200
+                if api_ok and triton_ok:
+                    return
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(2)
+        raise RuntimeError("the API or Triton did not become ready within two minutes")
+
+    async def _send_primer(self) -> None:
+        """
+        Posts one payment so the payment watermark exists before the world's first decision, and waits until the
+        pipeline has consumed it. Without it the first decisions would be no_watermark.
+        """
+        primer = {
+            "payment_id": f"{self.run_id}-primer", "side": "debit", "account_id": "acc_primer",
+            "counterparty_bank_id": "bank_1", "sender_bank_id": "bank_0", "receiver_bank_id": "bank_1",
+            "amount_paise": 100, "event_time": "2026-09-01T00:00:00+05:30", "status": "success",
+            "payee_type": "person", "channel": "upi_app",
+        }
+        await self.clients["bank_0"].post("/v1/transactions", orjson.dumps(primer), uuid.uuid4().hex)
+        for _ in range(240):
+            if self.pipeline is not None and self.pipeline.poll() is not None:
+                raise RuntimeError(f"the live pipeline stopped early: {self.pipeline_log}")
+            if self.store.get(self.watermark_key) is not None:
+                return
+            await asyncio.sleep(0.5)
+        raise RuntimeError("the payment watermark did not appear within two minutes")
+
+    def pipeline_running(self) -> bool:
+        """True while the live pipeline script is alive."""
+        return self.pipeline is not None and self.pipeline.poll() is None
+
+    def stop_sync(self) -> None:
+        """Removes everything this stack created and restores the services to how they were. Safe to call twice."""
+        if self.stopped:
+            return
+        self.stopped = True
+        if self.pipeline is not None and self.pipeline.poll() is None:
+            self.pipeline.terminate()
+            try:
+                self.pipeline.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.pipeline.kill()
+        for name, value in self.saved_secrets.items():
+            setattr(config, f"bank_signing_secret_{name}", value)
+        # Recreate the API and the relay WITHOUT the override, or leave them stopped if they were stopped before.
+        compose(None, "stop", "api", "outbox-relay", check=False)
+        compose(None, "rm", "-f", "api", "outbox-relay", check=False)
+        if "outbox-relay" in self.previously_running:
+            compose(None, "up", "-d", "--no-deps", "outbox-relay", check=False)
+        if "api" in self.previously_running:
+            compose(None, "up", "-d", "--no-deps", "api", check=False)
+        user = compose(None, "exec", "-T", "postgres", "printenv", "POSTGRES_USER", check=False).strip()
+        compose(None, "exec", "-T", "postgres", "dropdb", "-U", user, "--force", "--if-exists", DATABASE_NAME,
+                check=False)
+        redis.Redis.from_url(f"redis://localhost:6379/{REDIS_DATABASE}").flushdb()
+        compose(None, "exec", "-T", "redpanda", "rpk", "topic", "delete", TOPIC, check=False)
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    async def stop(self) -> None:
+        """Closes the HTTP client and removes the stack."""
+        if self.http is not None:
+            await self.http.aclose()
+        await asyncio.to_thread(self.stop_sync)
