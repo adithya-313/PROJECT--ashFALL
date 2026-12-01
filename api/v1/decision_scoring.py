@@ -19,6 +19,7 @@ WHY:
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from redis.exceptions import RedisError
 
 from api.v1.models import POLICY, DecisionRequest
 from core.config import config
+from core.decision_spans import MODEL_SCORING, PAYEE_RISK_READ, stage
 from core.logging import get_logger
 from decisions.payee_visibility import REASON_BANK_UNKNOWN, REASON_OTHER_BANK
 from decisions.payment_calibration import PaymentCalibrator, load_payment_calibrator
@@ -261,7 +263,8 @@ async def decide_for_transaction(
         return Verdict(action="unscored", path="unscored", raw_score=None, fallback_reason=None, reason_codes=[])
 
     try:
-        payee_view = payee_view_for_request(bank_id, request, redis_client)
+        with stage(PAYEE_RISK_READ):
+            payee_view = payee_view_for_request(bank_id, request, redis_client)
     except (RedisError, PayeeStoreUnavailableError):
         # The payee cannot be seen, so no rule can be counted: the rules path answers allow with
         # fallback_no_payee_view and the reason recorded here, exactly as A-074 (d) requires.
@@ -280,11 +283,14 @@ async def decide_for_transaction(
             return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_ERROR)
 
     feature_values = feature_values_by_name(feature_row) if feature_row is not None else {}
-    return await decide_payment(
-        feature_values,
-        payee_view,
-        scoring_mode,
-        scorer,
-        DECISION_THRESHOLDS,
-        DECISION_RULES_CONFIG,
-    )
+    # Only a model bank has a scoring stage; a rules_only answer is not model scoring.
+    scoring_stage = stage(MODEL_SCORING) if scoring_mode == "models_with_fallback" else nullcontext()
+    with scoring_stage:
+        return await decide_payment(
+            feature_values,
+            payee_view,
+            scoring_mode,
+            scorer,
+            DECISION_THRESHOLDS,
+            DECISION_RULES_CONFIG,
+        )

@@ -48,6 +48,7 @@ from api.v1.models import (
 )
 from api.v1.request_auth import BankRequestContext, authenticate_bank_request, raw_request_path
 from core.config import config
+from core.decision_spans import ACTION, FEATURE_COMPUTE, decision_trace, stage
 from core.event_clock import Clock, WallClock
 
 logger = logging.getLogger(__name__)
@@ -210,6 +211,16 @@ async def post_decision(request: Request) -> ORJSONResponse:
     ctx = await get_bank_context(request)
     decision_request = parse_body(ctx, DecisionRequest)
 
+    # Groups the decision stage spans of this request (A-077); does nothing when they are switched off.
+    with decision_trace():
+        return await _decide_and_store(request, ctx, decision_request)
+
+
+async def _decide_and_store(request: Request, ctx: Any, decision_request: DecisionRequest) -> ORJSONResponse:
+    """
+    The decision work of POST /decisions for an already authenticated and parsed request: features, verdict, then
+    the idempotent write. Returns the response; errors are the same ApiErrors the route has always raised.
+    """
     redis_client = getattr(request.app.state, "redis_client", None)
     decision_clock = getattr(request.app.state, "decision_clock", None)
     settings = getattr(request.app.state, "account_settings", None)
@@ -225,17 +236,18 @@ async def post_decision(request: Request) -> ORJSONResponse:
     # the idempotency handler. A duplicate or replayed request still answers from the stored row as before.
     # A models bank needs the row even when shadow logging is off, because the row is the model's input.
     scoring_mode = DECISION_SCORING_MODES[ctx.bank_id]
-    feature_row = await compute_decision_features(
-        ctx.bank_id,
-        decision_request,
-        redis_client=redis_client,
-        decision_clock=decision_clock,
-        settings=settings,
-        screener=screener,
-        dpip_key=dpip_key,
-        registry=registry,
-        feature_logging_enabled=True if scoring_mode == "models_with_fallback" else None,
-    )
+    with stage(FEATURE_COMPUTE):
+        feature_row = await compute_decision_features(
+            ctx.bank_id,
+            decision_request,
+            redis_client=redis_client,
+            decision_clock=decision_clock,
+            settings=settings,
+            screener=screener,
+            dpip_key=dpip_key,
+            registry=registry,
+            feature_logging_enabled=True if scoring_mode == "models_with_fallback" else None,
+        )
 
     # A-076 (e): score before the write as well. A duplicate's verdict is discarded by the unique constraint below.
     verdict = await decide_for_transaction(
@@ -247,14 +259,15 @@ async def post_decision(request: Request) -> ORJSONResponse:
     )
 
     async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
-        return await record_decision(
-            connection,
-            ctx.bank_id,
-            decision_request,
-            feature_row=feature_row,
-            verdict=verdict,
-            calibrator=getattr(request.app.state, "payment_calibrator", None),
-        )
+        with stage(ACTION):
+            return await record_decision(
+                connection,
+                ctx.bank_id,
+                decision_request,
+                feature_row=feature_row,
+                verdict=verdict,
+                calibrator=getattr(request.app.state, "payment_calibrator", None),
+            )
 
     return await run_idempotent_post(request, ctx, handler)
 

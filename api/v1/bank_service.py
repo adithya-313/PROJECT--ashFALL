@@ -7,7 +7,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, TypeVar
 
@@ -41,6 +41,16 @@ from api.v1.models import (
 )
 from api.v1.upi_outbox import UpiPaymentSide, record_upi_side, validate_side
 from core.config import config
+from core.decision_spans import (
+    ACTION,
+    FEATURE_COMPUTE,
+    FEATURE_LOG_WRITE,
+    REGISTRY_WAIT,
+    decision_trace,
+    mark_duplicate,
+    stage,
+    stored_stage_times,
+)
 from core.event_clock import Clock, WallClock
 from decisions.payment_calibration import PaymentCalibrator
 from decisions.payment_scorer import DecisionPath, PaymentScorer, Verdict
@@ -208,11 +218,12 @@ async def compute_decision_features(
             )
             if prepared is not None:
                 arrival_cutoff, questions = prepared
-                answers = await prefetch_registry_answers(
-                    registry.client_for(bank_id, extract_run_id(request.payment_id)),
-                    questions,
-                    registry.registry_timeout_seconds,
-                )
+                with stage(REGISTRY_WAIT):
+                    answers = await prefetch_registry_answers(
+                        registry.client_for(bank_id, extract_run_id(request.payment_id)),
+                        questions,
+                        registry.registry_timeout_seconds,
+                    )
                 row_screener = PrefetchedScreener(answers)
         return await asyncio.to_thread(
             compute_decision_row,
@@ -395,6 +406,7 @@ async def record_decision(
             raise
         # A-076 (e): the winner of the unique constraint owns the stored decision, so this verdict is dropped
         # rather than logged. The caller still receives the 409 it always received.
+        mark_duplicate()
         raise ApiError(409, "payment_already_decided", "A decision was already requested for this payment") from error
 
     row = feature_row
@@ -414,7 +426,10 @@ async def record_decision(
             feature_logging_enabled=feature_logging_enabled,
         )
     if row is not None:
-        await insert_feature_log_row(connection, row)
+        # The times go in with the same INSERT, so only stages that have already finished can be stored.
+        row = replace(row, stage_times_ms=stored_stage_times())
+        with stage(FEATURE_LOG_WRITE):
+            await insert_feature_log_row(connection, row)
 
     response = DecisionResponse(
         payment_id=request.payment_id,
@@ -786,6 +801,12 @@ class InProcessBankClient:
             ValueError: If path is not recognized among supported in-process routes.
             ApiError: If body validation fails (422) or idempotency conflict occurs (409).
         """
+        # Groups the decision stage spans of this request (A-077); other paths open no stages inside it.
+        with decision_trace():
+            return await self._post_in_trace(path, body_bytes, idempotency_key)
+
+    async def _post_in_trace(self, path: str, body_bytes: bytes, idempotency_key: str) -> IdempotentOutcome:
+        """The body of post(); see there for arguments, result and errors."""
         if path == "/v1/decisions":
             decision_model = parse_raw_body(body_bytes, DecisionRequest)
             dpip_key = self._dpip_key
@@ -798,17 +819,18 @@ class InProcessBankClient:
             feature_logging_enabled = (
                 True if scoring_mode == "models_with_fallback" else self._decision_feature_logging
             )
-            feature_row = await compute_decision_features(
-                self._bank_id,
-                decision_model,
-                redis_client=self._redis_client,
-                decision_clock=self._decision_clock,
-                settings=self._settings,
-                screener=self._screener,
-                dpip_key=dpip_key,
-                run_scoped_watermarks=self._run_scoped_watermarks,
-                feature_logging_enabled=feature_logging_enabled,
-            )
+            with stage(FEATURE_COMPUTE):
+                feature_row = await compute_decision_features(
+                    self._bank_id,
+                    decision_model,
+                    redis_client=self._redis_client,
+                    decision_clock=self._decision_clock,
+                    settings=self._settings,
+                    screener=self._screener,
+                    dpip_key=dpip_key,
+                    run_scoped_watermarks=self._run_scoped_watermarks,
+                    feature_logging_enabled=feature_logging_enabled,
+                )
             verdict = await decide_for_transaction(
                 bank_id=self._bank_id,
                 request=decision_model,
@@ -818,14 +840,15 @@ class InProcessBankClient:
             )
 
             async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
-                return await record_decision(
-                    connection,
-                    self._bank_id,
-                    decision_model,
-                    feature_row=feature_row,
-                    verdict=verdict,
-                    calibrator=self._payment_calibrator,
-                )
+                with stage(ACTION):
+                    return await record_decision(
+                        connection,
+                        self._bank_id,
+                        decision_model,
+                        feature_row=feature_row,
+                        verdict=verdict,
+                        calibrator=self._payment_calibrator,
+                    )
 
         elif path == "/v1/transactions":
             tx_model = parse_raw_body(body_bytes, TransactionSideRequest)
