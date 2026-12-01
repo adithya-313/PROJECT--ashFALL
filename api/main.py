@@ -26,6 +26,7 @@ from api.middleware.logging_middleware import RequestLoggingMiddleware
 from api.middleware.request_id import RequestIDMiddleware
 from api.models.health import HealthResponse
 from api.routers import scoring
+from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.decision_scoring import start_payment_scoring
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
@@ -52,6 +53,40 @@ except ModuleNotFoundError:
     logger.info("uvloop not available — using standard asyncio event loop (Windows or no uvloop installed)")
 
 
+def init_decision_dependencies(app: fastapi.FastAPI) -> None:
+    """
+    Creates what the decision path reads from: the Redis client, the decision clock, the feature settings and
+    the registry connection pool, and stores them on app.state.
+
+    They are needed when shadow feature logging is on OR when any bank's scoring mode is not "unscored": a
+    scored bank reads its watermarks, features and payee view from Redis. Otherwise nothing is created.
+    Values already on app.state (set by tests) are kept.
+    """
+    scoring_banks = [bank for bank, mode in decision_scoring.DECISION_SCORING_MODES.items() if mode != "unscored"]
+    if not config.decision_feature_logging_enabled and not scoring_banks:
+        return
+
+    import redis
+
+    from core.event_clock import WallClock
+    from features.account_keys import get_default_settings
+
+    if not hasattr(app.state, "redis_client") or app.state.redis_client is None:
+        app.state.redis_client = redis.Redis.from_url(config.redis_url)
+    if not hasattr(app.state, "decision_clock") or app.state.decision_clock is None:
+        app.state.decision_clock = WallClock()
+    if not hasattr(app.state, "account_settings") or app.state.account_settings is None:
+        app.state.account_settings = get_default_settings()
+    if not hasattr(app.state, "registry_screener"):
+        app.state.registry_screener = None
+    # Registry screening needs a participant key. With one, ONE shared connection pool serves every decision.
+    if config.dpip_participant_key is not None and getattr(app.state, "registry_gateway", None) is None:
+        from features.registry_prefetch import create_registry_gateway
+
+        app.state.registry_gateway = create_registry_gateway()
+        logger.info("Registry connection pool initialized", base_url=app.state.registry_gateway.base_url)
+
+
 @asynccontextmanager
 async def lifespan(app: fastapi.FastAPI):
     """
@@ -75,27 +110,7 @@ async def lifespan(app: fastapi.FastAPI):
     app.state.db_pool = pool
     logger.info("Database pool initialized", min_size=config.db_pool_min_size, max_size=config.db_pool_max_size)
 
-    # Initialize feature logging dependencies when shadow-logging is enabled
-    if config.decision_feature_logging_enabled:
-        import redis
-
-        from core.event_clock import WallClock
-        from features.account_keys import get_default_settings
-
-        if not hasattr(app.state, "redis_client") or app.state.redis_client is None:
-            app.state.redis_client = redis.Redis.from_url(config.redis_url)
-        if not hasattr(app.state, "decision_clock") or app.state.decision_clock is None:
-            app.state.decision_clock = WallClock()
-        if not hasattr(app.state, "account_settings") or app.state.account_settings is None:
-            app.state.account_settings = get_default_settings()
-        if not hasattr(app.state, "registry_screener"):
-            app.state.registry_screener = None
-        # Registry screening needs a participant key. With one, ONE shared connection pool serves every decision.
-        if config.dpip_participant_key is not None and getattr(app.state, "registry_gateway", None) is None:
-            from features.registry_prefetch import create_registry_gateway
-
-            app.state.registry_gateway = create_registry_gateway()
-            logger.info("Registry connection pool initialized", base_url=app.state.registry_gateway.base_url)
+    init_decision_dependencies(app)
 
     # Prepare the payment decision path. Every bank is "unscored" today, so this call does nothing new and
     # the API needs neither Triton nor the calibrator; a bank switched to the model path is proved here

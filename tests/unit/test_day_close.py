@@ -274,3 +274,36 @@ def test_live_pipeline_scorer_uses_the_configured_triton_address(
 
     assert created == [day_close.get_default_settings().payee_risk_triton_http_url]
     assert isinstance(scorer, RecordingScorer)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("run_scoped", [True, False])
+async def test_close_bank_day_passes_the_watermark_scope_to_the_snapshot_write(
+    monkeypatch: pytest.MonkeyPatch, run_scoped: bool
+) -> None:
+    """A replay reads run-scoped watermarks; a live plant only ever writes the shared ones."""
+    seen: list[bool] = []
+
+    async def fake_select(pg: Any, run_id: str, bank_id: str, day_start: datetime, day_end: datetime) -> list[str]:
+        return ["acc_1"]
+
+    async def fake_write(pg: Any, redis: Any, **kwargs: Any) -> int:
+        seen.append(kwargs["run_scoped_watermarks"])
+        return 1
+
+    monkeypatch.setattr(day_close, "select_daily_snapshot_accounts", fake_select)
+    monkeypatch.setattr(day_close, "write_account_snapshots", fake_write)
+    monkeypatch.setattr(day_close, "evaluate_rules", lambda features, rules: SimpleNamespace(score=0))
+
+    await close_bank_day(
+        FakePg(_rows(["acc_1"])),
+        fakeredis.FakeRedis(),
+        run_id=RUN_ID,
+        bank_id=BANK_ID,
+        boundary=BOUNDARY,
+        scorer=FakeScorer(),
+        rules_config=RULES,
+        run_scoped_watermarks=run_scoped,
+    )
+
+    assert seen == [run_scoped]
