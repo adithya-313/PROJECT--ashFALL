@@ -51,18 +51,14 @@ py -3.12 -m scripts.level19_handoff
 ## Known gaps
 
 - The rules fallback allows almost everything during a Triton outage: 6 holds in 1834135 validation payments.
-- `no_watermark` and `incomplete_request` rows go to the rules (`incomplete_request` arrives with PR #200).
+- `no_watermark` rows and rows with a null `first_payment_to_payee`, `payee_registry_match` or `payee_type` (`incomplete_request`) go to the rules. Without a registry screener `payee_registry_match` is always null, so a deployment with no registry answers every payment from the rules.
 - Run B is not served.
 - The Windows clock tick is 15.625 ms: measure latency in the Linux container.
 - `requirements.txt` and `requirements-ml.txt` cannot be installed together (protobuf).
 - The overload cap comes from one noisy sweep.
 
-Open when this note was written (2026-12-01):
+Live-world gaps, found when the live check was run (2026-12-01):
 
-- PR #200 (Level 19f) is not merged into level-19.
-- The live-world hook sends no `receiver_vpa`, so on PR #200 every live-world decision is `incomplete_request` and answers from the rules; the model is never asked.
-- The API creates its Redis client only when `DECISION_FEATURE_LOGGING_ENABLED` is true, so a model bank without it gets `no_watermark` on every decision.
-- The API's bank role cannot create a missing daily `feature_log` partition; such a decision returns 500.
-- In a live run of a past-dated world every day closes before its data arrives: no payee-risk keys.
-- On PR #200 a complete request with no registry screener has a null `payee_registry_match` and is still model-scored.
-- The Level 19 showcase and its laptop evidence are not written.
+- A live past-dated world cannot produce payee-risk keys within a day: a day closes by real arrival time plus the 86400 s allowed lateness, and the container API records no world arrival time. Key writing is proven by replay (L1b: replay with `replay_payee_risk_scoring` switched on) and by unit tests.
+- The API's bank role cannot create a missing daily `feature_log` partition; such a decision returns 500. The partitions must be created beforehand, as the integration tests and replay do.
+- The dev database is unmigrated: run `scripts/run_migrations.py` before using it.
