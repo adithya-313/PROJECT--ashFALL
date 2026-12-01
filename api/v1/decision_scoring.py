@@ -248,10 +248,14 @@ async def decide_for_transaction(
         1. "unscored" answers immediately; nothing is read and nothing is called.
         2. Read the payee view; a Redis error or a missing client answers through the rules with
            payee_risk_error (A-076 (g)).
-        3. A feature row with no_watermark status answers through the rules with no_watermark, and one with
-           error status answers with feature_error; an incomplete_request row still asks the model, which
-           reads the absent optional field as a missing value (A-076 (h)).
-        4. decide_payment applies the bank's mode with the A-074 thresholds and the frozen rules.
+        3. Feature-row status takes priority: error -> feature_error, no_watermark -> no_watermark.
+           A row that is both no_watermark and incomplete gets no_watermark (rule 3 wins).
+        4. If first_payment_to_payee, payee_registry_match or payee_type is null in the feature row
+           -> rules path with fallback_reason "incomplete_request" (A-076 (h)): the absent field feeds no
+           model path, so the rules answer with the incomplete_request reason instead.
+        5. A request missing only channel (feeds no feature) is still model-scored and its status
+           is still logged — the three named fields above are the only triggers for rules fallback.
+        6. decide_payment applies the bank's mode with the A-074 thresholds and the frozen rules.
 
     Raises:
         ValueError: If a models_with_fallback bank has no feature row or no scorer.
@@ -271,13 +275,21 @@ async def decide_for_transaction(
     if scoring_mode == "models_with_fallback":
         if feature_row is None:
             raise ValueError(f"bank {bank_id!r} runs models_with_fallback but no feature row was built")
-        if feature_row.status == "no_watermark":
-            # No ingestion watermark means no feature was computed at all, so the model has no input row to
-            # score (A-076 (h)): the rules answer and the row's own status is recorded as the reason.
-            return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_NO_WATERMARK)
+        # Priority 1: status error -> feature_error
         if feature_row.status == "error":
-            # The model's inputs could not be computed, so the model cannot answer (A-076 (e): features first).
             return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_ERROR)
+        # Priority 2: status no_watermark -> no_watermark (wins over incomplete_request)
+        if feature_row.status == "no_watermark":
+            return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_NO_WATERMARK)
+        # Priority 3: missing trigger fields -> incomplete_request
+        missing_trigger_fields = [
+            name for name in ("first_payment_to_payee", "payee_registry_match", "payee_type")
+            if feature_row.missing_request_fields and name in feature_row.missing_request_fields
+        ]
+        if missing_trigger_fields:
+            # Use the first missing trigger field as the reason; the ruling fixes the reason to
+            # "incomplete_request" regardless of which field is missing.
+            return rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason="incomplete_request")
 
     feature_values = feature_values_by_name(feature_row) if feature_row is not None else {}
     return await decide_payment(

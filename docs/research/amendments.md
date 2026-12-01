@@ -1356,3 +1356,5 @@ Sealed Run B outputs, recorded before opening: `runs/full/run_b320/stages/final_
 | Disclosure | Pre-registration of the decision wiring rules, written before any scored decision is produced. Every bank stays `decision_scoring_mode: unscored`, so no response and no stored row changes. |
 | Results exist? | No results computed at the time of writing. |
 
+Amendment (Level 19f, COMMIT B): feature status routing updated — a feature row where `first_payment_to_payee`, `payee_registry_match`, or `payee_type` is null now routes to the rules fallback with `fallback_reason = "incomplete_request"` instead of the model path. Fixed reason order: `feature_error` (status error) -> `no_watermark` -> `incomplete_request`; a row that is both no_watermark and incomplete gets `no_watermark`. `payee_same_bank_risk` null (other-bank payee) stays model-scored and the serving path passes None/NaN, never 0. Evidence: the only training NaNs in those three features are the 320 no_watermark rows, so no other incomplete rows exist in the training data.
+

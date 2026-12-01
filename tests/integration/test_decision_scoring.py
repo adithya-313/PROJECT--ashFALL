@@ -582,11 +582,11 @@ async def test_feature_status_routes_each_row(env, monkeypatch: pytest.MonkeyPat
 
     assert answers == {
         "ok": ("model", None),
-        "incomplete_request": ("model", None),
+        "incomplete_request": ("rules", "incomplete_request"),
         "no_watermark": ("rules", "no_watermark"),
         "error": ("rules", "feature_error"),
     }
-    assert scorer.calls == 2
+    assert scorer.calls == 1
 
 
 @pytest.mark.needs_dvc
