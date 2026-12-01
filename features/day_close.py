@@ -325,6 +325,7 @@ async def close_bank_day(
     scorer: PayeeRiskScorer,
     settings: AccountFeaturesSettings | None = None,
     rules_config: RulesConfig | None = None,
+    run_scoped_watermarks: bool = True,
 ) -> DayCloseResult:
     """
     WHAT: Closes one bank's day exactly as A-075 (c) describes.
@@ -349,6 +350,8 @@ async def close_bank_day(
         scorer: Object with an async score(rows) returning one raw probability per row.
         settings: Account feature settings; defaults to the repository configuration.
         rules_config: Serving rules; defaults to the frozen tuned serving rules.
+        run_scoped_watermarks: True (replay) reads the run's own watermarks; False (a live plant) reads
+            the shared ones, which are the only ones live ingestion writes.
 
     Returns:
         DayCloseResult describing the work done.
@@ -423,7 +426,7 @@ async def close_bank_day(
             snapshot_kind="daily",
             account_ids=account_ids,
             settings=acct_settings,
-            run_scoped_watermarks=True,
+            run_scoped_watermarks=run_scoped_watermarks,
         )
 
         rows = await pg.fetch(

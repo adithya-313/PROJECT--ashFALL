@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, cast
 
 import asyncpg
@@ -31,8 +32,11 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 
 from api.services.outbox_relay import count_waiting, relay_one_batch, start_producer
 from api.v1.bank_service import InProcessBankClient
+from api.v1.decision_scoring import DECISION_SCORING_MODES
 from core.config import config
 from core.event_clock import ManualClock, WallClock
+from decisions.payment_calibration import PaymentCalibrator, load_payment_calibrator
+from decisions.payment_scorer import PaymentScorer, load_payment_serving_settings
 from features.account_keys import AccountFeaturesSettings, get_default_settings
 from features.account_labels import apply_complaints_since, apply_feedback_since
 from features.account_snapshots import select_daily_snapshot_accounts, write_account_snapshots
@@ -1204,6 +1208,8 @@ async def run_replay(
     producer = None
     consumer = None
     registry_consumer = None
+    # Declared here so the cleanup below can close its Triton client.
+    model_scorer: PaymentScorer | None = None
     registry: RegistryDrain | None = None
     workspace_pool = None
     ws_redis = None
@@ -1311,9 +1317,23 @@ async def run_replay(
             op_b_idx = opened[4]
             account_bank_map[op_acc] = resolve_bank_id(op_b_idx, feed_cfg)
 
+        # A-076 (b): a replay may score a models_with_fallback bank, but never under the live latency limits.
+        # One scorer and the one calibrator its scores are stored with are built for the whole run, and only
+        # when a bank asks for the model; unscored and rules_only runs build neither, so they need no Triton.
+        # The switch is decision_scoring_mode, the same one InProcessBankClient reads; bank_modes is only shadow/live.
+        model_banks = {bank for bank in bank_modes if DECISION_SCORING_MODES[bank] == "models_with_fallback"}
+        model_calibrator: PaymentCalibrator | None = None
+        if model_banks:
+            serving_settings = load_payment_serving_settings()
+            model_calibrator = load_payment_calibrator(
+                Path(serving_settings.calibrator_path), serving_settings.calibrator_sha256
+            )
+            model_scorer = PaymentScorer(serving_settings, enforce_latency_limits=False)
+
         clients: dict[str, InProcessBankClient] = {}
         for bank_id in bank_modes:
             bank_screener = registry_driver.screener_for(bank_id) if registry_driver is not None else None
+            model_bank = bank_id in model_banks
             clients[bank_id] = InProcessBankClient(
                 pool=workspace_pool,
                 bank_id=bank_id,
@@ -1325,6 +1345,8 @@ async def run_replay(
                 run_scoped_watermarks=True,
                 decision_feature_logging=True,
                 screener=bank_screener,
+                payment_scorer=model_scorer if model_bank else None,
+                payment_calibrator=model_calibrator if model_bank else None,
                 dpip_key=registry_driver.key if bank_screener is not None and registry_driver is not None else None,
             )
 
@@ -1652,6 +1674,12 @@ async def run_replay(
                 await registry_consumer.stop()
             except Exception as exc:
                 logger.warning("Error stopping registry consumer: %s", exc)
+
+        if model_scorer is not None:
+            try:
+                await model_scorer.close()
+            except Exception as exc:
+                logger.warning("Error closing the payment scorer: %s", exc)
 
         if producer is not None:
             try:

@@ -133,3 +133,32 @@ async def test_build_decision_request_matches_pre_move_literals_and_hook_payload
         assert path == "/v1/decisions"
         assert sent_bytes == call.body_bytes
         assert sent_key == call.idempotency_key
+
+
+@pytest.mark.parametrize("scoring_mode", ["rules_only", "models_with_fallback"])
+async def test_scoring_bank_sends_receiver_vpa_and_unscored_bytes_are_unchanged(
+    connectors_feed_config: BankFeedConfig, scoring_mode: str
+) -> None:
+    """Only a bank that scores gets receiver_vpa; an unscored bank's request stays byte for byte the same."""
+    view = PaymentView("66db9aa439b092ee-p-000001", 60, "acc_person_a", "acc_person_b", 5000)
+
+    def build(mode: str, include_receiver_vpa: bool = False) -> DecisionCall:
+        connectors = MockBankConnectors(
+            transports={"bank_0": RecordingFakeTransport()},
+            modes={"bank_0": "shadow"},
+            account_bank_map={"acc_person_a": "bank_0", "acc_person_b": "bank_0"},
+            clock_start=date(2026, 1, 1),
+            feed_config=connectors_feed_config,
+            decision_timeout_seconds=5.0,
+            loop=asyncio.get_running_loop(),
+            scoring_modes={"bank_0": mode},
+        )
+        return connectors.build_decision_request(view, include_receiver_vpa=include_receiver_vpa)
+
+    unscored = build("unscored")
+    scored = build(scoring_mode)
+
+    assert b"receiver_vpa" not in unscored.body_bytes
+    assert b'"receiver_vpa"' in scored.body_bytes
+    # The scored request is exactly the replay form of the same payment.
+    assert scored.body_bytes == build("unscored", include_receiver_vpa=True).body_bytes

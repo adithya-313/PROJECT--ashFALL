@@ -106,6 +106,8 @@ async def run_bank_feature_pipeline(
     clock: Callable[[], datetime] = _utc_now,
     stop_event: Any = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    consumed_through: Callable[[str], datetime | None] | None = None,
+    run_scoped_watermarks: bool = True,
 ) -> None:
     """
     WHAT: Runs the live feature pipeline until the stop event is set.
@@ -130,6 +132,10 @@ async def run_bank_feature_pipeline(
         clock: Time source, used once per tick.
         stop_event: Optional event with is_set(); the loop ends once it is set.
         sleep: Awaitable sleep used between ticks.
+        consumed_through: For a live plant, returns the moment up to which a bank's data has been consumed
+            (its ingestion watermark), or None before there is one. A day then closes only when this moment,
+            not just the clock, has passed the day end plus the allowed lateness.
+        run_scoped_watermarks: Passed to close_bank_day; False for a live plant.
 
     Raises:
         ValueError: If a bank has no starting boundary in closed_through.
@@ -151,8 +157,15 @@ async def run_bank_feature_pipeline(
     while stop_event is None or not stop_event.is_set():
         now = clock()
         for bank_id in banks:
+            ready_now = now
+            if consumed_through is not None:
+                consumed = consumed_through(bank_id)
+                if consumed is None:
+                    # Nothing has been consumed yet, so no day can be complete.
+                    continue
+                ready_now = min(now, consumed)
             for boundary in days_to_close(
-                now, closed_through[bank_id], acct_settings.allowed_lateness_seconds
+                ready_now, closed_through[bank_id], acct_settings.allowed_lateness_seconds
             ):
                 result = await close_bank_day(
                     pg,
@@ -163,6 +176,7 @@ async def run_bank_feature_pipeline(
                     scorer=scorer,
                     settings=acct_settings,
                     rules_config=rules_config,
+                    run_scoped_watermarks=run_scoped_watermarks,
                 )
                 if result.lock_acquired:
                     closed_through[bank_id] = boundary
