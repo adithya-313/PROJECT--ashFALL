@@ -127,14 +127,15 @@ def test_real_register_passes() -> None:
         Level 18a1 close-out: 16-4 moved from planned to partial (partial 13 to 14, planned 23 to 22).
         Level 18a2 close-out: 16-6 moved from planned to partial (partial 14 to 15, planned 22 to 21).
         Level 19b: 17-5 moved from planned to built (built 73 to 74, planned 20 to 19).
+        Level 20: F5 moved from planned to built (built 74 to 75, planned 19 to 18).
     """
     register = real_register()
     assert check_register(register, REPO_ROOT) == []
     issues = register["issues"]
     assert len(EXPECTED_V2_IDS) == 92
     assert len(issues) == 110
-    # Level 18a2
-    assert count_statuses(issues) == {"built": 74, "partial": 15, "planned": 19, "deferred": 2}
+    # Level 20
+    assert count_statuses(issues) == {"built": 75, "partial": 15, "planned": 18, "deferred": 2}
 
 
 def test_missing_id_is_rejected() -> None:
