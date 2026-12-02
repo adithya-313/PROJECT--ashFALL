@@ -33,6 +33,7 @@ import numpy as np
 import orjson
 import pyarrow as pa
 import yaml
+from aiokafka.errors import KafkaConnectionError, UnknownTopicOrPartitionError
 
 from api.v1 import decision_scoring
 from api.v1.bank_clients import BankCallError
@@ -59,6 +60,7 @@ CONFIG_PATH = "config/showcase_level_19.yaml"
 LATENCY_REPORT = "reports/latency/level_19_decision_with_spans.json"
 MODEL_PATH = "serving/model_repository/mule_payment_xgb/1/model.onnx"
 STATUSES = ("ok", "no_watermark", "incomplete_request", "error")
+PRELOAD_ATTEMPTS = 3
 CHECK_IDS = ("19-1", "19-2", "19-3", "19-4", "19-5", "19-6", "19-7")
 SCORING_MODES = {"bank_0": "models_with_fallback", "bank_1": "unscored", "bank_2": "unscored"}
 LIVE_MODES = {"bank_0": "live", "bank_1": "shadow", "bank_2": "shadow"}
@@ -229,18 +231,29 @@ async def preload_payee_risk(
 
     saved_mode = decision_scoring.DECISION_SCORING_MODES["bank_0"]
     decision_scoring.DECISION_SCORING_MODES["bank_0"] = "models_with_fallback"
+    attempts = 0
     try:
-        await replay_runner.run_replay(
-            recorded, feed_with_labels(recorded), admin_pg=get_showcase_database_url(),
-            base_redis_url=host_side_redis_url(), redis_client_factory=host_redis_factory,
-            decisions_per_event_payment=True, before_drop_hook=copy_keys,
-            account_settings=replace(get_default_settings(), replay_payee_risk_scoring=True),
-        )
+        # A topic the replay has just created is sometimes not yet known to the broker (or the host's connection to
+        # it resets). Those two named errors are retried; the replay drops its own workspace each time.
+        for attempts in range(1, PRELOAD_ATTEMPTS + 1):
+            copied["keys"] = 0
+            try:
+                await replay_runner.run_replay(
+                    recorded, feed_with_labels(recorded), admin_pg=get_showcase_database_url(),
+                    base_redis_url=host_side_redis_url(), redis_client_factory=host_redis_factory,
+                    decisions_per_event_payment=True, before_drop_hook=copy_keys,
+                    account_settings=replace(get_default_settings(), replay_payee_risk_scoring=True),
+                )
+                break
+            except (UnknownTopicOrPartitionError, KafkaConnectionError):
+                if attempts == PRELOAD_ATTEMPTS:
+                    raise
     finally:
         decision_scoring.DECISION_SCORING_MODES["bank_0"] = saved_mode
     if copied["keys"] == 0:
         raise ValueError("19-5: the replay wrote no payee-risk keys")
-    return {"live_run_id": run_id, "replay_run_id": replay_run_id, "payee_risk_keys_copied": copied["keys"]}
+    return {"live_run_id": run_id, "replay_run_id": replay_run_id, "payee_risk_keys_copied": copied["keys"],
+            "replay_attempts": attempts}
 
 
 async def real_payee_risk_counts(prefix: str) -> dict[str, int]:
