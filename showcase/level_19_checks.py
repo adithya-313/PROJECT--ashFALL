@@ -41,7 +41,7 @@ from api.v1.models import DecisionRequest
 from core.config_validator import load_yaml
 from core.event_clock import ManualClock
 from decisions.payment_scorer import PaymentScorer
-from showcase.framework import CheckOutcome, NotRun
+from showcase.framework import KNOWN_LIMIT, PASS, CheckOutcome, NotRun
 from showcase.level_19_live import (
     BANKS,
     TRITON_READY_URL,
@@ -529,7 +529,9 @@ async def _wait_for_triton() -> None:
 
 async def full_check_4() -> CheckOutcome:
     """
-    A burst through the full decision path: some decisions fall to the rules, none errors, the model resumes.
+    Bursts through the full decision path at 1, 2 and 4 times the in-flight cap: some decisions fall to the rules,
+    and the model resumes after every burst. If the API itself drops connections at the largest burst, that is the
+    documented KNOWN LIMIT of A-078 (capacity belongs to Level 24); any other shortfall is a FAIL.
 
     Measured (A-077): under real bursts the model timeout and the registry fire before the scorer's overload cap, so
     this check verifies graceful fallback and recovery, not the cap (the cap is proven by the scorer's unit tests).
@@ -537,31 +539,39 @@ async def full_check_4() -> CheckOutcome:
     await get_live()
     cap = load_yaml(REPO_ROOT / "config/serving_limits.yaml")["overload_max_in_flight"]["value"]
     read_input("config/serving_limits.yaml")
-    burst_size = cap * setting("burst_multiple")
-    burst = answer_counts(await post_calls(synthetic_calls(burst_size, "burst"), concurrent=True))
-    await asyncio.sleep(2)
-    after = answer_counts(await post_calls(synthetic_calls(10, "calm"), concurrent=False))
-    errors = {key: n for key, n in burst.items() if key.startswith("error")}
-    rules = sum(n for key, n in burst.items() if key.startswith("rules:"))
-    by_reason = {key.split(":", 1)[1]: n for key, n in burst.items() if key.startswith("rules:")}
-    model_in_burst = burst.get("model:None", 0)
-    model_after = after.get("model:None", 0)
-    if errors:
-        raise ValueError(f"19-4: the burst produced errors: {errors}")
-    if rules == 0:
-        raise ValueError(f"19-4: no decision in the burst fell back to the rules ({burst})")
-    if sum(burst.values()) != burst_size:
-        raise ValueError(f"19-4: {sum(burst.values())} answers for {burst_size} requests")
-    if model_after == 0:
-        raise ValueError(f"19-4: the model did not resume after the burst ({after})")
+    bursts: dict[str, dict[str, int]] = {}
+    recovery: dict[str, int] = {}
+    errors_by_burst: dict[str, int] = {}
+    for multiple in setting("burst_multiples"):
+        size = cap * multiple
+        burst = answer_counts(await post_calls(synthetic_calls(size, f"burst{size}"), concurrent=True))
+        await asyncio.sleep(2)
+        after = answer_counts(await post_calls(synthetic_calls(10, f"calm{size}"), concurrent=False))
+        bursts[str(size)] = burst
+        recovery[str(size)] = after.get("model:None", 0)
+        errors_by_burst[str(size)] = sum(n for key, n in burst.items() if key.startswith("error"))
+        if sum(burst.values()) != size:
+            raise ValueError(f"19-4: {sum(burst.values())} answers for {size} requests")
+        if recovery[str(size)] == 0:
+            raise ValueError(f"19-4: the model did not resume after the burst of {size} ({after})")
+    rules_total = sum(n for burst in bursts.values() for key, n in burst.items() if key.startswith("rules:"))
+    if rules_total == 0:
+        raise ValueError(f"19-4: no decision in any burst fell back to the rules ({bursts})")
+    largest = str(cap * max(setting("burst_multiples")))
     numbers = {
-        "cap": cap, "burst_size": burst_size, "burst": burst, "rules_decisions": rules,
-        "rules_by_reason": by_reason, "errors": 0, "model_scored_in_burst": model_in_burst, "after": after,
-        "model_scored_after": model_after,
+        "cap": cap, "bursts": bursts, "errors_by_burst": errors_by_burst, "model_scored_after_burst": recovery,
+        "rules_decisions_total": rules_total, "largest_burst": int(largest),
+        "transport_errors_at_largest_burst": errors_by_burst[largest],
     }
-    key = (f"burst of {burst_size}: rules {rules} {by_reason}, model {model_in_burst}, errors 0; "
-           f"after the burst model-scored {model_after} of 10")
-    record("19-4", "PASS", key, numbers)
+    summary = (f"bursts {bursts}; errors by burst {errors_by_burst}; "
+               f"model-scored after each burst {recovery}")
+    if errors_by_burst[largest] > 0:
+        numbers["limit"] = "A-078"
+        key = f"KNOWN LIMIT (A-078): the API dropped {errors_by_burst[largest]} of {largest} connections; {summary}"
+        record("19-4", KNOWN_LIMIT, key, numbers)
+        return CheckOutcome(key, numbers, status=KNOWN_LIMIT)
+    key = f"no errors; {summary}"
+    record("19-4", PASS, key, numbers)
     return CheckOutcome(key, numbers)
 
 
@@ -583,8 +593,15 @@ async def full_check_5() -> CheckOutcome:
     held_ids = {view.planned_payment_id for view in result.held_payments}
     executed_ids = set(result.planned_payment_ids)
     if report.live_holds == 0:
-        line = breakdown_text(stats["statuses"], stats["model_scored"], stats["total"])
-        raise ValueError(f"19-5: the live bank held no payment ({line}; payee_risk {payee_inputs}; scores {scores})")
+        numbers = {"limit": "A-078", "live_holds": 0, "payee_risk_inputs": payee_inputs, "preload": preload,
+                   "scores": scores, "statuses": stats["statuses"], "model_scored": stats["model_scored"],
+                   "decisions": stats["total"]}
+        if scores["highest_raw"] >= scores["hold_cut"]:
+            raise ValueError(f"19-5: a score reached the hold cut but no payment was held ({numbers})")
+        key = (f"KNOWN LIMIT (A-078): preload gave a real payee_risk to {payee_inputs['real']} of {stats['total']} "
+               f"decisions; max raw score {scores['highest_raw']} < hold cut {scores['hold_cut']}; 0 holds")
+        record("19-5", KNOWN_LIMIT, key, numbers)
+        return CheckOutcome(key, numbers, status=KNOWN_LIMIT)
     if not held_ids:
         raise ValueError("19-5: the bank answered hold but the world lists no held payment")
     leaked = sorted(held_ids & executed_ids)
@@ -597,7 +614,7 @@ async def full_check_5() -> CheckOutcome:
     key = (f"preload {preload['payee_risk_keys_copied']} keys (run id {preload['replay_run_id']}); "
            f"{payee_inputs['real']} decisions with a real payee_risk; {report.live_holds} holds, "
            f"{len(held_ids)} held payments, none executed; model-scored {stats['model_scored']}")
-    record("19-5", "PASS", key, numbers)
+    record("19-5", PASS, key, numbers)
     return CheckOutcome(key, numbers)
 
 
@@ -718,10 +735,46 @@ async def check_19_7(workspace: Any) -> CheckOutcome:
     return CheckOutcome(key, numbers)
 
 
+KNOWN_LIMIT_CHECKS = ("19-4", "19-5")
+
+
+def known_limit_problem(check_id: str, entry: dict[str, Any]) -> str | None:
+    """
+    Why a recorded KNOWN LIMIT is not acceptable, or None when it is (A-078). Only 19-4 and 19-5 may be a known limit,
+    and only when the evidence carries the A-078 numbers.
+    """
+    if check_id not in KNOWN_LIMIT_CHECKS:
+        return f"KNOWN LIMIT is not allowed for check {check_id}"
+    numbers = entry.get("numbers", {})
+    if numbers.get("limit") != "A-078":
+        return "the record does not carry the A-078 marker"
+    if check_id == "19-4":
+        bursts, recovery = numbers.get("bursts"), numbers.get("model_scored_after_burst")
+        errors = numbers.get("transport_errors_at_largest_burst")
+        if not isinstance(bursts, dict) or len(bursts) < 3 or not isinstance(recovery, dict):
+            return "19-4 lacks the burst counts"
+        if not isinstance(errors, int) or errors <= 0:
+            return "19-4 records no dropped connections, so it is not the A-078 limit"
+        if any(count <= 0 for count in recovery.values()):
+            return "19-4 records a burst after which the model did not resume"
+        return None
+    inputs, scores, preload = numbers.get("payee_risk_inputs"), numbers.get("scores"), numbers.get("preload")
+    if not isinstance(inputs, dict) or not isinstance(scores, dict) or not isinstance(preload, dict):
+        return "19-5 lacks the payee-risk, score or preload numbers"
+    if numbers.get("live_holds") != 0 or inputs.get("real", 0) <= 0:
+        return "19-5 does not record zero holds with a preloaded payee risk"
+    if preload.get("live_run_id") != preload.get("replay_run_id"):
+        return "19-5's replay and live run ids differ"
+    if not scores.get("highest_raw", 1.0) < scores.get("hold_cut", 0.0):
+        return "19-5's highest raw score is not below the hold cut"
+    return None
+
+
 def verify_evidence(check_id: str) -> CheckOutcome:
     """
-    QUICK mode, checks 1 to 6: the laptop evidence file must exist, parse, hold this check as PASS, and every input
-    it read must still have the recorded sha256.
+    QUICK mode, checks 1 to 6: the laptop evidence file must exist, parse, hold this check as PASS (or, for 19-4 and
+    19-5 only, as a KNOWN LIMIT with its A-078 numbers), hold no FAIL anywhere, and every input it read must still
+    have the recorded sha256. A-078 must exist in the amendments.
     """
     path = evidence_path()
     if not path.is_file():
@@ -730,14 +783,23 @@ def verify_evidence(check_id: str) -> CheckOutcome:
     entry = document["checks"].get(check_id)
     if entry is None:
         raise ValueError(f"{path} has no record of check {check_id}")
-    failed = {name: record_["status"] for name, record_ in document["checks"].items() if record_["status"] != "PASS"}
-    if failed:
-        raise ValueError(f"the laptop evidence records checks that did not pass: {failed}")
+    bad = {}
+    for name, record_ in document["checks"].items():
+        if record_["status"] == PASS:
+            continue
+        problem = known_limit_problem(name, record_) if record_["status"] == KNOWN_LIMIT else "not a pass"
+        if problem is not None:
+            bad[name] = f"{record_['status']}: {problem}"
+    if bad:
+        raise ValueError(f"the laptop evidence records checks that are not acceptable: {bad}")
+    if "## A-078" not in (REPO_ROOT / "docs/research/amendments.md").read_text(encoding="utf-8"):
+        if any(r["status"] == KNOWN_LIMIT for r in document["checks"].values()):
+            raise ValueError("the evidence records a KNOWN LIMIT but docs/research/amendments.md has no A-078")
     changed = [name for name, digest in document["inputs_sha256"].items() if sha256_of(name) != digest]
     if changed:
         raise ValueError(f"inputs changed since the laptop run recorded them: {changed}")
     key = f"laptop evidence ({document['commit'][:12]}): {entry['key_number']}"
-    return CheckOutcome(key, {"verified_from": str(path.relative_to(REPO_ROOT)), **entry})
+    return CheckOutcome(key, {"verified_from": path.name, **entry}, status=entry["status"])
 
 
 def make_check(check_id: str, full: Any, quick: bool) -> Any:

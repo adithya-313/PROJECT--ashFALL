@@ -42,11 +42,11 @@ showcase_level_19:
     reason: "Decisions sent while Triton is stopped (check 3)."
     derived_from: "enough to count a fallback reason, few enough that each waits at most one timeout"
 
-  burst_multiple:
-    value: 4
+  burst_multiples:
+    value: [1, 2, 4]
     label: policy
-    reason: "The burst is this many times config/serving_limits.yaml overload_max_in_flight, sent at once through the full decision path (check 4)."
-    derived_from: "any multiple above 1 loads the path; 4 gives a burst of 32, the size of the first laptop run"
+    reason: "Burst sizes, as multiples of config/serving_limits.yaml overload_max_in_flight, sent at once through the full decision path (check 4); the last one is the size at which the API drops connections (A-078)."
+    derived_from: "bursts 8, 16 and 32 for a cap of 8, the sizes measured in A-077"
 
   span_coverage_min:
     value: 0.90

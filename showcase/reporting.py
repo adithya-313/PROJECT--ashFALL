@@ -34,6 +34,7 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid #ccc; vertical
 .status.PASS { color: #1d6b1d; }
 .status.FAIL { color: #a02020; }
 .status.NOTRUN { color: #8a5a00; }
+.status.KNOWNLIMIT { color: #8a5a00; }
 .proves { color: #444; }
 .why { color: #a02020; font-size: 13px; }
 .story { background: #f4f4f4; padding: 12px; margin: 20px 0; }
