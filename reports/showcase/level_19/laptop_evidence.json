@@ -5,7 +5,7 @@
     "config/decision_thresholds.yaml": "7e2d5d2a1d51f1f57a343a569ea457773cb6f45296d24faeb0dd59476189417a",
     "config/evaluation.yaml": "5c3e30d2263f96d699510b4bde176ba13e66dd742f975d6ef030244f7c9d3baa",
     "config/mule_payment_feature_order.yaml": "98ace9793a8dce7cebd69d2bb832941afbf7ca29155a2948b8f096da0d68a34f",
-    "config/serving_limits.yaml": "c92471b5bc425c2ddd771961f2f5102a9309bf51eec5dd6be0232b3035f09a37",
+    "config/serving_limits.yaml": "9acb9eaac1842cfff7115d48ed476c2e1f41e6ad6671c5e949c36c2424ffb074",
     "reports/latency/level_19_decision_with_spans.json": "b265852df7de1a57e76a2c808c71fac115f49650c80738eaa847802d4f336a75"
   },
   "checks": {
@@ -35,7 +35,7 @@
       "numbers": {
         "rows_compared": 50,
         "max_abs_difference": 0.0,
-        "tolerance": 1e-6,
+        "tolerance": 1e-06,
         "statuses": {
           "ok": 392
         },

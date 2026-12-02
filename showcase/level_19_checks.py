@@ -94,15 +94,23 @@ def evidence_path() -> Path:
     return REPO_ROOT / setting("evidence_file")
 
 
+def sha256_of_bytes(data: bytes) -> str:
+    """
+    The sha256 of file content with Windows line endings turned into Unix ones, so the same committed file gives
+    the same digest on the laptop (CRLF working tree) and on the Linux CI runner (LF).
+    """
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def sha256_of(relative_path: str) -> str:
-    """The sha256 of one repository file; a missing file raises."""
-    return hashlib.sha256((REPO_ROOT / relative_path).read_bytes()).hexdigest()
+    """The line-ending-neutral sha256 of one repository file; a missing file raises."""
+    return sha256_of_bytes((REPO_ROOT / relative_path).read_bytes())
 
 
 def read_input(relative_path: str) -> bytes:
     """Reads a file the checks depend on and remembers its sha256 for the evidence file."""
     data = (REPO_ROOT / relative_path).read_bytes()
-    _INPUTS[relative_path] = hashlib.sha256(data).hexdigest()
+    _INPUTS[relative_path] = sha256_of_bytes(data)
     return data
 
 
