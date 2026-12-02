@@ -5,7 +5,7 @@ when something goes wrong, and how to see it working.
 
 ## The problem: two writes that can disagree
 
-When `/score` receives a transaction it has to do two things:
+When the API receives a transaction side (`POST /v1/transactions`) it has to do two things:
 
 1. save the transaction in Postgres, and
 2. tell the rest of the system about it by sending an event to Kafka.

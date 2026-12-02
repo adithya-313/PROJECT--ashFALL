@@ -8,7 +8,7 @@ this package runs inside the existing image with no Dockerfile change, and it si
 whose payload shape it forwards.
 
 The story in plain English:
-  /score stores a transaction and an "event to publish" row in one database transaction (api/services/outbox.py). This
+  The API stores a transaction side and an "event to publish" row in one database transaction (api/services/outbox.py). This
   relay is the second half. Over and over it: (1) looks for unpublished events, oldest first; (2) sends each one to
   Kafka and waits for the broker's confirmation; (3) only then marks that row as processed. If Kafka is down, nothing is
   marked, the events simply wait in the table, and the relay retries with growing pauses (1s, 2s, 4s ... up to a cap).

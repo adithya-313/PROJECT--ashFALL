@@ -4,7 +4,7 @@ Purpose: The "transactional outbox" write. It saves a transaction AND the event 
          transaction, so either both exist or neither does.
 
 The story in plain English:
-  When /score receives a payment we must do two things: store the payment, and (later) tell other systems about it
+  When the API records a payment side we must do two things: store the payment, and (later) tell other systems about it
   through Kafka. If we did these as two separate steps, a crash in between would leave us with a stored payment that
   nobody hears about, or an announcement about a payment that was never stored. The outbox pattern avoids this: we
   write the payment row and an "event to publish" row into the SAME database transaction. A separate background relay
