@@ -153,23 +153,31 @@ def write_evidence() -> None:
 
 
 async def get_live() -> dict[str, Any]:
-    """Starts the live stack and runs the tiny live world through it, once; later checks reuse the result."""
-    if "stack" in _STATE:
+    """
+    Starts the live stack, preloads the payee risk and runs the tiny live world through it, once; later checks reuse
+    the result. It is all or nothing: when any step fails the stack is removed and nothing is kept, so the next
+    check starts again from a clean state instead of finding a half-built one.
+    """
+    if "report" in _STATE:
         return _STATE
     settings = world_settings("live_world")
     runner = RunnerSettings(fraud_enabled=True)
     run_id = run_interactive_world(settings, runner).result.run_id
     stack = await LiveStack.start(run_id)
-    _STATE["stack"] = stack
-    _STATE["preload"] = await preload_payee_risk(stack, settings, runner, run_id)
-    report = await run_world_through_banks(
-        settings, runner, transports=cast(dict[str, BankTransport], dict(stack.clients)),
-        bank_modes=dict(LIVE_MODES), scoring_modes=dict(SCORING_MODES),
-    )
-    _STATE["report"] = report
-    _STATE["run_id"] = run_id
-    _STATE["host_url"] = stack.host_database_url
-    await wait_until_relay_drained(stack)
+    try:
+        preload = await preload_payee_risk(stack, settings, runner, run_id)
+        report = await run_world_through_banks(
+            settings, runner, transports=cast(dict[str, BankTransport], dict(stack.clients)),
+            bank_modes=dict(LIVE_MODES), scoring_modes=dict(SCORING_MODES),
+        )
+        _STATE.update({"stack": stack, "preload": preload, "report": report, "run_id": run_id,
+                       "host_url": stack.host_database_url})
+        await wait_until_relay_drained(stack)
+    except BaseException:
+        for name in ("stack", "preload", "report", "run_id", "host_url"):
+            _STATE.pop(name, None)
+        await stack.stop()
+        raise
     return _STATE
 
 
