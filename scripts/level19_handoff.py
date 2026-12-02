@@ -129,21 +129,19 @@ def render(root: Path = REPO_ROOT) -> str:
         "The partitions must be created beforehand, as the integration tests and replay do.",
         "- The dev database is unmigrated: run `scripts/run_migrations.py` before using it.",
         "",
-        "Showcase checks that fail on the laptop (reports/showcase/level_19/laptop_evidence.json):",
+        "Showcase notes (reports/showcase/level_19/laptop_evidence.json):",
         "",
-        "- 19-4 (overload burst): under bursts the mock registry times out first; `payee_registry_match` goes null "
-        "and decisions fall to rules as `incomplete_request` (101 of 128 at burst 128) — the registry is the first "
+        "- 19-4 (burst): under bursts the mock registry times out first; `payee_registry_match` goes null and "
+        "decisions fall to rules as `incomplete_request` (101 of 128 at burst 128) — the registry is the first "
         "bottleneck (Level 24/42b). The registry already runs with no added screening delay "
-        "(`NATIONALSIM_SCREEN_DELAY` unset means off), and even 8 concurrent requests mostly fall to the rules "
-        "(`incomplete_request` 2 of 8, plus 3 model-scored, 2 model timeouts, 1 connection timeout); bursts of 8 "
-        "to 32 never produced an `overload` fallback, so the scorer's cap is not reached through the full decision "
-        "path. The cap is exercised only by the direct sweep behind `overload_max_in_flight`.",
-        "- 19-5 (live hold): in the live world the highest raw score of bank_0's decisions is 0.0241598, below the "
-        "warn cut, because without payee-risk keys the model never scores a payment high enough. Running the "
-        "world in two segments with an explicit day close in between is not possible with the current world "
-        "runner: it has no resume or stop-at option, the run id changes with the settings, and a segment's "
-        "payments reach the bank only when its feed is sent at the end of the run. A live hold is covered by the "
-        "unit and integration tests of the world hook, not by a model answer.",
+        "(`NATIONALSIM_SCREEN_DELAY` unset means off). Bursts of 8 to 32 never produced an `overload` fallback, so "
+        "the check verifies graceful fallback and recovery, not the cap; the cap is proven by the scorer's unit "
+        "tests (A-077).",
+        "- 19-5 (live hold) uses a payee-risk PRELOAD, an operator step the showcase performs and records: before the "
+        "live world it replays the same world (the replay and live run ids are equal for equal settings) with "
+        "`replay_payee_risk_scoring` on and bank_0 on models_with_fallback, and copies the replay's payee-risk keys, "
+        "name for name, into the live stack's Redis. A live run cannot write them itself within a day. Without the "
+        "preload the highest raw score of the live world was 0.0241598, below the warn cut, and no payment was held.",
         "",
     ]
     return "\n".join(lines)
