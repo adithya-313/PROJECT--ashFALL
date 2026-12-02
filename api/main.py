@@ -25,7 +25,6 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from api.middleware.logging_middleware import RequestLoggingMiddleware
 from api.middleware.request_id import RequestIDMiddleware
 from api.models.health import HealthResponse
-from api.routers import scoring
 from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.decision_scoring import start_payment_scoring
@@ -168,7 +167,6 @@ setup_tracing(app)
 Instrumentator().instrument(app).expose(app)
 
 # Register routers. Each router owns its own prefix (defined in the router file).
-app.include_router(scoring.router)
 app.include_router(bank_router)
 
 # Bank endpoints raise these two exceptions; the handlers turn both into the standard error body.

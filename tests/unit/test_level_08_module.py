@@ -23,13 +23,13 @@ EXPECTED_NAMES = [
 ]
 EXPECTED_KINDS = ["normal", "edge", "edge", "negative", "consistency"]
 
-RESPONSE_SOURCE = """class ScoreResponse(BaseModel):
-    transaction_id: str
-    model_version: str
+RESPONSE_SOURCE = """class DecisionResponse(ApiModel):
+    payment_id: str
+    reason: str
 
 
 class Other(BaseModel):
-    model_version: str
+    reason: str
 """
 
 
@@ -52,20 +52,20 @@ def test_checks_have_the_required_names_and_kinds_in_both_modes() -> None:
         assert all(check.proves and check.likely_cause and check.where_to_look for check in checks)
 
 
-def test_only_the_field_inside_score_response_is_renamed() -> None:
-    """The rename changes exactly one line, inside ScoreResponse, and leaves the other class alone."""
+def test_only_the_field_inside_decision_response_is_renamed() -> None:
+    """The rename changes exactly one line, inside DecisionResponse, and leaves the other class alone."""
     changed = rename_field_in_text(RESPONSE_SOURCE)
     assert changed is not None
-    assert changed.count("model_version_renamed: str") == 1
-    assert changed.count("model_version: str") == 1  # the one in class Other
-    assert changed.index("model_version_renamed") < changed.index("class Other")
+    assert changed.count("reason_renamed: str") == 1
+    assert changed.count("reason: str") == 1  # the one in class Other
+    assert changed.index("reason_renamed") < changed.index("class Other")
 
 
 def test_rename_refuses_when_the_field_is_not_found_exactly_once() -> None:
     """No class, no field line, or two field lines in the class give None, so the check fails loudly."""
     assert rename_field_in_text("class Something:\n    pass\n") is None
-    assert rename_field_in_text("class ScoreResponse(BaseModel):\n    other: str\n") is None
-    twice = "class ScoreResponse(BaseModel):\n    model_version: str\n    model_version: str\n"
+    assert rename_field_in_text("class DecisionResponse(ApiModel):\n    other: str\n") is None
+    twice = "class DecisionResponse(ApiModel):\n    reason: str\n    reason: str\n"
     assert rename_field_in_text(twice) is None
 
 

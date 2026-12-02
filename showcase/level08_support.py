@@ -28,7 +28,7 @@ COPY_FILES = [
     "config/rules_tuned.yaml",
     "data/schemas/feature_set_m1.yaml",
 ]
-RESPONSE_FILE = "api/routers/scoring.py"
+RESPONSE_FILE = "api/v1/models.py"
 DVC_TIMEOUT = 180
 
 
@@ -70,19 +70,19 @@ def parse_check_summary(output: str) -> tuple[int, int]:
 
 def rename_field_in_text(text: str) -> str | None:
     """
-    Rename the field `model_version` inside the class ScoreResponse (only the field line in the class definition).
+    Rename the field `reason` inside the class DecisionResponse (only the field line in the class definition).
 
     Returns the changed text, or None if the class or the field line is not found exactly once.
     """
-    start = text.find("class ScoreResponse")
+    start = text.find("class DecisionResponse")
     if start == -1:
         return None
     end = text.find("\nclass ", start + 1)
     block = text[start:] if end == -1 else text[start:end]
-    field_line = re.compile(r"^    model_version: str\b", re.MULTILINE)
+    field_line = re.compile(r"^    reason: str\b", re.MULTILINE)
     if len(field_line.findall(block)) != 1:
         return None
-    changed = field_line.sub("    model_version_renamed: str", block, count=1)
+    changed = field_line.sub("    reason_renamed: str", block, count=1)
     return text[:start] + changed + text[start + len(block):]
 
 
