@@ -8,7 +8,7 @@ import uuid
 import orjson
 import pytest
 
-from api.routers.scoring import TransactionRequest
+from api.schemas.transactions import TransactionRequest
 from api.services.outbox import record_transaction_with_outbox
 from api.v1.bank_scope import bank_scoped_transaction
 from api.v1.upi_outbox import (

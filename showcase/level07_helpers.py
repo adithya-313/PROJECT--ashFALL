@@ -13,7 +13,7 @@ from typing import Any
 
 import asyncpg
 
-from api.routers.scoring import TransactionRequest
+from api.schemas.transactions import TransactionRequest
 from api.services.outbox import StoredTransaction, record_transaction_with_outbox
 from api.services.outbox_relay import relay_one_batch
 from showcase.docker_control import start_broker, stop_broker, wait_for_broker

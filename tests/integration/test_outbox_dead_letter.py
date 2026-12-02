@@ -11,7 +11,7 @@ import pytest
 from aiokafka.errors import KafkaConnectionError, MessageSizeTooLargeError
 from prometheus_client import REGISTRY
 
-from api.routers.scoring import TransactionRequest
+from api.schemas.transactions import TransactionRequest
 from api.services.outbox import StoredTransaction, record_transaction_with_outbox
 from api.services.outbox_relay import fetch_unprocessed_batch, relay_one_batch
 

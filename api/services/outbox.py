@@ -22,13 +22,12 @@ it needs a new schema_version, not an edit.
 import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 import asyncpg
 from pydantic import BaseModel
 
-if TYPE_CHECKING:  # only for type hints; importing the router here would create a circular import
-    from api.routers.scoring import TransactionRequest
+from api.schemas.transactions import TransactionRequest
 
 # The one event type this module produces. A constant, so the payload and the outbox row can never disagree.
 EVENT_TYPE_TRANSACTION_CREATED = "transaction.created"
