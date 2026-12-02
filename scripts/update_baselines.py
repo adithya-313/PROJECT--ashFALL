@@ -34,7 +34,7 @@ MODEL_KEYS = [
 ]
 
 # For these routes the snapshot keeps the full request and response description. Other routes only keep their methods.
-DETAILED_PATHS = ["/health", "/score"]
+DETAILED_PATHS = ["/health", "/v1/decisions"]
 
 
 def read_json(path: Path) -> Any:

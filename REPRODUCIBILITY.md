@@ -113,9 +113,8 @@ Correction below, and the old numbers have been removed from this file. The item
 
 - **Schema:** the Pandera schema passes on the enriched parquet (re-checked at the correction).
 - **CI Schema Gate:** a `schema-validation` job exists in `ci.yml`.
-- **E-commerce Store:** `scripts/ecommerce_store.py` generates transactions with an `ecom_` prefix; schema validation
-  (`data/schemas/ecommerce_transactions.py`) passes on valid batches; live POST /score is blocked only by uvloop
-  on Windows (works in Docker/Linux).
+- **E-commerce Store:** retired in Level 20. `scripts/ecommerce_store.py`, `data/schemas/ecommerce_transactions.py`
+  and the legacy `POST /score` endpoint are gone; payments are recorded through `POST /v1/transactions`.
 - **Merchant collusion:** deferred to the e-commerce store (see the correction below).
 
 ---

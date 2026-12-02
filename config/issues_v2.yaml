@@ -245,9 +245,11 @@ issues:
   F5:
     title: "The outbox writer type-imports from the /score router; CI runs mypy on api/"
     origin: revision_2
-    status: planned
+    status: built
     levels: [20]
-    later_work: ["Level 20: Level 20 moves TransactionRequest first"]
+    evidence:
+      - {kind: doc, file: api/schemas/transactions.py, text: "class TransactionRequest"}
+      - {kind: test, file: tests/integration/test_atomic_writer.py, name: test_success_writes_one_transaction_and_one_outbox_row}
   F6:
     title: "Amendments are safe to append"
     origin: revision_2

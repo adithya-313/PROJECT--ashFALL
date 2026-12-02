@@ -10,8 +10,10 @@
 # TERM: part = one letter naming a slice of a level that is built and reviewed on its own, e.g. "a" for Level 12a.
 import argparse
 import asyncio
+import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 
@@ -151,6 +153,9 @@ def run_one_by_number(level_number: int, quick: bool, allow_not_run: bool, part:
 
 def run_all(quick: bool, allow_not_run: bool) -> int:
     """Handle --all: run every discovered level in numeric order; fail if any level fails."""
+    # Level 20's check 4 proves that every earlier result came from THIS command, so the start time is recorded
+    # before the first level runs. It uses the same format as framework.finished_at.
+    os.environ["ASHFALL_SHOWALL_STARTED_AT"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     modules = discover_level_modules()
     if not modules:
         print("No level showcases found")

@@ -55,12 +55,11 @@ flowchart LR
 - `triton` is the model server. It only starts with the `serving` or `gpu` profile. Whether any service calls it today is unverified (`serving/fraud_client.py` is the client for it).
 - Unverified: which Grafana dashboards are in use today.
 
-## What happens to a request to /score
+## What happens when a payment side is recorded
 
-1. The API receives `POST /score` with a transaction (amount, account, merchant, device, coordinates, optional `idempotency_key`).
-2. Today `/score` is a stub: the fraud score is a random number and no model is called (stated in `api/routers/scoring.py`).
-3. The transaction and an outbox event are saved to Postgres in one database transaction, then the API returns the score.
-4. Later, the relay publishes the event to Kafka, with retry and backoff.
+1. The API receives `POST /v1/transactions` with one side (debit or credit) of a payment: amount, accounts, counterparty, status, event time and optional details. The bank comes from the signed request, never from the body.
+2. The transaction side and an outbox event are saved to Postgres in one database transaction, and the API returns the transaction id.
+3. Later, the relay publishes the event to Kafka, with retry and backoff.
 
 `GET /health` returns the service status and `GET /metrics` serves Prometheus metrics.
 
@@ -101,7 +100,6 @@ switches are declared and default to off: `ENABLE_BANK_INTEGRATION_API`, `ENABLE
 
 ## Known gaps and not built yet
 
-- `/score` does not use the trained model yet (stub).
 - Exactly-once delivery is a later level; delivery is at-least-once.
 - A parked (dead-letter) message needs a human decision; there is no replay tool yet.
 - The DVC remote is a folder on the same disk, so it does not protect against loss of the laptop.

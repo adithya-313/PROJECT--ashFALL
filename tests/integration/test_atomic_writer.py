@@ -10,7 +10,7 @@ import asyncpg
 import orjson
 import pytest
 
-from api.routers.scoring import TransactionRequest
+from api.schemas.transactions import TransactionRequest
 from api.services.outbox import EVENT_TYPE_TRANSACTION_CREATED, make_event_id, record_transaction_with_outbox
 
 pytestmark = pytest.mark.anyio

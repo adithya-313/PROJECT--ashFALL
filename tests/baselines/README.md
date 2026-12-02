@@ -7,7 +7,7 @@ snapshot and compare it with the saved file. If they differ, the test fails and 
 |---|---|
 | `model_v1_metrics_baseline.json` | model v1 numbers (PR-AUC, ROC-AUC, row counts) and the DVC hashes of its data and files |
 | `calibration_bins_baseline.json` | the calibration bins of model v1 |
-| `api_openapi_snapshot.json` | the API routes, and the request/response shapes of `/health` and `/score` |
+| `api_openapi_snapshot.json` | the API routes, and the request/response shapes of `/health` and `/v1/decisions` |
 | `compose_health_baseline.json` | which Docker Compose services have a healthcheck (a config check; nothing is started) |
 
 No Docker, database or Kafka is needed to run them: `pytest -q tests/baselines`.
