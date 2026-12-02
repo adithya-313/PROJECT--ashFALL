@@ -9,10 +9,11 @@ whose payload shape it forwards.
 
 The story in plain English:
   The API stores a transaction side and an "event to publish" row in one database transaction
-  (api/services/outbox.py). This relay is the second half. Over and over it: (1) looks for unpublished events, oldest first; (2) sends each one to
-  Kafka and waits for the broker's confirmation; (3) only then marks that row as processed. If Kafka is down, nothing is
-  marked, the events simply wait in the table, and the relay retries with growing pauses (1s, 2s, 4s ... up to a cap).
-  The API never needs Kafka to be up.
+  (api/services/outbox.py). This relay is the second half. Over and over it: (1) looks for unpublished
+  events, oldest first; (2) sends each one to Kafka and waits for the broker's confirmation; (3) only
+  then marks that row as processed. If Kafka is down, nothing is marked, the events simply wait in the
+  table, and the relay retries with growing pauses (1s, 2s, 4s ... up to a cap). The API never needs
+  Kafka to be up.
 
 Delivery guarantee: AT LEAST ONCE. If the relay crashes after Kafka confirmed a message but before the row was marked
 processed, the event is sent again on the next round. Every message carries its event_id as the Kafka key and inside
