@@ -4,6 +4,7 @@
 from datetime import datetime, timezone
 
 import asyncpg
+import orjson
 import pytest
 
 from api.v1.bank_scope import bank_scoped_transaction
@@ -83,7 +84,7 @@ async def test_check_constraints_reject_bad_values(isolated_schema) -> None:
     - unknown kind in bank_account_events
     - unknown outcome in bank_feedback
     - empty payment_ids array in bank_complaints
-    - decision other than 'unscored' in bank_decision_requests
+    - decision outside ('unscored', 'allow', 'warn', 'hold') in bank_decision_requests
     """
     connection, _ = isolated_schema
     now = datetime.now(timezone.utc)
@@ -120,11 +121,56 @@ async def test_check_constraints_reject_bad_values(isolated_schema) -> None:
             now,
         )
 
-    # 4. Decision other than 'unscored' in bank_decision_requests
+    # 4. Decision outside ('unscored', 'allow', 'warn', 'hold') in bank_decision_requests.
+    # Migration 0021 widened this CHECK to the scored actions, so the rejected value moved from 'scored' to 'maybe'.
     with pytest.raises(asyncpg.CheckViolationError):
         await connection.execute(
             """
             INSERT INTO bank_decision_requests (bank_id, payment_id, request, decision, mode)
-            VALUES ('bank_0', 'pmt_bad_dec', '{"amount": 50}', 'scored', 'shadow')
+            VALUES ('bank_0', 'pmt_bad_dec', '{"amount": 50}', 'maybe', 'shadow')
+            """
+        )
+
+
+async def test_0021_accepts_scored_decision_and_rejects_unknown_path(isolated_schema) -> None:
+    """
+    What: a stored decision may be 'hold' with its score columns filled, and decision_path only accepts the
+    three paths A-076 names.
+
+    Why: migration 0021 widens the decision CHECK and adds decision_path. Both must be enforced by the database
+    itself, so a bug in the decision path cannot store a value nothing downstream understands.
+    """
+    connection, _ = isolated_schema
+
+    await connection.execute(
+        """
+        INSERT INTO bank_decision_requests (
+            bank_id, payment_id, request, decision, mode, decision_path,
+            score_raw, score_calibrated, fallback_reason, reason_codes
+        )
+        VALUES (
+            'bank_0', 'pmt_scored_001', '{"amount": 50}', 'hold', 'shadow', 'rules',
+            0.82, 0.7741, 'model_timeout', '["REASON_PAYEE_RISK_HIGH"]'::jsonb
+        )
+        """
+    )
+    stored = await connection.fetchrow(
+        """
+        SELECT decision, decision_path, score_raw, score_calibrated, fallback_reason, reason_codes
+        FROM bank_decision_requests WHERE payment_id = 'pmt_scored_001'
+        """
+    )
+    assert stored["decision"] == "hold"
+    assert stored["decision_path"] == "rules"
+    assert stored["score_raw"] == 0.82
+    assert stored["score_calibrated"] == 0.7741
+    assert stored["fallback_reason"] == "model_timeout"
+    assert orjson.loads(stored["reason_codes"]) == ["REASON_PAYEE_RISK_HIGH"]
+
+    with pytest.raises(asyncpg.CheckViolationError):
+        await connection.execute(
+            """
+            INSERT INTO bank_decision_requests (bank_id, payment_id, request, decision, mode, decision_path)
+            VALUES ('bank_0', 'pmt_bad_path', '{"amount": 50}', 'allow', 'shadow', 'neural_net')
             """
         )

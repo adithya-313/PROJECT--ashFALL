@@ -172,12 +172,22 @@ class DecisionRequest(ApiModel):
 
 
 class DecisionResponse(ApiModel):
-    """The answer to a decision request."""
+    """
+    The answer to a decision request.
+
+    The five fields after reason are optional: the "unscored" answer every bank receives today leaves them unset,
+    and record_decision serializes with exclude_none, so a bank on "unscored" sees the same four keys as before.
+    """
 
     payment_id: str
-    decision: Literal["unscored"]
+    decision: Literal["unscored", "allow", "warn", "hold"]
     mode: BankMode
     reason: str
+    decision_path: Literal["unscored", "model", "rules"] | None = None
+    score_raw: float | None = None
+    score_calibrated: float | None = None
+    fallback_reason: str | None = None
+    reason_codes: list[str] | None = None
 
 
 class TransactionSideRequest(ApiModel):

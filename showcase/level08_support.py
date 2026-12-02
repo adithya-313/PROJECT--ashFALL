@@ -13,8 +13,21 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # Only these tracked folders and files are copied for check 2 (enough to import the API and run the baseline tests).
-COPY_FOLDERS = ["api", "core", "features", "nationalsim", "scripts", "tests", "reports/model", "reports/calibration"]
-COPY_FILES = ["docker-compose.yml", "pyproject.toml", ".env.example", "config/bank_api.yaml"]
+COPY_FOLDERS = [
+    "api", "core", "decisions", "features", "nationalsim", "scripts", "tests", "reports/model", "reports/calibration",
+]
+# api/v1/decision_scoring.py reads these at import time (the per-bank switch, the A-074 cut-offs and rules, and the
+# canonical feature names the rules are validated against), so a copy without them cannot import the API.
+COPY_FILES = [
+    "docker-compose.yml",
+    "pyproject.toml",
+    ".env.example",
+    "config/bank_api.yaml",
+    "config/decision_thresholds.yaml",
+    "config/rules_baseline.yaml",
+    "config/rules_tuned.yaml",
+    "data/schemas/feature_set_m1.yaml",
+]
 RESPONSE_FILE = "api/routers/scoring.py"
 DVC_TIMEOUT = 180
 

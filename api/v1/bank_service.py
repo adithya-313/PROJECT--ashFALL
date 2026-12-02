@@ -7,7 +7,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, TypeVar
 
@@ -16,6 +16,7 @@ import orjson
 from pydantic import BaseModel, ValidationError
 
 from api.v1.bank_scope import bank_scoped_transaction
+from api.v1.decision_scoring import DECISION_SCORING_MODES, decide_for_transaction
 from api.v1.errors import ApiError
 from api.v1.idempotency import (
     IdempotencyStateError,
@@ -40,7 +41,19 @@ from api.v1.models import (
 )
 from api.v1.upi_outbox import UpiPaymentSide, record_upi_side, validate_side
 from core.config import config
+from core.decision_spans import (
+    ACTION,
+    FEATURE_COMPUTE,
+    FEATURE_LOG_WRITE,
+    REGISTRY_WAIT,
+    decision_trace,
+    mark_duplicate,
+    stage,
+    stored_stage_times,
+)
 from core.event_clock import Clock, WallClock
+from decisions.payment_calibration import PaymentCalibrator
+from decisions.payment_scorer import DecisionPath, PaymentScorer, Verdict
 from features.account_keys import AccountFeaturesSettings, extract_run_id
 from features.decision_features import compute_decision_row
 from features.feature_log import (
@@ -63,6 +76,10 @@ ModelT = TypeVar("ModelT", bound=BaseModel)
 DECISION_UNIQUE_CONSTRAINT: str = "uq_bank_decision_requests_bank_payment"
 COMPLAINT_UNIQUE_CONSTRAINT: str = "uq_bank_complaints_bank_complaint"
 DECISION_REASON: str = "scoring is not enabled until Level 19"
+# The two answers a scored bank receives say which path answered; the stored row carries the same fields
+# (decision_path, fallback_reason, reason_codes), so a client can tell them apart without parsing this text.
+MODEL_DECISION_REASON: str = "the frozen payment model answered this decision"
+RULES_DECISION_REASON: str = "the A-074 rules answered this decision"
 
 
 def get_bank_mode(bank_id: str) -> BankMode:
@@ -139,6 +156,173 @@ async def run_idempotent_operation(
             return IdempotentOutcome(status=status, body=body, replayed=False)
 
 
+async def compute_decision_features(
+    bank_id: str,
+    request: DecisionRequest,
+    *,
+    redis_client: Any = None,
+    decision_clock: Any = None,
+    settings: AccountFeaturesSettings | None = None,
+    screener: RegistryScreener | None = None,
+    dpip_key: str | None = None,
+    registry: RegistryGateway | None = None,
+    run_scoped_watermarks: bool = False,
+    feature_logging_enabled: bool | None = None,
+) -> FeatureLogRow | None:
+    """
+    WHAT: Builds the feature_log row for one decision request, or returns None when feature logging is off.
+
+    WHY: A-076 (e) puts the feature step before the decision transaction. Every read this step needs (Redis and the
+    registry) is independent of the bank-scoped transaction, so both transports build the row out here and hand it
+    to record_decision. A duplicate payment then costs a discarded feature row, never a second stored row.
+
+    Args:
+        bank_id: Commercial bank identifier.
+        request: Validated DecisionRequest model.
+        redis_client: Optional Redis client for watermark and account feature lookups.
+        decision_clock: Optional clock instance for evaluation timestamp.
+        settings: Optional AccountFeaturesSettings.
+        screener: Optional RegistryScreener instance.
+        dpip_key: Optional explicit DPIP HMAC key for registry screening.
+        registry: Optional RegistryGateway. With it and a DPIP key, the registry questions are asked on this
+            event loop through the shared connection pool before the features are computed in a worker thread.
+        run_scoped_watermarks: Whether to read run-scoped watermarks.
+        feature_logging_enabled: Optional override for config.decision_feature_logging_enabled.
+
+    Returns:
+        The FeatureLogRow to insert, or None when feature logging is disabled.
+    """
+    should_log_features = (
+        feature_logging_enabled
+        if feature_logging_enabled is not None
+        else config.decision_feature_logging_enabled
+    )
+    if not should_log_features:
+        return None
+
+    clk = decision_clock if decision_clock is not None else WallClock()
+    try:
+        arrival_cutoff = None
+        row_screener = screener
+        if registry is not None and dpip_key and redis_client is not None:
+            # (a) the blocking Redis work in a worker thread, (b) the registry questions on this event
+            # loop through the shared pool, (c) the features in a worker thread, from the answers.
+            prepared = await asyncio.to_thread(
+                prepare_registry_questions,
+                redis_client,
+                bank_id,
+                request,
+                dpip_key,
+                settings,
+                run_scoped_watermarks=run_scoped_watermarks,
+            )
+            if prepared is not None:
+                arrival_cutoff, questions = prepared
+                with stage(REGISTRY_WAIT):
+                    answers = await prefetch_registry_answers(
+                        registry.client_for(bank_id, extract_run_id(request.payment_id)),
+                        questions,
+                        registry.registry_timeout_seconds,
+                    )
+                row_screener = PrefetchedScreener(answers)
+        return await asyncio.to_thread(
+            compute_decision_row,
+            redis_client=redis_client,
+            bank_id=bank_id,
+            request=request,
+            clock=clk,
+            settings=settings,
+            screener=row_screener,
+            dpip_key=dpip_key,
+            arrival_cutoff=arrival_cutoff,
+            run_scoped_watermarks=run_scoped_watermarks,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Failed to compute decision features for payment %s on bank %s: %s",
+            request.payment_id,
+            bank_id,
+            exc,
+        )
+        return FeatureLogRow(
+            bank_id=bank_id,
+            payment_id=request.payment_id,
+            run_id=extract_run_id(request.payment_id),
+            account_id=request.sender_account_id,
+            decision_time=request.event_time,
+            decided_at=clk.now_ist(),
+            arrival_cutoff=None,
+            watermark_lag_ms=None,
+            status="error",
+            feature_values={name: None for name in canonical_feature_names()},
+            missing_request_fields=[],
+            registry_answers=[],
+            error_type=type(exc).__name__,
+            error_message=str(exc),
+        )
+
+
+def _stored_scoring_fields(
+    bank_id: str,
+    verdict: Verdict,
+    calibrator: PaymentCalibrator | None,
+) -> tuple[DecisionPath | None, float | None, float | None, str | None, list[str] | None]:
+    """
+    WHAT: Turns a verdict into the five scoring values stored with a decision and sent back in its response.
+
+    WHY: An unscored decision stores and returns nothing new, so rows written today stay byte-identical; a scored
+    one records which path answered, its raw score, its calibrated score and its reasons. Calibrating here keeps a
+    single place where the stored calibrated score is computed from the stored raw score.
+
+    Args:
+        bank_id: The sending bank, used only in error messages.
+        verdict: The answer decide_for_transaction reached before the transaction.
+        calibrator: The shipped calibrator; needed only when the model answered.
+
+    Returns:
+        (decision_path, score_raw, score_calibrated, fallback_reason, reason_codes), where every value is None for
+        an unscored answer and score_calibrated is None unless the model answered.
+
+    Raises:
+        ValueError: If the model answered without a raw score or without a loaded calibrator.
+    """
+    if verdict.action == "unscored":
+        return None, None, None, None, None
+    if verdict.path != "model":
+        return verdict.path, None, None, verdict.fallback_reason, verdict.reason_codes
+    if verdict.raw_score is None:
+        raise ValueError(f"bank {bank_id!r} answered from the model without a raw score")
+    if calibrator is None:
+        raise ValueError(f"bank {bank_id!r} answered from the model but no calibrator was loaded")
+    return (
+        verdict.path,
+        verdict.raw_score,
+        calibrator.calibrate(verdict.raw_score),
+        verdict.fallback_reason,
+        verdict.reason_codes,
+    )
+
+
+def _decision_reason(verdict: Verdict) -> str:
+    """
+    WHAT: Picks the one-line reason text a decision response carries.
+
+    WHY: The response always has a reason string, and clients already show it; it must say plainly which path
+    answered, while an unscored bank keeps the exact sentence it saw before scoring existed.
+
+    Args:
+        verdict: The answer decide_for_transaction reached.
+
+    Returns:
+        The reason sentence for this answer's path.
+    """
+    if verdict.action == "unscored":
+        return DECISION_REASON
+    if verdict.path == "model":
+        return MODEL_DECISION_REASON
+    return RULES_DECISION_REASON
+
+
 async def record_decision(
     connection: asyncpg.Connection,
     bank_id: str,
@@ -153,12 +337,14 @@ async def record_decision(
     registry: RegistryGateway | None = None,
     run_scoped_watermarks: bool = False,
     feature_logging_enabled: bool | None = None,
+    verdict: Verdict | None = None,
+    calibrator: PaymentCalibrator | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """
     WHAT: Executes the business logic for recording a bank payment decision evaluation request.
-    It inserts a record into bank_decision_requests with the bank's configured operating mode
-    and returns an unscored evaluation decision response. When decision_feature_logging_enabled
-    is configured, also records point-in-time canonical features in bank_feature_log atomically.
+    It inserts a record into bank_decision_requests with the bank's configured operating mode and the answer the
+    bank was given, and returns that same answer. When decision_feature_logging_enabled is configured, also
+    records point-in-time canonical features in feature_log atomically.
 
     WHY: Moves the decision write logic from the HTTP router into a reusable service function
     callable both by the HTTP route and in-process simulation connectors.
@@ -171,112 +357,94 @@ async def record_decision(
         decision_clock: Optional clock instance for evaluation timestamp.
         settings: Optional AccountFeaturesSettings.
         screener: Optional RegistryScreener instance.
-        feature_row: Pre-computed FeatureLogRow to insert (if computed prior to transaction).
+        feature_row: FeatureLogRow built by compute_decision_features before the transaction (A-076 (e)); when it is
+            None, the row is built here first, which is what direct callers outside the two transports still do.
         dpip_key: Optional explicit DPIP HMAC key for registry screening.
         registry: Optional RegistryGateway. With it and a DPIP key, the registry questions are asked on this
             event loop through the shared connection pool before the features are computed in a worker thread.
+        verdict: The answer decide_for_transaction reached before the transaction. None means no verdict was
+            decided, which stores and returns today's unscored answer (direct callers such as the showcase).
+        calibrator: The shipped payment calibrator, used to store the calibrated score of a model answer.
+            A model answer without it is refused, because an uncalibrated score must never be stored as calibrated.
 
     Returns:
         Tuple of status code (200) and response body dictionary.
 
     Raises:
         ApiError: 409 'payment_already_decided' if a decision was already requested for this payment_id.
+        ValueError: If a model verdict arrives without its raw score or without a calibrator.
     """
+    if verdict is None:
+        verdict = Verdict(action="unscored", path="unscored", raw_score=None, fallback_reason=None, reason_codes=[])
+    decision_path, score_raw, score_calibrated, fallback_reason, reason_codes = _stored_scoring_fields(
+        bank_id, verdict, calibrator
+    )
     request_json = orjson.dumps(request.model_dump(mode="json")).decode("utf-8")
     mode = get_bank_mode(bank_id)
     try:
         await connection.execute(
             """
-            INSERT INTO bank_decision_requests (bank_id, payment_id, request, decision, mode)
-            VALUES ($1, $2, $3::jsonb, 'unscored', $4)
+            INSERT INTO bank_decision_requests (
+                bank_id, payment_id, request, decision, mode,
+                decision_path, score_raw, score_calibrated, fallback_reason, reason_codes
+            )
+            VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10::jsonb)
             """,
             bank_id,
             request.payment_id,
             request_json,
+            verdict.action,
             mode,
+            decision_path,
+            score_raw,
+            score_calibrated,
+            fallback_reason,
+            None if reason_codes is None else orjson.dumps(reason_codes).decode("utf-8"),
         )
     except asyncpg.UniqueViolationError as error:
         if error.constraint_name != DECISION_UNIQUE_CONSTRAINT:
             raise
+        # A-076 (e): the winner of the unique constraint owns the stored decision, so this verdict is dropped
+        # rather than logged. The caller still receives the 409 it always received.
+        mark_duplicate()
         raise ApiError(409, "payment_already_decided", "A decision was already requested for this payment") from error
 
-    should_log_features = (
-        feature_logging_enabled
-        if feature_logging_enabled is not None
-        else config.decision_feature_logging_enabled
-    )
-    if should_log_features:
-        row = feature_row
-        if row is None:
-            clk = decision_clock if decision_clock is not None else WallClock()
-            try:
-                arrival_cutoff = None
-                row_screener = screener
-                if registry is not None and dpip_key and redis_client is not None:
-                    # (a) the blocking Redis work in a worker thread, (b) the registry questions on this event
-                    # loop through the shared pool, (c) the features in a worker thread, from the answers.
-                    prepared = await asyncio.to_thread(
-                        prepare_registry_questions,
-                        redis_client,
-                        bank_id,
-                        request,
-                        dpip_key,
-                        settings,
-                        run_scoped_watermarks=run_scoped_watermarks,
-                    )
-                    if prepared is not None:
-                        arrival_cutoff, questions = prepared
-                        answers = await prefetch_registry_answers(
-                            registry.client_for(bank_id, extract_run_id(request.payment_id)),
-                            questions,
-                            registry.registry_timeout_seconds,
-                        )
-                        row_screener = PrefetchedScreener(answers)
-                row = await asyncio.to_thread(
-                    compute_decision_row,
-                    redis_client=redis_client,
-                    bank_id=bank_id,
-                    request=request,
-                    clock=clk,
-                    settings=settings,
-                    screener=row_screener,
-                    dpip_key=dpip_key,
-                    arrival_cutoff=arrival_cutoff,
-                    run_scoped_watermarks=run_scoped_watermarks,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Failed to compute decision features for payment %s on bank %s: %s",
-                    request.payment_id,
-                    bank_id,
-                    exc,
-                )
-                row = FeatureLogRow(
-                    bank_id=bank_id,
-                    payment_id=request.payment_id,
-                    run_id=extract_run_id(request.payment_id),
-                    account_id=request.sender_account_id,
-                    decision_time=request.event_time,
-                    decided_at=clk.now_ist(),
-                    arrival_cutoff=None,
-                    watermark_lag_ms=None,
-                    status="error",
-                    feature_values={name: None for name in canonical_feature_names()},
-                    missing_request_fields=[],
-                    registry_answers=[],
-                    error_type=type(exc).__name__,
-                    error_message=str(exc),
-                )
-        if row is not None:
+    row = feature_row
+    if row is None:
+        # Direct callers (showcase, benchmarks, tests) may not have built the row yet; the transports build it
+        # before the transaction through compute_decision_features (A-076 (e)).
+        row = await compute_decision_features(
+            bank_id,
+            request,
+            redis_client=redis_client,
+            decision_clock=decision_clock,
+            settings=settings,
+            screener=screener,
+            dpip_key=dpip_key,
+            registry=registry,
+            run_scoped_watermarks=run_scoped_watermarks,
+            feature_logging_enabled=feature_logging_enabled,
+        )
+    if row is not None:
+        # The times go in with the same INSERT, so only stages that have already finished can be stored.
+        row = replace(row, stage_times_ms=stored_stage_times())
+        with stage(FEATURE_LOG_WRITE):
             await insert_feature_log_row(connection, row)
 
     response = DecisionResponse(
         payment_id=request.payment_id,
-        decision="unscored",
+        decision=verdict.action,
         mode=mode,
-        reason=DECISION_REASON,
+        reason=_decision_reason(verdict),
+        decision_path=decision_path,
+        score_raw=score_raw,
+        score_calibrated=score_calibrated,
+        fallback_reason=fallback_reason,
+        reason_codes=reason_codes,
     )
-    return 200, response.model_dump(mode="json")
+    # exclude_none is the decision endpoint's own serialization rule (A-076 (f)): a bank on "unscored" must see the
+    # same four keys it saw before the scoring fields existed, and the idempotency cache stores this same body.
+    return 200, response.model_dump(mode="json", exclude_none=True)
 
 
 async def record_transaction(
@@ -568,6 +736,8 @@ class InProcessBankClient:
         run_scoped_watermarks: bool = False,
         decision_feature_logging: bool | None = None,
         dpip_key: str | None = None,
+        payment_scorer: PaymentScorer | None = None,
+        payment_calibrator: PaymentCalibrator | None = None,
     ) -> None:
         """
         Initializes an in-process client instance.
@@ -576,7 +746,7 @@ class InProcessBankClient:
             pool: Connection pool for tenant-scoped database access.
             bank_id: Authorized commercial bank identifier.
             clock: Clock providing transport timestamps for idempotency expiration.
-            redis_client: Optional Redis client for feature computation.
+            redis_client: Optional Redis client for feature computation and the payee view.
             decision_clock: Optional decision evaluation clock.
             settings: Optional AccountFeaturesSettings.
             screener: Optional RegistryScreener instance.
@@ -584,7 +754,20 @@ class InProcessBankClient:
             run_scoped_watermarks: Whether to read run-scoped watermarks on the decisions branch.
             decision_feature_logging: Optional override for decision feature logging on decisions branch.
             dpip_key: Optional DPIP key for registry screening; None falls back to config.dpip_participant_key.
+            payment_scorer: The scorer a models_with_fallback bank asks on replay and fast runs. A-076 (b) says
+                the offline path honours no deadline and no in-flight cap, so the caller builds it with
+                enforce_latency_limits=False; a timing-dependent answer would break replay determinism.
+            payment_calibrator: The shipped calibrator, used to store the calibrated score of a model answer.
+
+        Raises:
+            ValueError: If payment_scorer enforces the live latency limits. A-076 (b) keeps no deadline and no
+                in-flight cap on the in-process path, so a scorer built for live serving is refused here.
         """
+        if payment_scorer is not None and payment_scorer.enforces_latency_limits:
+            raise ValueError(
+                "InProcessBankClient needs a scorer built with enforce_latency_limits=False: a deadline would "
+                "make the in-process answer depend on timing (A-076 (b))"
+            )
         self._pool = pool
         self._bank_id = bank_id
         self._clock = clock
@@ -596,6 +779,8 @@ class InProcessBankClient:
         self._ingestion_clock = ingestion_clock
         self._run_scoped_watermarks = run_scoped_watermarks
         self._decision_feature_logging = decision_feature_logging
+        self._payment_scorer = payment_scorer
+        self._payment_calibrator = payment_calibrator
 
     async def post(self, path: str, body_bytes: bytes, idempotency_key: str) -> IdempotentOutcome:
         """
@@ -616,15 +801,26 @@ class InProcessBankClient:
             ValueError: If path is not recognized among supported in-process routes.
             ApiError: If body validation fails (422) or idempotency conflict occurs (409).
         """
+        # Groups the decision stage spans of this request (A-077); other paths open no stages inside it.
+        with decision_trace():
+            return await self._post_in_trace(path, body_bytes, idempotency_key)
+
+    async def _post_in_trace(self, path: str, body_bytes: bytes, idempotency_key: str) -> IdempotentOutcome:
+        """The body of post(); see there for arguments, result and errors."""
         if path == "/v1/decisions":
             decision_model = parse_raw_body(body_bytes, DecisionRequest)
             dpip_key = self._dpip_key
             if dpip_key is None and config.dpip_participant_key is not None:
                 dpip_key = config.dpip_participant_key.get_secret_value()
 
-            async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
-                return await record_decision(
-                    connection,
+            # A-076 (e): build the feature row before the idempotency call, exactly like the HTTP route does.
+            # A models bank needs the row even when shadow logging is off, because the row is the model's input.
+            scoring_mode = DECISION_SCORING_MODES[self._bank_id]
+            feature_logging_enabled = (
+                True if scoring_mode == "models_with_fallback" else self._decision_feature_logging
+            )
+            with stage(FEATURE_COMPUTE):
+                feature_row = await compute_decision_features(
                     self._bank_id,
                     decision_model,
                     redis_client=self._redis_client,
@@ -633,8 +829,26 @@ class InProcessBankClient:
                     screener=self._screener,
                     dpip_key=dpip_key,
                     run_scoped_watermarks=self._run_scoped_watermarks,
-                    feature_logging_enabled=self._decision_feature_logging,
+                    feature_logging_enabled=feature_logging_enabled,
                 )
+            verdict = await decide_for_transaction(
+                bank_id=self._bank_id,
+                request=decision_model,
+                feature_row=feature_row,
+                redis_client=self._redis_client,
+                scorer=self._payment_scorer,
+            )
+
+            async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
+                with stage(ACTION):
+                    return await record_decision(
+                        connection,
+                        self._bank_id,
+                        decision_model,
+                        feature_row=feature_row,
+                        verdict=verdict,
+                        calibrator=self._payment_calibrator,
+                    )
 
         elif path == "/v1/transactions":
             tx_model = parse_raw_body(body_bytes, TransactionSideRequest)

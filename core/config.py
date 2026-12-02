@@ -43,6 +43,9 @@ class AppConfig(BaseSettings):
     log_level: str = "INFO"
     database_url: str
     redis_url: str
+    # Triton HTTP endpoint for the payment decision scorer. Optional: only required when a bank runs in
+    # models_with_fallback mode. Read from TRITON_HTTP_URL.
+    triton_http_url: str | None = None
     db_pool_min_size: int = 2
     db_pool_max_size: int = 10
     # OTLP endpoint for sending traces to Tempo. Override in .env for local dev outside Docker.
@@ -74,6 +77,8 @@ class AppConfig(BaseSettings):
     enable_gnn_ensemble: bool = False
     enable_research_agent_internet: bool = False
     decision_feature_logging_enabled: bool = False
+    # Per-stage decision spans and feature_log.stage_times_ms (A-077). Off by default.
+    decision_stage_spans_enabled: bool = False
 
     # Bank HMAC request signing secrets (Level 14b). Stored securely as SecretStr
     # so they are never printed, logged, or serialized to JSON in plain text.

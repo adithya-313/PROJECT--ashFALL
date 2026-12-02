@@ -38,7 +38,6 @@ from unittest.mock import patch
 
 import asyncpg
 import httpx
-import numpy as np
 import orjson
 import redis
 import uvicorn
@@ -46,8 +45,15 @@ import yaml
 from prometheus_client import REGISTRY
 
 import api.v1.bank_service as bank_service
+import api.v1.decision_scoring as decision_scoring
 from api.v1.bank_service import record_decision
 from api.v1.models import DecisionRequest
+from benchmarks.decision_latency_models import ModelDecisionPath
+from benchmarks.latency_stats import (
+    compute_percentiles,
+    load_latency_method,
+    median_of_run_values,
+)
 from core.config_validator import load_yaml
 from core.event_clock import IST, ManualClock
 from features.ingest_watermark import get_bank_watermark
@@ -99,57 +105,6 @@ def load_latency_budget(config_file: Path | None = None) -> dict[str, Any]:
         "measured": str(lat["measured"]),
         "hardware": str(lat["hardware"]),
         "warm_up_required": bool(lat["warm_up_required"]),
-    }
-
-
-def load_latency_method(config_file: Path | None = None) -> dict[str, Any]:
-    """
-    WHAT: Reads the pre-registered measurement method (latency_method block) from config/evaluation.yaml:
-    warm-up calls, measured calls per run, number of runs, and what the verdict is judged on.
-
-    WHY: The method was fixed before any new measurement (amendment A-035); the numbers must come from the file.
-    """
-    path = config_file or CONFIG_PATH
-    with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f)
-    if not isinstance(data, dict) or "latency_method" not in data:
-        raise ValueError(f"Missing 'latency_method' section in evaluation config: {path}")
-    method = data["latency_method"]
-    if method["judged_on"] != "median_of_run_p99":
-        raise ValueError(f"Unsupported latency_method.judged_on {method['judged_on']!r}; expected 'median_of_run_p99'")
-    return {
-        "warm_up_calls": int(method["warm_up_calls"]),
-        "measured_calls": int(method["measured_calls"]),
-        "runs": int(method["runs"]),
-        "judged_on": str(method["judged_on"]),
-        "slowest_calls_reported": int(method["slowest_calls_reported"]),
-    }
-
-
-def median_of_run_values(values: Sequence[float]) -> float:
-    """The median of the per-run p99 values (the verdict statistic of the latency method)."""
-    if not values:
-        raise ValueError("median_of_run_values needs at least one run")
-    return float(np.median(np.asarray(values, dtype=float)))
-
-
-def compute_percentiles(values: Sequence[float]) -> dict[str, float]:
-    """
-    WHAT: Computes count, min, p50, p95, p99, and max for a sequence of floating-point timings.
-
-    WHY: Evaluates latency tail percentiles matching evaluation budget requirements.
-    """
-    if not values:
-        raise ValueError("Cannot compute percentiles on an empty sequence")
-
-    arr = np.array(values, dtype=float)
-    return {
-        "count": float(len(arr)),
-        "min": float(np.min(arr)),
-        "p50": float(np.percentile(arr, 50)),
-        "p95": float(np.percentile(arr, 95)),
-        "p99": float(np.percentile(arr, 99)),
-        "max": float(np.max(arr)),
     }
 
 
@@ -345,6 +300,9 @@ class DecisionSample:
     registry_wait_ms: float
     feature_compute_ms: float
     feature_log_write_ms: float
+    # Only filled in the models mode; 0 otherwise, where neither stage happens.
+    payee_risk_read_ms: float = 0.0
+    model_scoring_ms: float = 0.0
 
     @property
     def overhead_ms(self) -> float:
@@ -369,11 +327,15 @@ class PartsRecorder:
         self.registry_wait_s = 0.0
         self.feature_compute_s = 0.0
         self.feature_log_write_s = 0.0
+        self.payee_risk_read_s = 0.0
+        self.model_scoring_s = 0.0
 
     def reset(self) -> None:
         self.registry_wait_s = 0.0
         self.feature_compute_s = 0.0
         self.feature_log_write_s = 0.0
+        self.payee_risk_read_s = 0.0
+        self.model_scoring_s = 0.0
 
     def _sync(self, real: Callable[..., Any], attribute: str) -> Callable[..., Any]:
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -397,8 +359,25 @@ class PartsRecorder:
 
     @contextlib.contextmanager
     def patched(self) -> Iterator[None]:
-        """Wrap the four functions in api.v1.bank_service for the duration of the block."""
+        """
+        Wrap the four functions in api.v1.bank_service, and the payee read and model scoring in
+        api.v1.decision_scoring, for the duration of the block.
+        """
         with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(
+                    decision_scoring,
+                    "payee_view_for_request",
+                    self._sync(decision_scoring.payee_view_for_request, "payee_risk_read_s"),
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    decision_scoring,
+                    "decide_payment",
+                    self._async(decision_scoring.decide_payment, "model_scoring_s"),
+                )
+            )
             stack.enter_context(
                 patch.object(
                     bank_service,
@@ -435,6 +414,8 @@ class PartsRecorder:
             registry_wait_ms=self.registry_wait_s * 1000.0,
             feature_compute_ms=self.feature_compute_s * 1000.0,
             feature_log_write_ms=self.feature_log_write_s * 1000.0,
+            payee_risk_read_ms=self.payee_risk_read_s * 1000.0,
+            model_scoring_ms=self.model_scoring_s * 1000.0,
         )
 
 
@@ -453,6 +434,9 @@ class RunResult:
     slowest: list[DecisionSample]
     decision_histogram: dict[str, int]
     decision_histogram_text: str
+    feature_log_write: dict[str, float]
+    payee_risk_read: dict[str, float]
+    model_scoring: dict[str, float]
 
 
 def summarise_run(
@@ -472,6 +456,9 @@ def summarise_run(
         slowest=sorted(samples, key=lambda s: s.total_ms, reverse=True)[:slowest_count],
         decision_histogram=histogram,
         decision_histogram_text=histogram_text,
+        feature_log_write=compute_percentiles([s.feature_log_write_ms for s in samples]),
+        payee_risk_read=compute_percentiles([s.payee_risk_read_ms for s in samples]),
+        model_scoring=compute_percentiles([s.model_scoring_ms for s in samples]),
     )
 
 
@@ -492,6 +479,7 @@ async def measure_run(
     slowest_count: int,
     tag: str,
     index: int,
+    model_path: ModelDecisionPath | None = None,
 ) -> RunResult:
     """
     WHAT: One run of the method: `warmup_count` discarded record_decision calls, then `timed_count` timed ones, each
@@ -505,7 +493,8 @@ async def measure_run(
         return DecisionRequest(
             payment_id=f"{run_id}-{phase}-{tag}-{number:05d}",
             sender_account_id=payer_acc,
-            receiver_bank_id=BENCHMARK_PAYEE_BANK_ID,
+            # In the models mode the payee is at the sending bank, so the payee read really goes to Redis.
+            receiver_bank_id=BENCHMARK_PAYEE_BANK_ID if model_path is None else bank_id,
             receiver_vpa=payee_vpa,
             payee_type="person",
             amount_paise=amount_paise,
@@ -513,6 +502,18 @@ async def measure_run(
         )
 
     async def decide(req: DecisionRequest) -> None:
+        if model_path is not None:
+            await model_path.decide(
+                connection,
+                req,
+                bank_id=bank_id,
+                redis_client=redis_client,
+                decision_clock=clock,
+                screener=screener,
+                dpip_key=dpip_key,
+                registry=gateway,
+            )
+            return
         await record_decision(
             connection=connection,
             bank_id=bank_id,
@@ -528,14 +529,23 @@ async def measure_run(
     with recorder.patched():
         for i in range(warmup_count):
             await decide(request("warm", i, 10000))
+        if model_path is not None:
+            model_path.counting = True
         timeouts_before = registry_timeouts_so_far()
         for i in range(timed_count):
             recorder.reset()
+            if model_path is not None:
+                model_path.clear_spans()
             req = request("timed", i, 15000 + i * 100)
             started = time.perf_counter()
             await decide(req)
-            samples.append(recorder.sample(time.perf_counter() - started))
+            elapsed = time.perf_counter() - started
+            samples.append(recorder.sample(elapsed))
+            if model_path is not None:
+                model_path.record_coverage(elapsed * 1000.0)
         timeouts = registry_timeouts_so_far() - timeouts_before
+        if model_path is not None:
+            model_path.counting = False
     return summarise_run(index, warmup_count, samples, timeouts, slowest_count)
 
 
@@ -557,6 +567,8 @@ class MethodResult:
     method: dict[str, Any]
     conditions: dict[str, str]
     per_group: list[dict[str, Any]] = field(default_factory=list)
+    # Counts and span coverage of the models mode; None in the unscored mode.
+    models: dict[str, Any] | None = None
 
     def run_p99s(self, part: str) -> list[float]:
         return [getattr(run, part)["p99"] for run in self.runs]
@@ -665,6 +677,7 @@ async def run_method(
     timed_count: int | None = None,
     runs: int | None = None,
     include_per_group: bool = True,
+    scoring: str = "unscored",
 ) -> MethodResult:
     """
     WHAT: The pre-registered latency method (config/evaluation.yaml latency_method) for one mode: warm-up calls
@@ -680,6 +693,8 @@ async def run_method(
         raise ValueError(f"delay must be one of {DELAY_CHOICES}, got {delay!r}")
     if mode == "fake" and delay != "off":
         raise ValueError("a registry delay needs mode 'http' (the fake registry answers instantly)")
+    if scoring not in ("unscored", "models"):
+        raise ValueError(f"scoring must be 'unscored' or 'models', got {scoring!r}")
     method = load_latency_method()
     budget = load_latency_budget()
     warmup = method["warm_up_calls"] if warmup_count is None else warmup_count
@@ -689,7 +704,17 @@ async def run_method(
     gateway: RegistryGateway | None = None
     local_registry: RunningMockRegistry | None = None
     questions = 0
+    model_path: ModelDecisionPath | None = None
     try:
+        if scoring == "models":
+            model_path = await ModelDecisionPath.start(fixture.bank_id)
+            model_path.seed_payee(
+                fixture.live_redis,
+                fixture.run_id,
+                fixture.bank_id,
+                fixture.payee_vpa,
+                fixture.decision_time - timedelta(days=1),
+            )
         if mode == "http":
             entries = benchmark_registry_entries(fixture.run_id, fixture.payee_vpa)
             if registry_url is None:
@@ -744,9 +769,12 @@ async def run_method(
                     slowest_count=method["slowest_calls_reported"],
                     tag=f"{mode}-{delay}-r{index}",
                     index=index,
+                    model_path=model_path,
                 )
             )
     finally:
+        if model_path is not None:
+            await model_path.close()
         if gateway is not None:
             await gateway.aclose()
         if local_registry is not None:
@@ -761,6 +789,7 @@ async def run_method(
         budget=budget,
         method=method,
         conditions=collect_conditions(),
+        models=None if model_path is None else model_path.summary(),
     )
     if include_per_group:
         result.per_group = await asyncio.to_thread(per_group_feature_times, fixture)
@@ -918,6 +947,17 @@ def method_result_to_dict(res: MethodResult) -> dict[str, Any]:
             }
             for run in res.runs
         ],
+        "models": res.models,
+        "stage_median_of_run_p99_ms": {
+            part: res.median_p99(part)
+            for part in (
+                "registry_wait", "feature_compute", "payee_risk_read", "model_scoring", "feature_log_write"
+            )
+        },
+        "median_of_run_p50_ms": {
+            part: median_of_run_values([getattr(run, part)["p50"] for run in res.runs])
+            for part in ("decision", "feature_compute")
+        },
         "per_group": res.per_group,
         "formula": formula_line(res),
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -942,6 +982,7 @@ def run_method_in_container(
     warmup: int | None = None,
     timed: int | None = None,
     runs: int | None = None,
+    scoring: str = "unscored",
 ) -> dict[str, Any]:
     """
     WHAT: Run this benchmark inside the compose `bench` service (the project's API image, repo mounted read-only) on
@@ -963,7 +1004,8 @@ def run_method_in_container(
             check=True,
             cwd=REPO_ROOT,
         )
-    name = f"container_{registry}_{delay}.json"
+    suffix = "" if scoring == "unscored" else f"_{scoring}"
+    name = f"container_{registry}_{delay}{suffix}.json"
     command = [
         *compose,
         "run",
@@ -983,6 +1025,8 @@ def run_method_in_container(
     ]
     if registry == "http":
         command += ["--registry-url", CONTAINER_REGISTRY_URL]
+    if scoring != "unscored":
+        command += ["--scoring", scoring]
     for flag, value in (("--warmup", warmup), ("--timed", timed), ("--runs", runs)):
         if value is not None:
             command += [flag, str(value)]
@@ -1002,6 +1046,7 @@ async def run_benchmark(
     warmup: int | None,
     timed: int | None,
     runs: int | None,
+    scoring: str = "unscored",
 ) -> MethodResult:
     """Build the seeded history in this process's environment, run the method, write the JSON report."""
     # Imported here because the showcase support module imports this module's measurement code at top level.
@@ -1020,6 +1065,7 @@ async def run_benchmark(
                 warmup_count=warmup,
                 timed_count=timed,
                 runs=runs,
+                scoring=scoring,
             )
             write_method_report(result, output_path)
             return result
@@ -1060,6 +1106,12 @@ def main() -> None:
     parser.add_argument(
         "--output", type=Path, default=OUTPUT_REPORT_PATH, help=f"JSON report path (default: {OUTPUT_REPORT_PATH})."
     )
+    parser.add_argument(
+        "--scoring",
+        choices=("unscored", "models"),
+        default="unscored",
+        help="models: a models_with_fallback bank with real Triton (TRITON_HTTP_URL) and stage spans on.",
+    )
     parser.add_argument("--quick", action="store_true", help="Quick check: 2 warm-up calls, 5 measured calls, 1 run.")
     args = parser.parse_args()
 
@@ -1068,7 +1120,12 @@ def main() -> None:
         warmup, timed, runs = 2, 5, 1
 
     if args.where == "container":
-        result_dict = run_method_in_container(args.registry, args.registry_delay, warmup=warmup, timed=timed, runs=runs)
+        result_dict = run_method_in_container(
+            args.registry, args.registry_delay, warmup=warmup, timed=timed, runs=runs, scoring=args.scoring
+        )
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_bytes(orjson.dumps(result_dict, option=orjson.OPT_INDENT_2))
         medians = result_dict["medians_of_run_p99_ms"]
         print(
             f"Container result ({result_dict['conditions']['platform']}): decision median p99 "
@@ -1086,6 +1143,7 @@ def main() -> None:
             warmup=warmup,
             timed=timed,
             runs=runs,
+            scoring=args.scoring,
         )
     )
     print(format_method_report(result))

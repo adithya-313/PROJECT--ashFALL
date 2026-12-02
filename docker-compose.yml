@@ -15,8 +15,12 @@ services:
       dockerfile: Dockerfile
     env_file:
       - .env
+    environment:
+      TRITON_HTTP_URL: triton:8000
     ports:
       - "8000:8000"
+    volumes:
+      - ./models/mule_payment:/app/models/mule_payment:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,10 +174,11 @@ services:
     # (Earlier this mounted the whole models/ folder, but Triton would have treated every sub-folder there as a model.)
     command: tritonserver --model-repository=/models
     ports:
-      # gRPC (inference requests) and Prometheus metrics. The HTTP port (8000 inside the container) is
-      # deliberately NOT published: host port 8000 already belongs to the FastAPI service.
+      # gRPC (inference requests) and Prometheus metrics. HTTP (port 8000 inside the container) is
+      # published on host 8003, because host port 8000 already belongs to the FastAPI service.
       - "8001:8001"
       - "8002:8002"
+      - "8003:8000"
     profiles:
       - serving
       - gpu
@@ -322,7 +327,7 @@ services:
       - >-
         pip install -q --disable-pip-version-check fakeredis==2.39.0 &&
         mkdir -p /work && cd /repo &&
-        tar -cf - --exclude=__pycache__ api benchmarks core features nationalsim scripts showcase migrations config
+        tar -cf - --exclude=__pycache__ api benchmarks core decisions features nationalsim scripts showcase migrations config
         infra data/schemas | tar -xf - -C /work &&
         cd /work && exec "$$@"
       - bench
@@ -332,12 +337,14 @@ services:
       PYTHONPATH: /work
       PYTHONDONTWRITEBYTECODE: "1"
       ASHFALL_BENCH_RUNTIME: container
+      TRITON_HTTP_URL: triton:8000
       BENCH_COMMIT: ${BENCH_COMMIT:-unknown}
       TEST_DATABASE_URL: ${DATABASE_URL}
       KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
     volumes:
       - .:/repo:ro
       - ./reports/latency:/out
+      - ./models/mule_payment:/work/models/mule_payment:ro
     depends_on:
       postgres:
         condition: service_healthy

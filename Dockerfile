@@ -36,6 +36,15 @@ COPY config/interactive_runner.yaml config/interactive_runner.yaml
 COPY config/bank_feed.yaml config/bank_feed.yaml
 COPY data/schemas/feature_set_m1.yaml data/schemas/feature_set_m1.yaml
 
+# The API decision path (Level 19) ships in the image too: the payment scorer, the calibrator loader, the rules
+# fallback and the payee-risk store. Besides the code, copy only the config files that path reads from disk.
+COPY decisions/ decisions/
+COPY config/mule_payment_feature_order.yaml config/mule_payment_feature_order.yaml
+COPY config/decision_thresholds.yaml config/decision_thresholds.yaml
+COPY config/serving_limits.yaml config/serving_limits.yaml
+COPY config/rules_tuned.yaml config/rules_tuned.yaml
+COPY config/rules_baseline.yaml config/rules_baseline.yaml
+
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.
 ENV PYTHONPATH=/app
 

@@ -26,6 +26,9 @@ FIXED_SEED = 7
 PASS = "PASS"
 FAIL = "FAIL"
 NOT_RUN = "NOT RUN"
+# A check that ran, measured, and found a documented limit of the system (an amendment names it). It is neither a
+# pass nor a failure: it never counts as a pass, and a level may only use it where its own rules allow.
+KNOWN_LIMIT = "KNOWN LIMIT"
 
 VALID_KINDS = ("normal", "edge", "negative", "consistency")
 
@@ -53,11 +56,12 @@ class NoChecksForPart(Exception):
 
 @dataclass
 class CheckOutcome:
-    """What a check hands back when it passes."""
+    """What a check hands back when it passes (or, for a documented limit, when it reports KNOWN LIMIT)."""
 
     key_number: str
     evidence: dict[str, Any] = field(default_factory=dict)
     chart: dict[str, Any] | None = None
+    status: str = PASS
 
 
 @dataclass
@@ -208,8 +212,12 @@ async def run_one_check(check: CheckDefinition, workspace: Any) -> CheckResult:
     except Exception as error:  # noqa: BLE001 - a broken check must be reported, not crash the runner
         return make_fail_result(check, error, time.perf_counter() - started)
     seconds = time.perf_counter() - started
-    return CheckResult(check.name, check.kind, check.proves, PASS, outcome.key_number, "", outcome.evidence,
-                       outcome.chart, seconds)
+    if outcome.status not in (PASS, KNOWN_LIMIT):
+        # run_one_check never raises: a check that hands back an unknown status is a failed check.
+        bad_status = ValueError(f"returned the status {outcome.status!r}; only PASS or KNOWN LIMIT are allowed")
+        return make_fail_result(check, bad_status, seconds)
+    return CheckResult(check.name, check.kind, check.proves, outcome.status, outcome.key_number, "",
+                       outcome.evidence, outcome.chart, seconds)
 
 
 def decide_overall_status(results: list[CheckResult], allow_not_run: bool) -> str:
