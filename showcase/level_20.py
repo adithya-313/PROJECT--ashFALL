@@ -445,7 +445,9 @@ async def run_check_three(workspace: Any) -> CheckOutcome:
     import httpx
 
     from api.main import app
+    from api.v1 import decision_scoring
     from api.v1.models import DecisionResponse
+    from decisions.payment_scorer import load_decision_scoring_modes
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://showcase") as client:
@@ -461,7 +463,23 @@ async def run_check_three(workspace: Any) -> CheckOutcome:
     still_importable = sorted(set(RETIRED_MODULES) - set(refused))
     assert not still_importable, f"these retired modules still import: {still_importable}"
 
-    status, body = await post_one_signed_decision(workspace)
+    # show-all runs every level in ONE process, and Level 15 part c leaves decision feature logging turned on for
+    # the rest of that process (showcase/level_15_support_c.py sets config.decision_feature_logging_enabled = True
+    # and never restores it). This check proves "/score is gone while the Decision API answers", not feature
+    # logging, so it pins the documented defaults (core/config.py declares the switch False, and the repository's
+    # configured mode comes from config/bank_api.yaml) and puts back what it found, the same save/restore pattern
+    # as showcase/level_19_checks.py lines 240-260.
+    logging_found = config.decision_feature_logging_enabled
+    mode_found = decision_scoring.DECISION_SCORING_MODES[SHOWCASE_BANK]
+    configured_mode = load_decision_scoring_modes()[SHOWCASE_BANK]
+    try:
+        config.decision_feature_logging_enabled = False
+        decision_scoring.DECISION_SCORING_MODES[SHOWCASE_BANK] = configured_mode
+        status, body = await post_one_signed_decision(workspace)
+    finally:
+        config.decision_feature_logging_enabled = logging_found
+        decision_scoring.DECISION_SCORING_MODES[SHOWCASE_BANK] = mode_found
+
     assert status == 200, f"{REPLACEMENT_ROUTE} answered {status} instead of 200: {body}"
     allowed_decisions = get_args(DecisionResponse.model_fields["decision"].annotation)
     decision = body.get("decision")
@@ -476,6 +494,9 @@ async def run_check_three(workspace: Any) -> CheckOutcome:
             "decision": decision,
             "allowed_decisions": list(allowed_decisions),
             "response_body": body,
+            "logging_enabled_during_check": False,
+            "mode_during_check": configured_mode,
+            "values_found_before": {"logging_enabled": logging_found, "mode": mode_found},
         },
     )
 
