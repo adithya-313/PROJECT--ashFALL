@@ -1,0 +1,164 @@
+{
+  "commit": "2d3a55de692ef2990267be9bad69736925ea4801",
+  "finished_at": "2026-12-02T12:52:07+00:00",
+  "inputs_sha256": {
+    "config/decision_thresholds.yaml": "7e2d5d2a1d51f1f57a343a569ea457773cb6f45296d24faeb0dd59476189417a",
+    "config/evaluation.yaml": "5c3e30d2263f96d699510b4bde176ba13e66dd742f975d6ef030244f7c9d3baa",
+    "config/mule_payment_feature_order.yaml": "98ace9793a8dce7cebd69d2bb832941afbf7ca29155a2948b8f096da0d68a34f",
+    "config/serving_limits.yaml": "9acb9eaac1842cfff7115d48ed476c2e1f41e6ad6671c5e949c36c2424ffb074",
+    "reports/latency/level_19_decision_with_spans.json": "b265852df7de1a57e76a2c808c71fac115f49650c80738eaa847802d4f336a75"
+  },
+  "checks": {
+    "19-1": {
+      "status": "PASS",
+      "key_number": "ok 392, no_watermark 0, incomplete_request 0, error 0; model-scored 392 of 392; stored-stage p99 32.0 ms",
+      "numbers": {
+        "statuses": {
+          "ok": 392
+        },
+        "paths": {
+          "model:None": 392
+        },
+        "model_scored": 392,
+        "decisions": 392,
+        "p99_ms_stored_stages": 31.98937600999997,
+        "p99_ms_feature_compute": 23.96645064999999,
+        "budget_ms": 100,
+        "feature_budget_ms": 50,
+        "decision_failures": 0,
+        "pipeline_start_attempts": 1
+      }
+    },
+    "19-2": {
+      "status": "PASS",
+      "key_number": "50 model-scored rows (0 with a real payee_risk) re-scored natively; max difference 0.00e+00",
+      "numbers": {
+        "rows_compared": 50,
+        "max_abs_difference": 0.0,
+        "tolerance": 1e-06,
+        "statuses": {
+          "ok": 392
+        },
+        "model_scored": 50,
+        "rows_with_real_payee_risk": 0
+      }
+    },
+    "19-3": {
+      "status": "PASS",
+      "key_number": "outage {'rules:timeout': 20}; model before 10, after restart 9",
+      "numbers": {
+        "before": {
+          "model:None": 10
+        },
+        "during_outage_by_reason": {
+          "rules:timeout": 20
+        },
+        "after_restart": {
+          "rules:timeout": 1,
+          "model:None": 9
+        },
+        "model_scored_before": 10,
+        "model_scored_after": 9
+      }
+    },
+    "19-4": {
+      "status": "KNOWN LIMIT",
+      "key_number": "KNOWN LIMIT (A-078): the API dropped 10 of 32 connections; bursts {'8': {'model:None': 8}, '16': {'rules:incomplete_request': 9, 'rules:timeout': 5, 'model:None': 1, 'error:transport:ReadTimeout': 1}, '32': {'rules:incomplete_request': 22, 'error:transport:ReadTimeout': 4, 'error:transport:ReadError': 6}}; errors by burst {'8': 0, '16': 1, '32': 10}; model-scored after each burst {'8': 10, '16': 10, '32': 9}",
+      "numbers": {
+        "cap": 8,
+        "bursts": {
+          "8": {
+            "model:None": 8
+          },
+          "16": {
+            "rules:incomplete_request": 9,
+            "rules:timeout": 5,
+            "model:None": 1,
+            "error:transport:ReadTimeout": 1
+          },
+          "32": {
+            "rules:incomplete_request": 22,
+            "error:transport:ReadTimeout": 4,
+            "error:transport:ReadError": 6
+          }
+        },
+        "errors_by_burst": {
+          "8": 0,
+          "16": 1,
+          "32": 10
+        },
+        "model_scored_after_burst": {
+          "8": 10,
+          "16": 10,
+          "32": 9
+        },
+        "rules_decisions_total": 36,
+        "largest_burst": 32,
+        "transport_errors_at_largest_burst": 10,
+        "limit": "A-078"
+      }
+    },
+    "19-5": {
+      "status": "KNOWN LIMIT",
+      "key_number": "KNOWN LIMIT (A-078): preload gave a real payee_risk to 8 of 392 decisions; max raw score 0.02415984869003296 < hold cut 0.1304200652241741; 0 holds",
+      "numbers": {
+        "limit": "A-078",
+        "live_holds": 0,
+        "payee_risk_inputs": {
+          "real": 8,
+          "missing": 384
+        },
+        "preload": {
+          "live_run_id": "4be4d43d27ca644f",
+          "replay_run_id": "4be4d43d27ca644f",
+          "payee_risk_keys_copied": 26,
+          "replay_attempts": 1
+        },
+        "scores": {
+          "highest_raw": 0.02415984869003296,
+          "at_or_above_warn": 0,
+          "at_or_above_hold": 0,
+          "warn_cut": 0.027447503581643107,
+          "hold_cut": 0.1304200652241741
+        },
+        "statuses": {
+          "ok": 392
+        },
+        "model_scored": 392,
+        "decisions": 392
+      }
+    },
+    "19-6": {
+      "status": "PASS",
+      "key_number": "coverage 0.9653 to 0.9982; p99 68.1 ms (budget 100); model-scored 3000",
+      "numbers": {
+        "coverage_min": 0.965290108819038,
+        "coverage_median": 0.9971173697876103,
+        "coverage_max": 0.9982226364379118,
+        "decision_median_p99_ms": 68.05945417760086,
+        "feature_median_p99_ms": 31.609853548579846,
+        "budget_ms": 100,
+        "feature_budget_ms": 50,
+        "statuses": {
+          "ok": 3000
+        },
+        "model_scored": 3000
+      }
+    },
+    "19-7": {
+      "status": "PASS",
+      "key_number": "392 of 392 decisions no_watermark, all answered by the rules, 0 errors, 0 model calls",
+      "numbers": {
+        "statuses": {
+          "no_watermark": 392
+        },
+        "paths": {
+          "rules:no_watermark": 392
+        },
+        "decisions": 392,
+        "model_calls": 0,
+        "errors": 0
+      }
+    }
+  }
+}

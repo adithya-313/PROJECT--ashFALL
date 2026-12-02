@@ -362,6 +362,11 @@ jobs:
       - name: Check the Level 18 report exists
         run: test -f reports/showcase/level_18/result.json
 
+      # The Level 19 quick run verifies the committed laptop evidence and runs check 7 for real, so its result file
+      # must exist too.
+      - name: Check the Level 19 report exists
+        run: test -f reports/showcase/level_19/result.json
+
       # Keep the HTML and JSON reports so they can be downloaded from the run page, even when an earlier step failed.
       - name: Upload showcase reports
         if: always()

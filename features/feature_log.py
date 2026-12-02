@@ -117,6 +117,9 @@ class FeatureLogRow:
     missing_request_fields: list[str] = field(default_factory=list)
     registry_answers: list[dict[str, Any]] = field(default_factory=list)
     created_at: datetime | None = None
+    # {stage: milliseconds} of the decision stages finished before this row was written (A-077); None when
+    # DECISION_STAGE_SPANS_ENABLED is off.
+    stage_times_ms: dict[str, float] | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ALLOWED_STATUSES:
@@ -180,6 +183,8 @@ async def insert_feature_log_row(conn: Any, row: FeatureLogRow) -> None:
     feature_values_json = orjson.dumps(row.feature_values).decode("utf-8")
     registry_answers_json = orjson.dumps(row.registry_answers).decode("utf-8")
     created_at = row.created_at if row.created_at is not None else datetime.now(timezone.utc)
+    # NULL, not "{}" or "null", when no stage times were collected.
+    stage_times_json = None if row.stage_times_ms is None else orjson.dumps(row.stage_times_ms).decode("utf-8")
 
     query = """
     INSERT INTO feature_log (
@@ -199,9 +204,10 @@ async def insert_feature_log_row(conn: Any, row: FeatureLogRow) -> None:
         error_message,
         missing_request_fields,
         registry_answers,
-        created_at
+        created_at,
+        stage_times_ms
     ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16::jsonb, $17
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16::jsonb, $17, $18::jsonb
     )
     """
 
@@ -225,6 +231,7 @@ async def insert_feature_log_row(conn: Any, row: FeatureLogRow) -> None:
             list(row.missing_request_fields),
             registry_answers_json,
             created_at,
+            stage_times_json,
         )
 
     if hasattr(conn, "transaction"):

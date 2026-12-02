@@ -327,7 +327,7 @@ services:
       - >-
         pip install -q --disable-pip-version-check fakeredis==2.39.0 &&
         mkdir -p /work && cd /repo &&
-        tar -cf - --exclude=__pycache__ api benchmarks core features nationalsim scripts showcase migrations config
+        tar -cf - --exclude=__pycache__ api benchmarks core decisions features nationalsim scripts showcase migrations config
         infra data/schemas | tar -xf - -C /work &&
         cd /work && exec "$$@"
       - bench
@@ -337,12 +337,14 @@ services:
       PYTHONPATH: /work
       PYTHONDONTWRITEBYTECODE: "1"
       ASHFALL_BENCH_RUNTIME: container
+      TRITON_HTTP_URL: triton:8000
       BENCH_COMMIT: ${BENCH_COMMIT:-unknown}
       TEST_DATABASE_URL: ${DATABASE_URL}
       KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
     volumes:
       - .:/repo:ro
       - ./reports/latency:/out
+      - ./models/mule_payment:/work/models/mule_payment:ro
     depends_on:
       postgres:
         condition: service_healthy

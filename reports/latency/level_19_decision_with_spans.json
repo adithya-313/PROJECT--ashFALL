@@ -1,0 +1,560 @@
+{
+  "mode": "http",
+  "delay": "default",
+  "runtime": "container",
+  "conditions": {
+    "runtime": "container",
+    "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "python": "3.11.16",
+    "commit": "a45fcb83d51cc6562a7510af25b72ca53c8fd530",
+    "monotonic_clock": "clock_gettime(CLOCK_MONOTONIC), resolution 0.000001 ms",
+    "power": "not detectable from inside the container (host laptop)",
+    "power_plan": "not detectable from inside the container (host laptop)",
+    "docker": "running (this is a compose container)"
+  },
+  "method": {
+    "warm_up_calls": 100,
+    "measured_calls": 1000,
+    "runs": 3,
+    "judged_on": "median_of_run_p99",
+    "slowest_calls_reported": 10
+  },
+  "budget": {
+    "endpoint": "POST /v1/decisions",
+    "percentile": 99.0,
+    "max_ms": 100.0,
+    "feature_computation_max_ms": 50.0,
+    "measured": "server_side",
+    "hardware": "author_laptop",
+    "warm_up_required": true
+  },
+  "questions_per_decision": 3,
+  "medians_of_run_p99_ms": {
+    "decision": 68.05945417760086,
+    "feature_compute": 31.609853548579846,
+    "registry_wait": 24.55936149097397,
+    "overhead": 21.03469922836666
+  },
+  "run_p99_ms": {
+    "decision": [
+      68.03502643699176,
+      68.05945417760086,
+      70.86581849664071
+    ],
+    "feature_compute": [
+      32.82287473903124,
+      31.609853548579846,
+      31.213556609836814
+    ],
+    "registry_wait": [
+      24.55936149097397,
+      24.088128829462217,
+      24.8334399302621
+    ],
+    "overhead": [
+      21.03469922836666,
+      20.865513811331766,
+      24.787502059407416
+    ]
+  },
+  "decision_passes": true,
+  "feature_passes": true,
+  "timeout_rate": 0.00011111111111111112,
+  "runs": [
+    {
+      "index": 1,
+      "warmup_count": 100,
+      "timed_count": 1000,
+      "decision_ms": {
+        "count": 1000.0,
+        "min": 29.169445999286836,
+        "p50": 43.33769250115438,
+        "p95": 55.618793249414004,
+        "p99": 68.03502643699176,
+        "max": 98.52912699716398
+      },
+      "feature_compute_ms": {
+        "count": 1000.0,
+        "min": 13.779354001599131,
+        "p50": 17.23574999778066,
+        "p95": 24.309999901379335,
+        "p99": 32.82287473903124,
+        "max": 46.03437400146504
+      },
+      "registry_wait_ms": {
+        "count": 1000.0,
+        "min": 6.647800000791904,
+        "p50": 17.24102549997042,
+        "p95": 22.136258752470894,
+        "p99": 24.55936149097397,
+        "max": 33.20929100300418
+      },
+      "overhead_ms": {
+        "count": 1000.0,
+        "min": 6.637333000981016,
+        "p50": 8.20566149741353,
+        "p95": 14.525595548184356,
+        "p99": 21.03469922836666,
+        "max": 27.146959000674542
+      },
+      "registry_timeouts": 0,
+      "decision_histogram": {
+        "[  0.0,   5.0) ms": 0,
+        "[  5.0,  10.0) ms": 0,
+        "[ 10.0,  20.0) ms": 0,
+        "[ 20.0,  35.0) ms": 32,
+        "[ 35.0,  50.0) ms": 827,
+        "[ 50.0,  75.0) ms": 137,
+        "[ 75.0, 100.0) ms": 4,
+        "[100.0, 150.0) ms": 0,
+        "[150.0, 200.0) ms": 0,
+        "[>=200.0   ) ms": 0
+      },
+      "slowest": [
+        {
+          "total_ms": 98.52912699716398,
+          "registry_wait_ms": 33.20929100300418,
+          "feature_compute_ms": 46.03437400146504,
+          "feature_log_write_ms": 2.853375997801777,
+          "other_ms": 16.432085994892986
+        },
+        {
+          "total_ms": 87.24302699920372,
+          "registry_wait_ms": 23.165228998550447,
+          "feature_compute_ms": 42.29902099905303,
+          "feature_log_write_ms": 6.366927002090961,
+          "other_ms": 15.411849999509286
+        },
+        {
+          "total_ms": 85.27269899786916,
+          "registry_wait_ms": 24.059970000962494,
+          "feature_compute_ms": 42.95830200135242,
+          "feature_log_write_ms": 3.223043000616599,
+          "other_ms": 15.031383994937642
+        },
+        {
+          "total_ms": 82.67577299920958,
+          "registry_wait_ms": 19.8915830005717,
+          "feature_compute_ms": 35.63723099796334,
+          "feature_log_write_ms": 3.1350989993370604,
+          "other_ms": 24.01186000133748
+        },
+        {
+          "total_ms": 73.70766399981221,
+          "registry_wait_ms": 18.415570997603936,
+          "feature_compute_ms": 29.715619999478804,
+          "feature_log_write_ms": 2.0480740022321697,
+          "other_ms": 23.528399000497302
+        },
+        {
+          "total_ms": 71.32924100005766,
+          "registry_wait_ms": 20.22731000033673,
+          "feature_compute_ms": 36.89949499676004,
+          "feature_log_write_ms": 2.1013529985793866,
+          "other_ms": 12.101083004381508
+        },
+        {
+          "total_ms": 70.25521999821649,
+          "registry_wait_ms": 17.615972999919904,
+          "feature_compute_ms": 33.972139997786144,
+          "feature_log_write_ms": 2.590734002296813,
+          "other_ms": 16.07637299821363
+        },
+        {
+          "total_ms": 68.69670699961716,
+          "registry_wait_ms": 21.009562999097398,
+          "feature_compute_ms": 36.42555299666128,
+          "feature_log_write_ms": 2.4770849995547906,
+          "other_ms": 8.784506004303694
+        },
+        {
+          "total_ms": 68.38077599968528,
+          "registry_wait_ms": 21.165191999898525,
+          "feature_compute_ms": 30.418565998843405,
+          "feature_log_write_ms": 3.417466999962926,
+          "other_ms": 13.379551000980427
+        },
+        {
+          "total_ms": 68.15188999826205,
+          "registry_wait_ms": 20.10247400176013,
+          "feature_compute_ms": 36.11921600167989,
+          "feature_log_write_ms": 2.687624000827782,
+          "other_ms": 9.242575993994251
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "warmup_count": 100,
+      "timed_count": 1000,
+      "decision_ms": {
+        "count": 1000.0,
+        "min": 29.631168999912916,
+        "p50": 43.8559330013959,
+        "p95": 56.47619144892813,
+        "p99": 68.05945417760086,
+        "max": 90.20622499883757
+      },
+      "feature_compute_ms": {
+        "count": 1000.0,
+        "min": 13.336792999325553,
+        "p50": 16.551069000342977,
+        "p95": 23.958944750302177,
+        "p99": 31.609853548579846,
+        "max": 38.27803400054108
+      },
+      "registry_wait_ms": {
+        "count": 1000.0,
+        "min": 7.130154997867066,
+        "p50": 17.783748498914065,
+        "p95": 22.485005352064036,
+        "p99": 24.088128829462217,
+        "max": 34.945714000059525
+      },
+      "overhead_ms": {
+        "count": 1000.0,
+        "min": 6.640687999606598,
+        "p50": 8.345669501068187,
+        "p95": 15.089893449840014,
+        "p99": 20.865513811331766,
+        "max": 29.664379999303492
+      },
+      "registry_timeouts": 1,
+      "decision_histogram": {
+        "[  0.0,   5.0) ms": 0,
+        "[  5.0,  10.0) ms": 0,
+        "[ 10.0,  20.0) ms": 0,
+        "[ 20.0,  35.0) ms": 15,
+        "[ 35.0,  50.0) ms": 849,
+        "[ 50.0,  75.0) ms": 133,
+        "[ 75.0, 100.0) ms": 3,
+        "[100.0, 150.0) ms": 0,
+        "[150.0, 200.0) ms": 0,
+        "[>=200.0   ) ms": 0
+      },
+      "slowest": [
+        {
+          "total_ms": 90.20622499883757,
+          "registry_wait_ms": 22.37002699985169,
+          "feature_compute_ms": 38.27803400054108,
+          "feature_log_write_ms": 2.480431998264976,
+          "other_ms": 27.07773200017982
+        },
+        {
+          "total_ms": 81.06397799929255,
+          "registry_wait_ms": 15.773608000017703,
+          "feature_compute_ms": 35.62598999997135,
+          "feature_log_write_ms": 1.8845779995899647,
+          "other_ms": 27.779801999713527
+        },
+        {
+          "total_ms": 76.01284100019257,
+          "registry_wait_ms": 25.369900002260692,
+          "feature_compute_ms": 32.90505400218535,
+          "feature_log_write_ms": 1.9887939997715876,
+          "other_ms": 15.749092995974934
+        },
+        {
+          "total_ms": 74.79804600006901,
+          "registry_wait_ms": 19.03434300038498,
+          "feature_compute_ms": 31.336239000665955,
+          "feature_log_write_ms": 3.0905719977454282,
+          "other_ms": 21.336892001272645
+        },
+        {
+          "total_ms": 74.73720800044248,
+          "registry_wait_ms": 15.752800998598104,
+          "feature_compute_ms": 38.18107799816062,
+          "feature_log_write_ms": 2.2214900018298067,
+          "other_ms": 18.58183900185395
+        },
+        {
+          "total_ms": 72.2055129990622,
+          "registry_wait_ms": 21.078923000459326,
+          "feature_compute_ms": 34.475657004804816,
+          "feature_log_write_ms": 1.947179996932391,
+          "other_ms": 14.70375299686566
+        },
+        {
+          "total_ms": 70.39711499965051,
+          "registry_wait_ms": 24.426593001408037,
+          "feature_compute_ms": 28.59823900143965,
+          "feature_log_write_ms": 3.157569000904914,
+          "other_ms": 14.21471399589791
+        },
+        {
+          "total_ms": 68.39368900182308,
+          "registry_wait_ms": 14.935572999092983,
+          "feature_compute_ms": 31.317024997406406,
+          "feature_log_write_ms": 1.4588839985663071,
+          "other_ms": 20.68220700675738
+        },
+        {
+          "total_ms": 68.26967100278125,
+          "registry_wait_ms": 21.869541000341997,
+          "feature_compute_ms": 28.00848699916969,
+          "feature_log_write_ms": 5.84051400073804,
+          "other_ms": 12.551129002531525
+        },
+        {
+          "total_ms": 68.25034400026198,
+          "registry_wait_ms": 16.133614000864327,
+          "feature_compute_ms": 30.408946997340536,
+          "feature_log_write_ms": 3.8392030000977684,
+          "other_ms": 17.868580001959344
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "warmup_count": 100,
+      "timed_count": 1000,
+      "decision_ms": {
+        "count": 1000.0,
+        "min": 30.368384999746922,
+        "p50": 43.56243849906605,
+        "p95": 56.04701944921544,
+        "p99": 70.86581849664071,
+        "max": 97.11266399972374
+      },
+      "feature_compute_ms": {
+        "count": 1000.0,
+        "min": 13.629864999529673,
+        "p50": 16.50441599849728,
+        "p95": 23.575060600887806,
+        "p99": 31.213556609836814,
+        "max": 38.98108599969419
+      },
+      "registry_wait_ms": {
+        "count": 1000.0,
+        "min": 6.489587998657953,
+        "p50": 17.756052498953068,
+        "p95": 22.340726898801222,
+        "p99": 24.8334399302621,
+        "max": 29.77600400117808
+      },
+      "overhead_ms": {
+        "count": 1000.0,
+        "min": 6.77822099532932,
+        "p50": 8.370974497665884,
+        "p95": 16.7161869469055,
+        "p99": 24.787502059407416,
+        "max": 38.122485999338096
+      },
+      "registry_timeouts": 0,
+      "decision_histogram": {
+        "[  0.0,   5.0) ms": 0,
+        "[  5.0,  10.0) ms": 0,
+        "[ 10.0,  20.0) ms": 0,
+        "[ 20.0,  35.0) ms": 22,
+        "[ 35.0,  50.0) ms": 830,
+        "[ 50.0,  75.0) ms": 143,
+        "[ 75.0, 100.0) ms": 5,
+        "[100.0, 150.0) ms": 0,
+        "[150.0, 200.0) ms": 0,
+        "[>=200.0   ) ms": 0
+      },
+      "slowest": [
+        {
+          "total_ms": 97.11266399972374,
+          "registry_wait_ms": 20.009092000691453,
+          "feature_compute_ms": 38.98108599969419,
+          "feature_log_write_ms": 13.195875002566027,
+          "other_ms": 24.92661099677207
+        },
+        {
+          "total_ms": 82.25284999934956,
+          "registry_wait_ms": 23.163427998952102,
+          "feature_compute_ms": 28.37145399826113,
+          "feature_log_write_ms": 13.120796997100115,
+          "other_ms": 17.597171005036216
+        },
+        {
+          "total_ms": 80.80916800099658,
+          "registry_wait_ms": 21.715412000048673,
+          "feature_compute_ms": 29.58199400382,
+          "feature_log_write_ms": 5.362870000681141,
+          "other_ms": 24.148891996446764
+        },
+        {
+          "total_ms": 80.18363500013947,
+          "registry_wait_ms": 21.098260000144364,
+          "feature_compute_ms": 35.19350300121005,
+          "feature_log_write_ms": 4.642048999812687,
+          "other_ms": 19.249822998972377
+        },
+        {
+          "total_ms": 77.52044299923,
+          "registry_wait_ms": 16.481463000673102,
+          "feature_compute_ms": 24.810989998513833,
+          "feature_log_write_ms": 17.595205001271097,
+          "other_ms": 18.632784998771967
+        },
+        {
+          "total_ms": 74.65069400132052,
+          "registry_wait_ms": 14.651661000243621,
+          "feature_compute_ms": 28.060520002327394,
+          "feature_log_write_ms": 9.50543699946138,
+          "other_ms": 22.43307599928812
+        },
+        {
+          "total_ms": 72.43723000283353,
+          "registry_wait_ms": 23.11323699905188,
+          "feature_compute_ms": 27.47386400369578,
+          "feature_log_write_ms": 1.712178000161657,
+          "other_ms": 20.137950999924215
+        },
+        {
+          "total_ms": 71.77789600245887,
+          "registry_wait_ms": 25.22696999949403,
+          "feature_compute_ms": 29.376523998507764,
+          "feature_log_write_ms": 1.7045869972207583,
+          "other_ms": 15.46981500723632
+        },
+        {
+          "total_ms": 71.39553299930412,
+          "registry_wait_ms": 14.62394400004996,
+          "feature_compute_ms": 35.62062499986496,
+          "feature_log_write_ms": 1.7332200004602782,
+          "other_ms": 19.417743998928927
+        },
+        {
+          "total_ms": 71.25038399681216,
+          "registry_wait_ms": 11.398939001082908,
+          "feature_compute_ms": 37.25181900153984,
+          "feature_log_write_ms": 1.8611270024848636,
+          "other_ms": 20.738498991704546
+        }
+      ]
+    }
+  ],
+  "models": {
+    "feature_statuses": {
+      "ok": 3000
+    },
+    "paths": {
+      "model:None": 3000
+    },
+    "model_scored": 3000,
+    "span_coverage": {
+      "count": 3000.0,
+      "min": 0.965290108819038,
+      "p50": 0.9971173697876103,
+      "p95": 0.9976857092286688,
+      "p99": 0.997893201562978,
+      "max": 0.9982226364379118,
+      "share_within_90_to_100": 1.0
+    }
+  },
+  "stage_median_of_run_p99_ms": {
+    "registry_wait": 24.55936149097397,
+    "feature_compute": 31.609853548579846,
+    "payee_risk_read": 0.6295645786303793,
+    "model_scoring": 10.660684787872013,
+    "feature_log_write": 4.743581573093251
+  },
+  "median_of_run_p50_ms": {
+    "decision": 43.56243849906605,
+    "feature_compute": 16.551069000342977
+  },
+  "per_group": [
+    {
+      "item": "full decision features",
+      "p50_ms": 11.85418800014304,
+      "p99_ms": 29.105748478432346,
+      "round_trips_p50": 48.0,
+      "pipeline_executes_p50": 10.0,
+      "pipeline_commands_p50": 77.0
+    },
+    {
+      "item": "network",
+      "p50_ms": 5.7226989993068855,
+      "p99_ms": 13.737093769595955,
+      "round_trips_p50": 19.0,
+      "pipeline_executes_p50": 10.0,
+      "pipeline_commands_p50": 77.0
+    },
+    {
+      "item": "payment_features",
+      "p50_ms": 5.406057500294992,
+      "p99_ms": 11.195999549454424,
+      "round_trips_p50": 24.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "lifecycle",
+      "p50_ms": 3.541366499121068,
+      "p99_ms": 7.131857080457848,
+      "round_trips_p50": 14.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "region",
+      "p50_ms": 1.9240349993197015,
+      "p99_ms": 6.932419000440849,
+      "round_trips_p50": 6.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "control",
+      "p50_ms": 3.0899645025783684,
+      "p99_ms": 6.758754408692766,
+      "round_trips_p50": 12.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "inflow",
+      "p50_ms": 2.5373620010213926,
+      "p99_ms": 5.727156339380597,
+      "round_trips_p50": 8.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "routine_life",
+      "p50_ms": 2.0940915019309614,
+      "p99_ms": 4.648752438879455,
+      "round_trips_p50": 7.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "outflow",
+      "p50_ms": 1.9527104996086564,
+      "p99_ms": 4.59983158896648,
+      "round_trips_p50": 6.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "intelligence",
+      "p50_ms": 1.8524989991419716,
+      "p99_ms": 4.500237280481086,
+      "round_trips_p50": 6.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "balance_pattern",
+      "p50_ms": 1.9731340016733157,
+      "p99_ms": 4.207507188548333,
+      "round_trips_p50": 6.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    },
+    {
+      "item": "read_account_snapshot",
+      "p50_ms": 1.2608534998435061,
+      "p99_ms": 3.6081038606425837,
+      "round_trips_p50": 6.0,
+      "pipeline_executes_p50": 0.0,
+      "pipeline_commands_p50": 0.0
+    }
+  ],
+  "formula": "Registry timeout formula: max_ms 100 - feature limit 50 - overhead p99 21.035 - margin 10 - clock resolution 0.000001 = 18.965 ms",
+  "timestamp": "2026-12-01T14:19:19.631038+00:00"
+}
