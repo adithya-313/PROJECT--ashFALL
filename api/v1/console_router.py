@@ -15,10 +15,12 @@
 # Every list is bounded: /decisions takes limit (default 100, max 500) and a "before" cursor on event time, and
 # the account page returns at most 2000 points per series, 200 labels and 20 recent payments.
 
+import asyncio
 from datetime import datetime
 
 import asyncpg
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
 
 from api.v1.bank_scope import bank_scoped_transaction
 from api.v1.console_models import (
@@ -38,6 +40,7 @@ from api.v1.console_service import (
     list_decisions,
     require_known_bank,
 )
+from api.v1.console_stream import POLL_SECONDS, decision_events
 from api.v1.console_what_if import execute_what_if
 from api.v1.errors import ApiError
 
@@ -147,6 +150,39 @@ async def what_if_decision(
     """
     require_known_bank(bank_id)
     return await execute_what_if(bank_id, payment_id, body, request)
+
+
+@router.get("/{bank_id}/stream")
+async def stream_decisions(bank_id: str, request: Request) -> StreamingResponse:
+    """
+    Streams the bank's decisions as Server-Sent Events. Unknown bank -> 404. Without a Last-Event-ID header the
+    stream starts after the newest stored decision (no history replay); with one it resumes after that id.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    last_event_id = request.headers.get("last-event-id")
+    after_id: int | None = None
+    if last_event_id is not None:
+        try:
+            after_id = int(last_event_id)
+        except ValueError:
+            after_id = None
+    else:
+        async with pool.acquire() as connection:
+            async with bank_scoped_transaction(connection, bank_id) as scoped:
+                after_id = await scoped.fetchval(
+                    "SELECT max(id) FROM bank_decision_requests WHERE bank_id = $1", bank_id
+                )
+    stop = asyncio.Event()
+
+    async def generator():
+        async for chunk in decision_events(pool, bank_id, after_id, POLL_SECONDS, stop):
+            if await request.is_disconnected():
+                stop.set()
+                return
+            yield chunk
+
+    return StreamingResponse(generator(), media_type="text/event-stream")
 
 
 def _parse_cursor(before: str | None) -> datetime | None:
