@@ -219,6 +219,41 @@ def test_dynamic_import_outside_allowed_folders_is_flagged(tmp_path: Path) -> No
     assert "scripts/worker.py:3: forbidden dynamic import 'evaluation.truth'" in violations[0]
 
 
+def test_testbed_api_import_is_forbidden_in_operational_code(tmp_path: Path) -> None:
+    """
+    WHAT: Creates the same 'from evaluation.testbed_api import app' line in a temporary api/ folder and a temporary
+    showcase/ folder, then asserts that find_truth_violations flags only the operational api/ copy.
+
+    WHY: The Testbed API is evaluation-side code. Operational banking packages must not import it, while the
+    showcase (an allowed reader folder) may use it.
+
+    Args:
+        tmp_path: Pytest temporary directory fixture for creating the two files.
+
+    Returns:
+        None. Fails if the api/ import is allowed or the showcase/ import is flagged.
+
+    Example:
+        # The same import is a violation in api/ and clean in showcase/.
+    """
+    # 1. Plant the identical import in one operational folder and one allowed reader folder.
+    api_directory = tmp_path / "api"
+    api_directory.mkdir(parents=True, exist_ok=True)
+    (api_directory / "service.py").write_text(
+        "from evaluation.testbed_api import app\n", encoding="utf-8"
+    )
+    showcase_directory = tmp_path / "showcase"
+    showcase_directory.mkdir(parents=True, exist_ok=True)
+    (showcase_directory / "board.py").write_text(
+        "from evaluation.testbed_api import app\n", encoding="utf-8"
+    )
+
+    # 2. Assert only the operational import is reported.
+    violations = find_truth_violations(tmp_path)
+    assert len(violations) == 1
+    assert "api/service.py:1: forbidden import from 'evaluation.testbed_api'" in violations[0]
+
+
 def test_dynamic_import_inside_evaluation_is_permitted(tmp_path: Path) -> None:
     """
     WHAT: Creates a temporary file inside the evaluation package directory calling importlib.import_module
