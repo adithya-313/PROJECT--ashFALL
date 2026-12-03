@@ -27,6 +27,7 @@ from api.middleware.request_id import RequestIDMiddleware
 from api.models.health import HealthResponse
 from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
+from api.v1.console_router import router as console_router
 from api.v1.decision_scoring import start_payment_scoring
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
@@ -168,6 +169,9 @@ Instrumentator().instrument(app).expose(app)
 
 # Register routers. Each router owns its own prefix (defined in the router file).
 app.include_router(bank_router)
+# The read-only demo console. It reads the same database as the bank endpoints but never writes; the bank is
+# chosen in the URL and every read runs under the bank-scoped transaction, so RLS does the isolation.
+app.include_router(console_router)
 
 # Bank endpoints raise these two exceptions; the handlers turn both into the standard error body.
 app.add_exception_handler(ApiError, handle_api_error)  # type: ignore[arg-type]
