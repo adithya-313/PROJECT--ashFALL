@@ -277,6 +277,66 @@ services:
     restart: unless-stopped
 
   # ---------------------------------------------------------------------------------------------------------------
+  # Local demo console (profile "console"; nothing here starts with a plain `docker compose up`).
+  #
+  # The console reads every bank's data unsigned, so it only ever listens on localhost. Stage timing is on here
+  # because this is the API that makes the demo decisions and the console shows their per-stage breakdown.
+  # ---------------------------------------------------------------------------------------------------------------
+  console-api:
+    profiles: ["console"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      TRITON_HTTP_URL: triton:8000
+      CONSOLE_API_ENABLED: "true"
+      DECISION_STAGE_SPANS_ENABLED: "true"
+    ports:
+      # Localhost only: these routes are unsigned and read every bank's data.
+      - "127.0.0.1:8100:8000"
+    volumes:
+      - ./models/mule_payment:/app/models/mule_payment:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # Best-effort startup ordering, exactly like the api service.
+      fluent-bit:
+        condition: service_started
+    healthcheck:
+      # The image has no curl; Python's standard library reaches the existing /health route.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # Read-only Testbed API for the showcase board. It reads reports/showcase/ only: no truth env file, no truth
+  # volume, no database. evaluation/ and showcase/ are mounted because the shared image does not COPY them; only
+  # those two code folders are exposed, never the repository root.
+  testbed-api:
+    profiles: ["console"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "--host", "0.0.0.0", "--port", "8200", "evaluation.testbed_api.app:app"]
+    ports:
+      - "127.0.0.1:8200:8200"
+    volumes:
+      - ./reports:/app/reports:ro
+      - ./evaluation:/app/evaluation:ro
+      - ./showcase:/app/showcase:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # ---------------------------------------------------------------------------------------------------------------
   # Latency benchmark (profile "benchmark"; nothing here starts with a plain `docker compose up`).
   #
   # The latency budget is judged where the service runs: in a Linux container built from the project's API image,
