@@ -17,7 +17,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 #: The four answers a stored decision can carry (migration 0021 widened the old "unscored" check).
 DecisionAction = Literal["unscored", "allow", "warn", "hold"]
@@ -169,3 +169,42 @@ class ModelResponse(ConsoleModel):
     reason_codes: dict[str, Any]
     model_cards: ModelCards
     scoring_modes: dict[str, str]
+
+
+class WhatIfChange(ConsoleModel):
+    """One feature change applied by a what-if replay: the stored value and the value it was replayed with."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    #: The feature's stored value, before the change.
+    from_: Any = Field(alias="from")
+    #: The value the replay used instead.
+    to: Any
+
+
+class WhatIfRequest(ConsoleModel):
+    """The body of the what-if endpoint: the feature changes to apply and whether to disable the model."""
+
+    changes: dict[str, Any] = {}
+    model_unavailable: bool = False
+
+
+class WhatIfResult(ConsoleModel):
+    """The decision a what-if replay reports, in the same shape as a stored decision's scoring fields."""
+
+    decision: DecisionAction
+    decision_path: DecisionPath | None
+    score_raw: float | None
+    score_calibrated: float | None
+    fallback_reason: str | None
+    reason_codes: list[str] | None
+
+
+class WhatIfResponse(ConsoleModel):
+    """The answer of a what-if replay: the logged decision, the replayed decision, and the changes applied."""
+
+    what_if: Literal[True] = True
+    logged: WhatIfResult
+    replayed: WhatIfResult
+    changes_applied: dict[str, WhatIfChange]
+    model_unavailable: bool

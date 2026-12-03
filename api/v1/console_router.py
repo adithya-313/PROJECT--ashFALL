@@ -27,6 +27,8 @@ from api.v1.console_models import (
     DecisionList,
     ModelResponse,
     OverviewResponse,
+    WhatIfRequest,
+    WhatIfResponse,
 )
 from api.v1.console_service import (
     get_account_page,
@@ -36,6 +38,7 @@ from api.v1.console_service import (
     list_decisions,
     require_known_bank,
 )
+from api.v1.console_what_if import execute_what_if
 from api.v1.errors import ApiError
 
 router = APIRouter(prefix="/v1/console", tags=["console"])
@@ -127,6 +130,23 @@ async def read_account_page(bank_id: str, account_id: str, request: Request) -> 
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await get_account_page(scoped, bank_id, account_id)
+
+
+@router.post("/{bank_id}/decisions/{payment_id}/what-if", response_model=WhatIfResponse)
+async def what_if_decision(
+    bank_id: str,
+    payment_id: str,
+    body: WhatIfRequest,
+    request: Request,
+) -> WhatIfResponse:
+    """
+    Replays one logged decision with a few feature values changed (or the model switched off) and returns both
+    the logged answer and the replayed answer. Read-only: nothing is written and the stored feature row is
+    left untouched. Unknown bank -> 404; a payment with no logged feature row -> 409; an unreadable payee store
+    -> 503; an invalid change -> 422; over the per-bank replay allowance -> 429.
+    """
+    require_known_bank(bank_id)
+    return await execute_what_if(bank_id, payment_id, body, request)
 
 
 def _parse_cursor(before: str | None) -> datetime | None:
