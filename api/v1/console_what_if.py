@@ -30,6 +30,7 @@ from fastapi import HTTPException, Request
 from redis.exceptions import RedisError
 
 from api.v1.bank_scope import bank_scoped_transaction
+from api.v1.bank_service import _stored_scoring_fields
 from api.v1.console_models import WhatIfChange, WhatIfRequest, WhatIfResponse, WhatIfResult
 from api.v1.console_service import require_known_bank
 from api.v1.decision_scoring import (
@@ -178,7 +179,7 @@ async def execute_what_if(
             if row is None:
                 raise ApiError(404, "decision_not_found", "Decision not found")
             stored_request = DecisionRequest.model_validate(orjson.loads(row["request"]))
-            feature_row = read_feature_log_row(scoped, bank_id, payment_id)
+            feature_row = await read_feature_log_row(scoped, bank_id, payment_id)
             if feature_row is None:
                 raise ApiError(409, "no_logged_feature_row", "no logged feature row; what-if unavailable")
             logged_values = feature_values_by_name(feature_row)
@@ -197,7 +198,8 @@ async def execute_what_if(
             )
 
     # Validate changes against the stored values, outside the transaction.
-    assert logged_values is not None
+    if logged_values is None:
+        raise RuntimeError("logged feature values were not loaded")
     _validate_changes(logged_values, body.changes)
 
     # Read the payee view exactly as the live path does.
@@ -214,6 +216,12 @@ async def execute_what_if(
         replayed_values[name] = new_value
 
     scoring_mode = DECISION_SCORING_MODES[bank_id]
+    if body.model_unavailable and scoring_mode != "models_with_fallback":
+        raise ApiError(
+            422,
+            "model_unavailable_not_applicable",
+            "model_unavailable only applies to a bank that scores with the model",
+        )
 
     if body.model_unavailable:
         verdict: Verdict = rules_verdict(
@@ -234,9 +242,9 @@ async def execute_what_if(
         )
     else:
         # models_with_fallback: mirror the live path's feature-row routing, but without opening stages.
-        if getattr(feature_row, "status", None) == "error":
+        if feature_row.status == "error":
             verdict = rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_ERROR)
-        elif getattr(feature_row, "status", None) == "no_watermark":
+        elif feature_row.status == "no_watermark":
             verdict = rules_verdict(payee_view, DECISION_RULES_CONFIG, fallback_reason=FEATURE_NO_WATERMARK)
         else:
             null_triggers = [
@@ -258,8 +266,6 @@ async def execute_what_if(
                     DECISION_RULES_CONFIG,
                 )
 
-    from api.v1.bank_service import _stored_scoring_fields
-
     _decision_path, score_raw, score_calibrated, fallback_reason, reason_codes = _stored_scoring_fields(
         bank_id, verdict, calibrator if verdict.path == "model" else None
     )
@@ -273,7 +279,8 @@ async def execute_what_if(
         reason_codes=reason_codes,
     )
 
-    assert logged_result is not None
+    if logged_result is None:
+        raise RuntimeError("logged result was not loaded")
     return WhatIfResponse(
         what_if=True,
         logged=logged_result,

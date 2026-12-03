@@ -165,8 +165,8 @@ async def stream_decisions(bank_id: str, request: Request) -> StreamingResponse:
     if last_event_id is not None:
         try:
             after_id = int(last_event_id)
-        except ValueError:
-            after_id = None
+        except ValueError as error:
+            raise ApiError(422, "invalid_last_event_id", "Last-Event-ID must be an integer") from error
     else:
         async with pool.acquire() as connection:
             async with bank_scoped_transaction(connection, bank_id) as scoped:
@@ -175,12 +175,32 @@ async def stream_decisions(bank_id: str, request: Request) -> StreamingResponse:
                 )
     stop = asyncio.Event()
 
-    async def generator():
-        async for chunk in decision_events(pool, bank_id, after_id, POLL_SECONDS, stop):
+    async def watch_disconnect() -> None:
+        """WHAT: Polls the client connection so a closed tab stops the stream within one poll interval.
+
+        WHY: decision_events only wakes when it is between polls or yielding an event; a client that disconnects
+        while it is idle would otherwise keep polling until the next event. Checking request.is_disconnected()
+        on its own timer sets stop promptly even when no decision arrives.
+        """
+        while not stop.is_set():
             if await request.is_disconnected():
                 stop.set()
                 return
-            yield chunk
+            await asyncio.sleep(POLL_SECONDS)
+
+    watcher = asyncio.create_task(watch_disconnect())
+
+    async def generator():
+        try:
+            async for chunk in decision_events(pool, bank_id, after_id, POLL_SECONDS, stop):
+                yield chunk
+        finally:
+            stop.set()
+            watcher.cancel()
+            try:
+                await watcher
+            except asyncio.CancelledError:
+                pass
 
     return StreamingResponse(generator(), media_type="text/event-stream")
 
