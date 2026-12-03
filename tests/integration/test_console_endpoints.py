@@ -24,17 +24,30 @@ from typing import Any
 from urllib.parse import quote
 
 import asyncpg
+import fastapi
 import httpx
 import orjson
 import pytest
+from fastapi.responses import ORJSONResponse
 
-from api.main import app
+from api.main import app as shared_app
+from api.main import include_console_routes, lifespan
 from api.v1 import console_service
 from api.v1.decision_scoring import DECISION_SCORING_MODES
+from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
+from api.v1.request_auth import BankAuthError
 from core.event_clock import IST
 from tests.integration.conftest import get_test_database_url
 
 pytestmark = pytest.mark.anyio
+
+# The console routes are mounted only when config.console_api_enabled is True, so the shared api.main.app (used by
+# the fuzz guard) stays switched off. The console tests build their own app with the routes mounted, using the shared
+# lifespan, so they exercise the real handlers while the shared app keeps refusing unsigned console requests.
+console_app = fastapi.FastAPI(title="PROJECT-ashFALL", default_response_class=ORJSONResponse, lifespan=lifespan)
+include_console_routes(console_app)
+console_app.add_exception_handler(ApiError, handle_api_error)  # type: ignore[arg-type]
+console_app.add_exception_handler(BankAuthError, handle_bank_auth_error)  # type: ignore[arg-type]
 
 #: The newest seeded decision time. Everything is seeded relative to it.
 NEWEST = datetime(2026, 10, 28, 11, 59, 0, tzinfo=IST)
@@ -71,22 +84,22 @@ async def env(isolated_schema):
     """Gives the real app a pool on the isolated schema, and restores app.state afterwards."""
     connection, schema_name = isolated_schema
     pool = await create_pool_on_schema(schema_name)
-    had_pool = hasattr(app.state, "db_pool")
-    saved_pool = getattr(app.state, "db_pool", None)
-    app.state.db_pool = pool
+    had_pool = hasattr(console_app.state, "db_pool")
+    saved_pool = getattr(console_app.state, "db_pool", None)
+    console_app.state.db_pool = pool
     try:
         yield {"connection": connection, "pool": pool, "schema": schema_name}
     finally:
         if had_pool:
-            app.state.db_pool = saved_pool
+            console_app.state.db_pool = saved_pool
         else:
-            delattr(app.state, "db_pool")
+            delattr(console_app.state, "db_pool")
         await pool.close()
 
 
 async def get(env: dict[str, Any], path: str) -> httpx.Response:
     """Sends one unsigned GET to the real app. The console takes the bank from the path, so no headers are signed."""
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=console_app), base_url="http://test") as client:
         return await client.get(path)
 
 
@@ -603,3 +616,14 @@ async def test_a_missing_model_file_is_503_naming_it(
     assert response.status_code == 503
     assert error_code(response) == "console_report_missing"
     assert "hidden_depth.json" in response.json()["error"]["message"]
+
+
+# --- (m) console routes are off by default on the shared app ----------------------------------------------------
+
+
+async def test_console_routes_are_off_by_default_on_the_shared_app() -> None:
+    """With console_api_enabled at its default (False), the shared api.main.app does not mount the console routes."""
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=shared_app), base_url="http://test") as client:
+        response = await client.get("/v1/console/model")
+
+    assert response.status_code == 404

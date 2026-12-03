@@ -169,9 +169,22 @@ Instrumentator().instrument(app).expose(app)
 
 # Register routers. Each router owns its own prefix (defined in the router file).
 app.include_router(bank_router)
-# The read-only demo console. It reads the same database as the bank endpoints but never writes; the bank is
-# chosen in the URL and every read runs under the bank-scoped transaction, so RLS does the isolation.
-app.include_router(console_router)
+
+
+def include_console_routes(app: fastapi.FastAPI) -> None:
+    """Mount the read-only console router onto app.
+
+    The console endpoints are unsigned and read every bank's data through RLS, so they must only ever run on a
+    local machine; the Compose console profile (round 3) turns console_api_enabled on and binds the API to
+    localhost. They are therefore gated behind config.console_api_enabled and never mounted in a normal
+    deployment.
+    """
+    app.include_router(console_router)
+
+
+# The read-only demo console is gated: see include_console_routes and config.console_api_enabled.
+if config.console_api_enabled:
+    include_console_routes(app)
 
 # Bank endpoints raise these two exceptions; the handlers turn both into the standard error body.
 app.add_exception_handler(ApiError, handle_api_error)  # type: ignore[arg-type]
