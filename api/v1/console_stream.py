@@ -27,6 +27,10 @@ from api.v1.console_service import DECISION_COLUMNS, DECISION_FROM, decision_sum
 #: and slow enough not to hammer the database on an idle screen.
 POLL_SECONDS: float = 0.5
 
+#: How long the stream may stay silent before it emits a ": keep-alive" comment. Proxies and browsers drop an idle
+#: connection, so the comment proves the stream is still alive without sending a decision event.
+KEEPALIVE_SECONDS: float = 15.0
+
 
 async def decision_events(
     pool: asyncpg.Pool,
@@ -69,7 +73,7 @@ async def decision_events(
             yield f"id: {row['id']}\nevent: decision\ndata: {data}\n\n"
             current_after = row["id"]
         now = time.monotonic()
-        if now - last_keepalive >= 15.0:
+        if now - last_keepalive >= KEEPALIVE_SECONDS:
             yield ": keep-alive\n\n"
             last_keepalive = now
         try:
