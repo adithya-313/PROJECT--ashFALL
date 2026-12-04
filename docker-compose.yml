@@ -298,6 +298,9 @@ services:
       - "127.0.0.1:8100:8000"
     volumes:
       - ./models/mule_payment:/app/models/mule_payment:ro
+      # The model page reads the Level 18 saved console files from reports/level_18 under /app (see
+      # api/v1/console_service.py CONSOLE_REPORT_DIR and MODEL_CARD_DIR). The shared image does not include them.
+      - ./reports/level_18:/app/reports/level_18:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -153,6 +153,12 @@ class AccountResponse(ConsoleModel):
     recent_payments: list[DecisionSummary]
 
 
+class BanksResponse(ConsoleModel):
+    """The bank identifiers the console offers, read from config/bank_api.yaml and sorted."""
+
+    banks: list[str]
+
+
 class ModelCards(ConsoleModel):
     """The two Level 18 model cards, returned exactly as the saved files hold them."""
 
