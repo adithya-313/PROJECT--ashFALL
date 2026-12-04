@@ -93,6 +93,7 @@ class LiveStack:
     run_id: str
     secrets_by_bank: dict[str, str]
     previously_running: set[str]
+    console: bool = False
     clients: dict[str, SignedHttpBankClient] = field(default_factory=dict)
     http: httpx.AsyncClient | None = None
     pipeline: subprocess.Popen[bytes] | None = None
@@ -109,11 +110,12 @@ class LiveStack:
         return watermark_key_for_payment_partition(partition=0)
 
     @classmethod
-    async def start(cls, run_id: str) -> LiveStack:
+    async def start(cls, run_id: str, *, console: bool = False) -> LiveStack:
         """
         Builds everything, starts it and waits until the API and the model answer.
 
         Input: run_id, the 16-hex id the showcase world will carry (the pipeline closes days for that run).
+        console: when True, the stack's API also mounts the read-only console routes and keeps stage timing on.
         Raises: RuntimeError when a service does not come up; the partly built stack is removed first.
         """
         temp_dir = Path(tempfile.mkdtemp(prefix="showcase19_"))
@@ -123,6 +125,7 @@ class LiveStack:
             run_id=run_id,
             secrets_by_bank={bank: secrets.token_hex(32) for bank in BANKS},
             previously_running=running_services(),
+            console=console,
         )
         atexit.register(stack.stop_sync)
         try:
@@ -149,7 +152,8 @@ class LiveStack:
             f"      DATABASE_URL: {container_database_url}\n"
             f"      REDIS_URL: redis://redis:6379/{REDIS_DATABASE}\n"
             "      DECISION_STAGE_SPANS_ENABLED: \"true\"\n"
-            f"      DPIP_PARTICIPANT_KEY: {dpip_key}\n{secret_lines}"
+            + ("      CONSOLE_API_ENABLED: \"true\"\n" if self.console else "")
+            + f"      DPIP_PARTICIPANT_KEY: {dpip_key}\n{secret_lines}"
             f"    volumes:\n      - {bank_config.as_posix()}:/app/config/bank_api.yaml:ro\n"
             "  outbox-relay:\n    environment:\n"
             f"      DATABASE_URL: {container_database_url}\n      KAFKA_UPI_TOPIC: {TOPIC}\n",
