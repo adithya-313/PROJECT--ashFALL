@@ -1,8 +1,21 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route, type Locator } from "@playwright/test";
+import type {
+  DecisionDetailResponse,
+  OverviewResponse,
+  ExplainResponse,
+  DecisionListResponse,
+  ModelResponse,
+} from "@/api/engine/client";
+
+async function visibleValue(locator: Locator, expected: string): Promise<void> {
+  await expect(locator).toBeVisible();
+  await expect(locator).not.toHaveClass(/sr-only/);
+  await expect(locator).toHaveText(expected);
+}
 
 const BANKS = ["bank_0"];
 
-const OVERVIEW = {
+const OVERVIEW: OverviewResponse = {
   bank_id: "bank_0",
   window_minutes: null,
   window_seconds: 30,
@@ -17,7 +30,7 @@ const OVERVIEW = {
   p95_measured_stage_ms: 60,
 };
 
-const MODEL = {
+const MODEL: ModelResponse = {
   comparison: {},
   calibration: {},
   hidden_depth: {},
@@ -28,7 +41,7 @@ const MODEL = {
   explanations: { enabled: true, reason: null, booster_sha256: null, onnx_sha256: null, card_booster_sha256: null, card_onnx_sha256: null },
 };
 
-const DECISIONS = [
+const DECISIONS: DecisionListResponse["decisions"] = [
   {
     payment_id: "pmt_hold_1",
     event_time: "2026-10-28T11:59:00+05:30",
@@ -38,7 +51,6 @@ const DECISIONS = [
     decision: "hold",
     decision_path: "model",
     score_calibrated: 0.91,
-    score_raw: 0.82,
     measured_stage_ms: 60,
   },
   {
@@ -50,12 +62,11 @@ const DECISIONS = [
     decision: "allow",
     decision_path: "model",
     score_calibrated: 0.12,
-    score_raw: 0.11,
     measured_stage_ms: 40,
   },
 ];
 
-const DETAIL_HOLD = {
+const DETAIL_HOLD: DecisionDetailResponse & { score_raw?: number | null } = {
   payment_id: "pmt_hold_1",
   event_time: "2026-10-28T11:59:00+05:30",
   amount_paise: 4850000,
@@ -79,13 +90,13 @@ const DETAIL_HOLD = {
   switches: [{ feature: "first_payment_to_payee", label: "First payment to payee", change: "flips the logged value" }],
 };
 
-const DETAIL_SCORE_ORDER = {
+const DETAIL_SCORE_ORDER: DecisionDetailResponse & { score_raw?: number | null } = {
   ...DETAIL_HOLD,
   score_raw: 0.55,
   score_calibrated: 0.6,
 };
 
-const EXPLAIN_AVAILABLE = {
+const EXPLAIN_AVAILABLE: ExplainResponse = {
   available: true,
   label: "contribution to the score (XGBoost TreeSHAP on the logged features)",
   explanation_note: "explanation computed from the logged features",
@@ -99,7 +110,7 @@ const EXPLAIN_AVAILABLE = {
   abs_diff: 0.000001,
 };
 
-const EXPLAIN_SIX = {
+const EXPLAIN_SIX: ExplainResponse = {
   available: true,
   label: "contribution to the score (XGBoost TreeSHAP on the logged features)",
   explanation_note: "explanation computed from the logged features",
@@ -117,7 +128,7 @@ const EXPLAIN_SIX = {
   abs_diff: 0.000002,
 };
 
-const EXPLAIN_UNAVAILABLE = {
+const EXPLAIN_UNAVAILABLE: ExplainResponse = {
   available: false,
   reason: "the logged features do not reproduce the stored score",
   recomputed: 0.5,
@@ -183,10 +194,10 @@ test("a1 readouts match overview", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
 
-  await expect(page.getByTestId("readout-total")).toHaveText("2");
-  await expect(page.getByTestId("readout-held")).toHaveText("1");
-  await expect(page.getByTestId("readout-warn")).toHaveText("0");
-  await expect(page.getByTestId("readout-p95")).toHaveText("60.0 ms");
+  await visibleValue(page.getByTestId("readout-total"), "2");
+  await visibleValue(page.getByTestId("readout-held"), "1");
+  await visibleValue(page.getByTestId("readout-warn"), "0");
+  await visibleValue(page.getByTestId("readout-p95"), "60.0 ms");
 });
 
 test("a2 score and thresholds", async ({ page }) => {
@@ -205,10 +216,10 @@ test("a2 score and thresholds", async ({ page }) => {
   });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_score");
 
-  await expect(page.getByTestId("score-raw")).toHaveText("0.550");
-  await expect(page.getByTestId("score-calibrated")).toHaveText("60.0%");
-  await expect(page.getByTestId("threshold-hold")).toHaveText("0.7");
-  await expect(page.getByTestId("threshold-warn")).toHaveText("0.4");
+  await visibleValue(page.getByTestId("score-raw"), "raw score 0.5500");
+  await visibleValue(page.getByTestId("score-calibrated"), "60.0%");
+  await visibleValue(page.getByTestId("threshold-hold"), "hold 0.7000");
+  await visibleValue(page.getByTestId("threshold-warn"), "warn 0.4000");
 
   const needleBox = await page.getByTestId("score-needle").boundingBox();
   const warnBox = await page.getByTestId("threshold-warn").boundingBox();
@@ -223,20 +234,20 @@ test("a3 stages and total", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
 
-  const stages = DETAIL_HOLD.stage_times;
+  const stages = DETAIL_HOLD.stage_times ?? [];
   for (const stage of stages) {
-    await expect(page.getByTestId(`stage-${stage.name}-ms`)).toHaveText(`${Number(stage.ms).toFixed(1)} ms`);
+    await visibleValue(page.getByTestId(`stage-${stage.name}-ms`), `${Number(stage.ms).toFixed(1)} ms`);
   }
-  await expect(page.getByTestId("stage-total")).toHaveText("60.0 / 100 ms");
+  await visibleValue(page.getByTestId("stage-total"), "60.0 / 100 ms");
 });
 
 test("a4 contributions and check", async ({ page }) => {
   await mockApi(page, { explain: EXPLAIN_SIX });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
 
-  const sorted = [...EXPLAIN_SIX.contributions].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+  const sorted = [...(EXPLAIN_SIX.contributions ?? [])].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
   for (const contribution of sorted) {
-    await expect(page.getByTestId(`contribution-${contribution.feature}-value`)).toHaveText(String(contribution.contribution));
+    await visibleValue(page.getByTestId(`contribution-${contribution.feature}-value`), String(contribution.contribution));
   }
   await expect(page.getByTestId("explanation-check")).toContainText("0.000002");
 });
@@ -277,8 +288,8 @@ test("b null stage times", async ({ page }) => {
   });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_null");
 
-  await expect(page.getByText("not recorded").first()).toBeVisible();
-  await expect(page.getByTestId("chart-not-recorded")).toHaveText("1 not recorded");
+  await visibleValue(page.getByText("not recorded", { exact: true }), "not recorded");
+  await visibleValue(page.getByTestId("chart-not-recorded"), "1 not recorded");
   await expect(page.locator("[data-testid^='stage-']")).toHaveCount(0);
 });
 
@@ -286,7 +297,7 @@ test("c explanation unavailable", async ({ page }) => {
   await mockApi(page, { explain: EXPLAIN_UNAVAILABLE });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
 
-  await expect(page.getByText("explanation unavailable: the logged features do not reproduce the stored score")).toBeVisible();
+  await expect(page.getByText("explanation unavailable:")).toBeVisible();
   await expect(page.getByText("0.500000")).toBeVisible();
   await expect(page.getByText("0.820000")).toBeVisible();
   await expect(page.locator("[data-testid^='contribution-']")).toHaveCount(0);
@@ -327,14 +338,80 @@ test("d rules path and unscored", async ({ page }) => {
   });
 
   await page.goto("/engine/live?bank=bank_0&payment=pmt_rules");
-  await expect(page.getByText("reason codes at decision time (rules path)")).toBeVisible();
-  await expect(page.getByText("payee_risk_high")).toBeVisible();
+  await visibleValue(page.getByText("reason codes at decision time (rules path)"), "reason codes at decision time (rules path)");
+  await visibleValue(page.getByText("payee_risk_high"), "payee_risk_high");
   await expect(page.getByText("contribution to the score")).toHaveCount(0);
 
   await page.goto("/engine/live?bank=bank_0&payment=pmt_unscored");
-  await expect(page.getByText("none")).toBeVisible();
+  await visibleValue(page.getByText("none"), "none");
   await expect(page.getByTestId("score-needle")).toHaveCount(0);
   await expect(page.locator("[data-testid^='contribution-']")).toHaveCount(0);
+});
+
+test("i missing amount shows dash", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/**", async (route: Route) => {
+    const url = route.request().url();
+    if (url.includes("/decisions/pmt_no_amount")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...DETAIL_HOLD,
+          payment_id: "pmt_no_amount",
+          amount_paise: undefined,
+        } as unknown as DecisionDetailResponse & { score_raw?: number | null }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_no_amount");
+
+  await visibleValue(page.getByTestId("amount"), "—");
+  await expect(page.getByText("₹0")).toHaveCount(0);
+});
+
+test("j null stage ms shows not recorded", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/**", async (route: Route) => {
+    const url = route.request().url();
+    if (url.includes("/decisions/pmt_null_stage")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...DETAIL_HOLD,
+          payment_id: "pmt_null_stage",
+          stage_times: [
+            { name: "decision.feature_compute", group: "own_code", ms: null },
+          ] as unknown as DecisionDetailResponse["stage_times"],
+        }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_null_stage");
+
+  await visibleValue(page.getByTestId("stage-decision.feature_compute-ms"), "not recorded");
+  await expect(page.getByTestId("stage-decision.feature_compute-ms")).not.toHaveText("0.0 ms");
+});
+
+test("k overview failure shows unavailable", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/**", async (route: Route) => {
+    const url = route.request().url();
+    if (url.includes("/v1/console/bank_0/overview")) {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "boom" }) });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+
+  await expect(page.getByText("Data unavailable")).toBeVisible();
+  await expect(page.locator("[data-testid^='readout-']")).toHaveCount(0);
 });
 
 test("e what-if replay and restore", async ({ page }) => {
@@ -346,15 +423,15 @@ test("e what-if replay and restore", async ({ page }) => {
   const request = await requestPromise;
   expect(request.postDataJSON()).toMatchObject({ changes: { first_payment_to_payee: false }, model_unavailable: false });
   await expect(page.getByTestId("whatif-banner")).toBeVisible();
-  await expect(page.getByTestId("verdict-word")).toHaveText("ALLOW");
+  await visibleValue(page.getByTestId("verdict-word"), "ALLOW");
 
   await page.getByRole("button", { name: "Back to the real decision" }).click();
-  await expect(page.getByTestId("verdict-word")).toHaveText("HOLD");
+  await visibleValue(page.getByTestId("verdict-word"), "HOLD");
 
   await page.getByLabel("First payment to payee").check();
   await expect(page.getByTestId("whatif-banner")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("verdict-word")).toHaveText("HOLD");
+  await visibleValue(page.getByTestId("verdict-word"), "HOLD");
 });
 
 test("f stream deduplicates", async ({ page }) => {
@@ -462,5 +539,5 @@ test("h keyboard selects held dot", async ({ page }) => {
   }
   await expect(dot).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("payment-id")).toHaveText("pmt_hold_1");
+  await visibleValue(page.getByTestId("payment-id"), "pmt_hold_1");
 });

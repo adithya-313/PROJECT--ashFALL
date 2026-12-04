@@ -30,8 +30,8 @@ export function ScoreSection({ displayDetail, thresholds }: ScoreSectionProps) {
   return (
     <section className="rounded-panel border border-line bg-panel p-4">
       <p className="text-xs font-semibold text-label">02 RISK SCORE</p>
-      <p className="sr-only" data-testid="score-raw">
-        {formatRawScore(rawScore)}
+      <p className="mt-2 text-sm text-ink" data-testid="score-raw">
+        raw score {formatRawScore(rawScore)}
       </p>
       <div className="relative mt-3 h-3 rounded-full bg-raised">
         {thresholds !== undefined ? (
@@ -42,7 +42,9 @@ export function ScoreSection({ displayDetail, thresholds }: ScoreSectionProps) {
               title={String(thresholds.warn)}
               data-testid="threshold-warn"
             >
-              <span className="sr-only">{thresholds.warn}</span>
+              <span className="absolute left-1 top-4 whitespace-nowrap text-xs text-amber">
+                warn {thresholds.warn.toFixed(4)}
+              </span>
             </span>
             <span
               className="absolute top-0 h-3 w-0.5 bg-ember"
@@ -50,7 +52,9 @@ export function ScoreSection({ displayDetail, thresholds }: ScoreSectionProps) {
               title={String(thresholds.hold)}
               data-testid="threshold-hold"
             >
-              <span className="sr-only">{thresholds.hold}</span>
+              <span className="absolute left-1 top-4 whitespace-nowrap text-xs text-ember">
+                hold {thresholds.hold.toFixed(4)}
+              </span>
             </span>
           </>
         ) : null}
