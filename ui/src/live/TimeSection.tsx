@@ -26,7 +26,7 @@ export function TimeSection({ detail }: TimeSectionProps) {
       <p className="text-xs font-semibold text-label">04 WHERE THE TIME WENT</p>
       <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-raised">
         {stages.map((stage) => {
-          const width = total > 0 ? (stage.ms / total) * 100 : 0;
+          const width = total > 0 && stage.ms != null ? (stage.ms / total) * 100 : 0;
           const className = stage.group === "waiting_on_others" ? "h-3 bg-muted/40" : "h-3 bg-ember";
           return <div key={stage.name} title={`${stage.name}: ${stage.ms} ms`} style={{ width: `${width}%` }} className={className} />;
         })}
@@ -36,7 +36,7 @@ export function TimeSection({ detail }: TimeSectionProps) {
           <li key={stage.name} className="flex justify-between">
             <span>{stage.name}</span>
             <span className="font-mono" data-testid={`stage-${stage.name}-ms`}>
-              {Number(stage.ms ?? 0).toFixed(1)} ms
+              {stage.ms == null ? "not recorded" : `${Number(stage.ms).toFixed(1)} ms`}
             </span>
           </li>
         ))}

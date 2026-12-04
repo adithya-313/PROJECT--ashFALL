@@ -34,7 +34,7 @@ export function AnswerSection({ displayDetail, isWhatIf, onRestore }: AnswerSect
       <p className={`mt-2 font-display text-2xl ${verdictColour(decision)}`} data-testid="verdict-word">
         {displayDetail.decision?.toUpperCase() ?? "—"}
       </p>
-      <p className="mt-1 font-mono text-sm text-ink">{formatAmount(displayDetail.amount_paise ?? 0)}</p>
+      <p className="mt-1 font-mono text-sm text-ink" data-testid="amount">{formatAmount(displayDetail.amount_paise)}</p>
       <p className="mt-1 font-mono text-xs text-muted" data-testid="payment-id">
         {displayDetail.payment_id ?? "—"}
       </p>

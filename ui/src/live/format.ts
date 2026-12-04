@@ -15,7 +15,7 @@ export function formatAmount(amountPaise: number | null | undefined): string {
 /** Formats a percentage of total decisions, or "0.0" when there are none. */
 export function formatPercent(part: number, total: number): string {
   if (total <= 0) {
-    return "0.0";
+    return "—";
   }
   return ((part / total) * 100).toFixed(1);
 }
@@ -33,7 +33,7 @@ export function formatRawScore(value: number | null | undefined): string {
   if (value == null) {
     return "—";
   }
-  return Number(value).toFixed(3);
+  return Number(value).toFixed(4);
 }
 
 /** Formats a calibrated probability for display. */

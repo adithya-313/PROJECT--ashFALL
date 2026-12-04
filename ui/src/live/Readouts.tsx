@@ -32,16 +32,16 @@ function ReadoutCard({ label, value, note, colour, testId }: ReadoutCardProps) {
 
 function heldPercent(overview: LiveOverview | null): string {
   if (overview === null || overview.total == null || overview.total <= 0) {
-    return "0.0";
+    return "—";
   }
-  return formatPercent(overview.hold ?? 0, overview.total);
+  return formatPercent(overview.hold, overview.total);
 }
 
 function warnedPercent(overview: LiveOverview | null): string {
   if (overview === null || overview.total == null || overview.total <= 0) {
-    return "0.0";
+    return "—";
   }
-  return formatPercent(overview.warn ?? 0, overview.total);
+  return formatPercent(overview.warn, overview.total);
 }
 
 function p95Text(overview: LiveOverview | null): string {
@@ -52,29 +52,29 @@ function p95Text(overview: LiveOverview | null): string {
 }
 
 export function Readouts({ overview, windowSeconds }: ReadoutsProps) {
-  const total = overview?.total ?? 0;
-  const held = overview?.hold ?? 0;
-  const warned = overview?.warn ?? 0;
+  const total = overview?.total;
+  const held = overview?.hold;
+  const warned = overview?.warn;
 
   return (
     <div className="mb-6 grid grid-cols-4 gap-3">
       <ReadoutCard
         label="Payments decided"
-        value={total}
+        value={total ?? "—"}
         note={`in the last ${windowSeconds} s`}
         colour="border-blue"
         testId="readout-total"
       />
       <ReadoutCard
         label="Held"
-        value={held}
+        value={held ?? "—"}
         note={`${heldPercent(overview)}% of total`}
         colour="border-ember"
         testId="readout-held"
       />
       <ReadoutCard
         label="Warned"
-        value={warned}
+        value={warned ?? "—"}
         note={`${warnedPercent(overview)}% of total`}
         colour="border-amber"
         testId="readout-warn"

@@ -41,10 +41,8 @@ function ModelReasons({ explain, explainLoading }: { explain: ExplainResponse | 
             <div className="flex justify-between">
               <span className="text-ink">{contribution.feature}</span>
               <span className="font-mono text-muted">
-                {String(contribution.value ?? "—")} · {contribution.contribution}
-                <span className="sr-only" data-testid={`contribution-${contribution.feature}-value`}>
-                  {contribution.contribution}
-                </span>
+                {String(contribution.value ?? "—")} ·{" "}
+                <span data-testid={`contribution-${contribution.feature}-value`}>{contribution.contribution}</span>
               </span>
             </div>
             <div className="mt-1 h-2 rounded-full bg-raised">
