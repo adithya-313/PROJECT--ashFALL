@@ -8,6 +8,8 @@ import { useSearchParams } from "react-router";
 
 import { PageHeading } from "@/components/PageHeading";
 import { Empty } from "@/components/states/Empty";
+import { Loading } from "@/components/states/Loading";
+import { Unavailable } from "@/components/states/Unavailable";
 import { useBank } from "@/context/BankContext";
 import {
   fetchDecision,
@@ -99,7 +101,7 @@ function formatRelative(eventTime: string, newestTime: number): string {
 }
 
 export function LivePage() {
-  const { bank } = useBank();
+  const { bank, banks } = useBank();
   const [searchParams, setSearchParams] = useSearchParams();
   const paymentFromUrl = searchParams.get("payment");
 
@@ -113,6 +115,8 @@ export function LivePage() {
   const [explainLoading, setExplainLoading] = useState(false);
   const [heldDecisions, setHeldDecisions] = useState<Decision[]>([]);
   const [heldBefore, setHeldBefore] = useState<string | null>(null);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [dataError, setDataError] = useState(false);
   const [whatIfResult, setWhatIfResult] = useState<WhatIfResponse | null>(null);
   const [activeSwitches, setActiveSwitches] = useState<Set<string>>(new Set());
   const [rateLimitMessage, setRateLimitMessage] = useState<string | null>(null);
@@ -135,16 +139,46 @@ export function LivePage() {
   // Load overview, decisions and model whenever the bank or window changes.
   useEffect(() => {
     const controller = new AbortController();
-    fetchOverview(bank, windowSeconds, controller.signal)
-      .then((data) => setOverview(data as unknown as Overview))
-      .catch(() => setOverview(null));
-    fetchDecisions(bank, undefined, controller.signal)
-      .then((data) => setDecisions(data.decisions as unknown as Decision[]))
-      .catch(() => setDecisions([]));
-    fetchModelPage(controller.signal)
-      .then((data) => setModel(data as unknown as ModelPage))
-      .catch(() => setModel(null));
-    return () => controller.abort();
+    let cancelled = false;
+    setOverview(null);
+    setDecisions([]);
+    setModel(null);
+    setDataLoading(true);
+    setDataError(false);
+
+    async function load(): Promise<void> {
+      try {
+        const [overviewData, decisionsData, modelData] = await Promise.all([
+          fetchOverview(bank, windowSeconds, controller.signal),
+          fetchDecisions(bank, { limit: 100 }, controller.signal),
+          fetchModelPage(controller.signal),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        setOverview(overviewData as unknown as Overview);
+        setDecisions((decisionsData.decisions ?? []) as unknown as Decision[]);
+        setModel(modelData as unknown as ModelPage);
+      } catch {
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+        setDataError(true);
+        setOverview(null);
+        setDecisions([]);
+        setModel(null);
+      } finally {
+        if (!cancelled) {
+          setDataLoading(false);
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [bank, windowSeconds]);
 
   // Stream new decisions.
@@ -169,7 +203,7 @@ export function LivePage() {
     const controller = new AbortController();
     fetchDecisions(bank, { decision: "hold", limit: 4, before: heldBefore ?? undefined }, controller.signal)
       .then((data) => {
-        const incoming = data.decisions as unknown as Decision[];
+        const incoming = (data.decisions ?? []) as unknown as Decision[];
         setHeldDecisions((previous) =>
           heldBefore === null ? incoming : [...previous, ...incoming],
         );
@@ -384,11 +418,29 @@ export function LivePage() {
         : ({ ...detail, ...whatIfResult.replayed } as DecisionDetailResponse);
   const isWhatIf = whatIfResult !== null;
 
-  if (decisions.length === 0 && overview !== null && overview.total === 0) {
+  if (banks.kind === "loading" || dataLoading) {
     return (
       <article>
         <PageHeading title="Live decisions" description="The bank's newest decisions as they arrive." />
-        <Empty title="No decisions yet" message="This bank has no stored decisions. The feed fills as the simulator writes them." />
+        <Loading label="decisions" />
+      </article>
+    );
+  }
+
+  if (banks.kind === "unavailable" || dataError) {
+    return (
+      <article>
+        <PageHeading title="Live decisions" description="The bank's newest decisions as they arrive." />
+        <Unavailable />
+      </article>
+    );
+  }
+
+  if (decisions.length === 0) {
+    return (
+      <article>
+        <PageHeading title="Live decisions" description="The bank's newest decisions as they arrive." />
+        <Empty title="No decisions yet" message="This bank has no stored decisions in the window." />
       </article>
     );
   }
@@ -518,10 +570,10 @@ export function LivePage() {
                       <td className="px-3 py-2 text-ink">{formatRupees(item.amount_paise)}</td>
                       <td className="px-3 py-2 text-muted">{item.receiver_vpa ?? "—"}</td>
                       <td className="px-3 py-2 font-mono text-ink">
-                        {item.score_raw === null || item.score_raw === undefined ? "—" : Number(item.score_raw).toFixed(3)}
+                        {item.score_raw == null ? "—" : Number(item.score_raw).toFixed(3)}
                       </td>
                       <td className="px-3 py-2 text-muted">
-                        {item.measured_stage_ms === null ? "not recorded" : `${item.measured_stage_ms.toFixed(1)} ms`}
+                        {item.measured_stage_ms == null ? "not recorded" : `${Number(item.measured_stage_ms).toFixed(1)} ms`}
                       </td>
                     </tr>
                   ))}
@@ -552,13 +604,13 @@ export function LivePage() {
               {/* 01 */}
               <section className="rounded-panel border border-line bg-panel p-4">
                 <p className="text-xs font-semibold text-label">01 THE ANSWER</p>
-                <p className={`mt-2 font-display text-2xl ${VERDICT_COLOUR[displayDetail!.decision] ?? "text-ink"}`}>
-                  {displayDetail!.decision.toUpperCase()}
+                <p className={`mt-2 font-display text-2xl ${VERDICT_COLOUR[displayDetail!.decision ?? ""] ?? "text-ink"}`}>
+                  {displayDetail!.decision?.toUpperCase() ?? "—"}
                 </p>
-                <p className="mt-1 font-mono text-sm text-ink">{formatRupees(displayDetail!.amount_paise)}</p>
-                <p className="mt-1 font-mono text-xs text-muted">{displayDetail!.payment_id}</p>
+                <p className="mt-1 font-mono text-sm text-ink">{formatRupees(displayDetail!.amount_paise ?? 0)}</p>
+                <p className="mt-1 font-mono text-xs text-muted">{displayDetail!.payment_id ?? "—"}</p>
                 <p className="mt-2 text-sm text-muted">
-                  {verdictSentence(displayDetail!.decision, displayDetail!.decision_path, displayDetail!.fallback_reason)}
+                  {verdictSentence(displayDetail!.decision ?? "unscored", displayDetail!.decision_path, displayDetail!.fallback_reason)}
                 </p>
                 {isWhatIf ? (
                   <div className="mt-3 rounded-control border border-amber bg-amber/10 p-2 text-xs text-amber">
@@ -617,7 +669,7 @@ export function LivePage() {
                     </div>
                     <p className="mt-2 text-sm text-ink">
                       calibrated probability{" "}
-                      {displayDetail!.score_calibrated === null || displayDetail!.score_calibrated === undefined
+                      {displayDetail!.score_calibrated == null
                         ? "—"
                         : `${(displayDetail!.score_calibrated * 100).toFixed(1)}%`}
                     </p>
@@ -642,7 +694,9 @@ export function LivePage() {
                           <div key={contribution.feature} className="text-xs">
                             <div className="flex justify-between">
                               <span className="text-ink">{contribution.feature}</span>
-                              <span className="font-mono text-muted">{String(contribution.value ?? "—")}</span>
+                              <span className="font-mono text-muted">
+                                {String(contribution.value ?? "—")} · {contribution.contribution}
+                              </span>
                             </div>
                             <div className="mt-1 h-2 rounded-full bg-raised">
                               <div
@@ -678,7 +732,7 @@ export function LivePage() {
                 ) : (
                   <p className="mt-2 text-sm text-muted">none</p>
                 )}
-                {model !== null && !model.explanations.enabled && detail.decision_path === "model" ? (
+                {model !== null && model.explanations?.enabled === false && detail.decision_path === "model" ? (
                   <p className="mt-2 text-xs text-muted">Explanations disabled: {model.explanations.reason}</p>
                 ) : null}
               </section>
@@ -709,12 +763,12 @@ export function LivePage() {
                       {(detail.stage_times ?? []).map((stage) => (
                         <li key={stage.name} className="flex justify-between">
                           <span>{stage.name}</span>
-                          <span className="font-mono">{stage.ms.toFixed(1)} ms</span>
+                          <span className="font-mono">{Number(stage.ms ?? 0).toFixed(1)} ms</span>
                         </li>
                       ))}
                     </ul>
                     <p className="mt-2 text-sm text-ink">
-                      {detail.measured_stage_ms.toFixed(1)} / 100 ms
+                      {detail.measured_stage_ms == null ? "not recorded" : `${Number(detail.measured_stage_ms).toFixed(1)} / 100 ms`}
                     </p>
                   </>
                 )}
