@@ -179,6 +179,11 @@ def include_console_routes(app: fastapi.FastAPI) -> None:
     localhost. They are therefore gated behind config.console_api_enabled and never mounted in a normal
     deployment.
     """
+    # The normal API never mounts the console, so it must never hash model files or load xgboost: run the
+    # startup check only here, where the console routes are actually being mounted.
+    from api.v1 import console_explain
+
+    console_explain.init_explanations()
     app.include_router(console_router)
 
 

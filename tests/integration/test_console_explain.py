@@ -215,6 +215,7 @@ async def test_cross_bank_returns_404(env):
 
 @pytest.mark.ml
 async def test_altered_feature_returns_unavailable_with_both_numbers(env):
+    console_explain.init_explanations()
     # Seed a logged row whose stored score matches the real booster, then alter one feature value.
     import numpy as np
     import xgboost as xgb
@@ -565,4 +566,40 @@ async def test_rate_limit_shared_between_what_if_and_explain(env, monkeypatch: p
         results.append(r.status_code)
     assert results[-1] == 429
     assert all(code != 429 for code in results[:-1])
+
+
+def test_importing_api_main_with_console_off_does_not_init(monkeypatch: pytest.MonkeyPatch):
+    """Importing api.main with the console switched off leaves explanations uninitialised and never hashes the booster."""
+    import importlib
+
+    import api.v1.console_explain as console_explain_mod
+    from core.config import config
+
+    console_explain_mod._BOOSTER = None
+    console_explain_mod._STATUS = console_explain_mod.ExplanationStatus(
+        enabled=False,
+        reason="not initialized",
+        booster_sha256=None,
+        onnx_sha256=None,
+        card_booster_sha256=None,
+        card_onnx_sha256=None,
+        booster=None,
+    )
+
+    calls: list = []
+    original = console_explain_mod._sha256_file
+
+    def fake(path):
+        calls.append(path)
+        return original(path)
+
+    monkeypatch.setattr(console_explain_mod, "_sha256_file", fake)
+    monkeypatch.setattr(config, "console_api_enabled", False, raising=False)
+
+    import api.main
+
+    importlib.reload(api.main)
+
+    assert console_explain_mod.get_explanation_status()["reason"] == "not initialized"
+    assert calls == []
 
