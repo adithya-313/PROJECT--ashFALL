@@ -43,14 +43,14 @@ async def main() -> None:
         try:
             decisions = len(state["report"].output.result.planned_payment_ids)
         except Exception:
-            decisions = "unknown"
+            decisions = "unknown"  # type: ignore[assignment]
         print(f"Overview decisions: {decisions}")
         while True:
             await asyncio.sleep(3600)
     except KeyboardInterrupt:
         print("Stopping console demo...")
     finally:
-        LiveStack.start = original_start
+        LiveStack.start = original_start  # type: ignore[method-assign]
         if testbed is not None and testbed.poll() is None:
             testbed.terminate()
             try:

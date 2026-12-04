@@ -1,6 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Route } from "@playwright/test";
 
-async function visibleValue(locator: any, expected: string) {
+async function visibleValue(locator: Locator, expected: string) {
   await expect(locator).toBeVisible();
   await expect(locator).toHaveText(expected);
 }
