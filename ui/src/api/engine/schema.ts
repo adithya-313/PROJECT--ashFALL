@@ -495,7 +495,9 @@ export interface components {
             /** Warn */
             warn: number;
             /** Window Minutes */
-            window_minutes: number;
+            window_minutes?: number | null;
+            /** Window Seconds */
+            window_seconds?: number | null;
         };
         /**
          * StageTime
@@ -824,8 +826,10 @@ export interface operations {
     read_overview_v1_console__bank_id__overview_get: {
         parameters: {
             query?: {
-                /** @description How far back from the newest decision to count. */
-                minutes?: number;
+                /** @description How far back from the newest decision to count, in minutes. */
+                minutes?: number | null;
+                /** @description How far back from the newest decision to count, in seconds. */
+                window_seconds?: number | null;
             };
             header?: never;
             path: {

@@ -75,7 +75,12 @@ async def read_banks() -> BanksResponse:
 async def read_overview(
     bank_id: str,
     request: Request,
-    minutes: int = Query(30, ge=1, le=1440, description="How far back from the newest decision to count."),
+    minutes: int | None = Query(
+        None, ge=1, le=1440, description="How far back from the newest decision to count, in minutes."
+    ),
+    window_seconds: int | None = Query(
+        None, ge=10, le=86400, description="How far back from the newest decision to count, in seconds."
+    ),
 ) -> OverviewResponse:
     """
     Returns counts of the bank's decisions by answer inside a window, how many of them have stage times
@@ -84,11 +89,13 @@ async def read_overview(
     The window is counted back from the bank's newest stored decision, so the demo shows its recorded run; see
     get_overview() for why the wall clock is not used. Unknown bank -> 404.
     """
+    if minutes is not None and window_seconds is not None:
+        raise ApiError(422, "invalid_window", "Pass either minutes or window_seconds, not both")
     require_known_bank(bank_id)
     pool: asyncpg.Pool = request.app.state.db_pool
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
-            return await get_overview(scoped, bank_id, minutes)
+            return await get_overview(scoped, bank_id, minutes, window_seconds)
 
 
 @router.get("/{bank_id}/decisions", response_model=DecisionList)
