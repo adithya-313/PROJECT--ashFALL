@@ -1,5 +1,4 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { join } from "node:path";
 
 const BANKS = ["bank_0"];
 
@@ -80,6 +79,12 @@ const DETAIL_HOLD = {
   switches: [{ feature: "first_payment_to_payee", label: "First payment to payee", change: "flips the logged value" }],
 };
 
+const DETAIL_SCORE_ORDER = {
+  ...DETAIL_HOLD,
+  score_raw: 0.55,
+  score_calibrated: 0.6,
+};
+
 const EXPLAIN_AVAILABLE = {
   available: true,
   label: "contribution to the score (XGBoost TreeSHAP on the logged features)",
@@ -92,6 +97,24 @@ const EXPLAIN_AVAILABLE = {
   recomputed: 0.82,
   stored: 0.82,
   abs_diff: 0.000001,
+};
+
+const EXPLAIN_SIX = {
+  available: true,
+  label: "contribution to the score (XGBoost TreeSHAP on the logged features)",
+  explanation_note: "explanation computed from the logged features",
+  bias: 0.1,
+  contributions: [
+    { feature: "f_small", value: 1, contribution: 0.1 },
+    { feature: "f_big_neg", value: 2, contribution: -0.9 },
+    { feature: "f_mid", value: 3, contribution: 0.3 },
+    { feature: "f_small_neg", value: 4, contribution: -0.2 },
+    { feature: "f_large", value: 5, contribution: 0.5 },
+    { feature: "f_mid_neg", value: 6, contribution: -0.4 },
+  ],
+  recomputed: 0.82,
+  stored: 0.82,
+  abs_diff: 0.000002,
 };
 
 const EXPLAIN_UNAVAILABLE = {
@@ -140,6 +163,10 @@ function mockApi(page: Page, options?: { decisions?: unknown[]; explain?: unknow
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DETAIL_HOLD) });
       return;
     }
+    if (url.includes("/decisions/pmt_score")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...DETAIL_SCORE_ORDER, payment_id: "pmt_score" }) });
+      return;
+    }
     if (url.includes("decision=hold")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bank_id: "bank_0", limit: 4, before: null, decisions: [DECISIONS[0]] }) });
       return;
@@ -152,25 +179,71 @@ function mockApi(page: Page, options?: { decisions?: unknown[]; explain?: unknow
   });
 }
 
-test("live consistency and edge cases", async ({ page }) => {
+test("a1 readouts match overview", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
 
-  // (a) consistency: verdict, calibrated %, stage names/ms, measured total, contribution values.
-  await expect(page.getByText("HOLD", { exact: true })).toBeVisible();
-  await expect(page.getByText("91.0%")).toBeVisible();
-  await expect(page.getByText("decision.registry_wait")).toBeVisible();
-  await expect(page.getByText("60.0 / 100 ms")).toBeVisible();
-  await expect(page.getByText("0.5")).toBeVisible();
-  await expect(page.getByText("0.7")).toBeVisible(); // threshold label
+  await expect(page.getByTestId("readout-total")).toHaveText("2");
+  await expect(page.getByTestId("readout-held")).toHaveText("1");
+  await expect(page.getByTestId("readout-warn")).toHaveText("0");
+  await expect(page.getByTestId("readout-p95")).toHaveText("60.0 ms");
+});
 
-  // readouts equal overview JSON
-  await expect(page.getByText("2", { exact: true }).first()).toBeVisible();
+test("a2 score and thresholds", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/**", async (route: Route) => {
+    const url = route.request().url();
+    if (url.includes("/decisions/pmt_score")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...DETAIL_SCORE_ORDER, payment_id: "pmt_score" }) });
+      return;
+    }
+    if (url.includes("/decisions/pmt_hold_1")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DETAIL_HOLD) });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_score");
 
-  await page.screenshot({ path: join("test-results", "live", "a-consistency.png"), fullPage: true });
+  await expect(page.getByTestId("score-raw")).toHaveText("0.550");
+  await expect(page.getByTestId("score-calibrated")).toHaveText("60.0%");
+  await expect(page.getByTestId("threshold-hold")).toHaveText("0.7");
+  await expect(page.getByTestId("threshold-warn")).toHaveText("0.4");
 
-  // (b) null stage_times
-  await page.route("**/api/**", async (route) => {
+  const needleBox = await page.getByTestId("score-needle").boundingBox();
+  const warnBox = await page.getByTestId("threshold-warn").boundingBox();
+  const holdBox = await page.getByTestId("threshold-hold").boundingBox();
+  if (needleBox !== null && warnBox !== null && holdBox !== null) {
+    expect(needleBox.x).toBeGreaterThan(warnBox.x);
+    expect(needleBox.x).toBeLessThan(holdBox.x);
+  }
+});
+
+test("a3 stages and total", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+
+  const stages = DETAIL_HOLD.stage_times;
+  for (const stage of stages) {
+    await expect(page.getByTestId(`stage-${stage.name}-ms`)).toHaveText(`${Number(stage.ms).toFixed(1)} ms`);
+  }
+  await expect(page.getByTestId("stage-total")).toHaveText("60.0 / 100 ms");
+});
+
+test("a4 contributions and check", async ({ page }) => {
+  await mockApi(page, { explain: EXPLAIN_SIX });
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+
+  const sorted = [...EXPLAIN_SIX.contributions].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+  for (const contribution of sorted) {
+    await expect(page.getByTestId(`contribution-${contribution.feature}-value`)).toHaveText(String(contribution.contribution));
+  }
+  await expect(page.getByTestId("explanation-check")).toContainText("0.000002");
+});
+
+test("b null stage times", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
     if (url.includes("/decisions/pmt_null")) {
       await route.fulfill({
@@ -180,7 +253,6 @@ test("live consistency and edge cases", async ({ page }) => {
       });
       return;
     }
-    // fall through by re-invoking? Simpler: handle banks/overview/model
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
       return;
@@ -193,7 +265,7 @@ test("live consistency and edge cases", async ({ page }) => {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...OVERVIEW, not_recorded: 1 }) });
       return;
     }
-    if (url.includes("/decisions?decision=hold")) {
+    if (url.includes("decision=hold")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bank_id: "bank_0", limit: 4, before: null, decisions: [] }) });
       return;
     }
@@ -204,20 +276,24 @@ test("live consistency and edge cases", async ({ page }) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
   });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_null");
-  await expect(page.getByText("not recorded").first()).toBeVisible();
-  await expect(page.getByText("1 not recorded")).toBeVisible();
-  await page.screenshot({ path: join("test-results", "live", "b-null.png"), fullPage: true });
 
-  // (c) explain unavailable
+  await expect(page.getByText("not recorded").first()).toBeVisible();
+  await expect(page.getByTestId("chart-not-recorded")).toHaveText("1 not recorded");
+  await expect(page.locator("[data-testid^='stage-']")).toHaveCount(0);
+});
+
+test("c explanation unavailable", async ({ page }) => {
   await mockApi(page, { explain: EXPLAIN_UNAVAILABLE });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
-  await expect(page.getByText("explanation unavailable")).toBeVisible();
-  await expect(page.getByText("the logged features do not reproduce the stored score")).toBeVisible();
-  await page.screenshot({ path: join("test-results", "live", "c-explain-unavailable.png"), fullPage: true });
 
-  // (d) rules-path and unscored
-  const rulesDetail = { ...DETAIL_HOLD, decision_path: "rules", reason_codes: ["payee_risk_high"] };
-  await page.route("**/api/**", async (route) => {
+  await expect(page.getByText("explanation unavailable: the logged features do not reproduce the stored score")).toBeVisible();
+  await expect(page.getByText("0.500000")).toBeVisible();
+  await expect(page.getByText("0.820000")).toBeVisible();
+  await expect(page.locator("[data-testid^='contribution-']")).toHaveCount(0);
+});
+
+test("d rules path and unscored", async ({ page }) => {
+  await page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
@@ -232,11 +308,11 @@ test("live consistency and edge cases", async ({ page }) => {
       return;
     }
     if (url.includes("/decisions/pmt_rules")) {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...rulesDetail, payment_id: "pmt_rules" }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...DETAIL_HOLD, payment_id: "pmt_rules", decision_path: "rules", reason_codes: ["payee_risk_high"], score_raw: null, score_calibrated: null }) });
       return;
     }
     if (url.includes("/decisions/pmt_unscored")) {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...DETAIL_HOLD, payment_id: "pmt_unscored", decision: "unscored", decision_path: "unscored", score_calibrated: null, reason_codes: null }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...DETAIL_HOLD, payment_id: "pmt_unscored", decision: "unscored", decision_path: "unscored", score_raw: null, score_calibrated: null, reason_codes: null }) });
       return;
     }
     if (url.includes("decision=hold")) {
@@ -249,27 +325,40 @@ test("live consistency and edge cases", async ({ page }) => {
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
   });
+
   await page.goto("/engine/live?bank=bank_0&payment=pmt_rules");
   await expect(page.getByText("reason codes at decision time (rules path)")).toBeVisible();
   await expect(page.getByText("payee_risk_high")).toBeVisible();
+  await expect(page.getByText("contribution to the score")).toHaveCount(0);
+
   await page.goto("/engine/live?bank=bank_0&payment=pmt_unscored");
   await expect(page.getByText("none")).toBeVisible();
+  await expect(page.getByTestId("score-needle")).toHaveCount(0);
+  await expect(page.locator("[data-testid^='contribution-']")).toHaveCount(0);
+});
 
-  // (e) what-if
+test("e what-if replay and restore", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+
   const requestPromise = page.waitForRequest((request) => request.url().includes("/what-if"));
   await page.getByLabel("First payment to payee").check();
   const request = await requestPromise;
   expect(request.postDataJSON()).toMatchObject({ changes: { first_payment_to_payee: false }, model_unavailable: false });
-  await expect(page.getByText("WHAT-IF PREVIEW")).toBeVisible();
-  await expect(page.getByText("ALLOW", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Back to the real decision" }).click();
-  await expect(page.getByText("HOLD", { exact: true })).toBeVisible();
-  await page.screenshot({ path: join("test-results", "live", "e-whatif.png"), fullPage: true });
+  await expect(page.getByTestId("whatif-banner")).toBeVisible();
+  await expect(page.getByTestId("verdict-word")).toHaveText("ALLOW");
 
-  // (f) stream
-  await page.route("**/api/**", async (route) => {
+  await page.getByRole("button", { name: "Back to the real decision" }).click();
+  await expect(page.getByTestId("verdict-word")).toHaveText("HOLD");
+
+  await page.getByLabel("First payment to payee").check();
+  await expect(page.getByTestId("whatif-banner")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("verdict-word")).toHaveText("HOLD");
+});
+
+test("f stream deduplicates", async ({ page }) => {
+  await page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
     if (url.includes("/stream")) {
       await route.fulfill({
@@ -301,10 +390,12 @@ test("live consistency and edge cases", async ({ page }) => {
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
   });
-  await page.goto("/engine/live?bank=bank_0");
-  await expect(page.locator("table tbody tr")).toHaveCount(1);
 
-  // (g) large data
+  await page.goto("/engine/live?bank=bank_0");
+  await expect(page.getByTestId("held-row-pmt_stream_1")).toHaveCount(1);
+});
+
+test("g large data and show more", async ({ page }) => {
   const largeDecisions = Array.from({ length: 5000 }, (_, index) => ({
     payment_id: `pmt_large_${index}`,
     event_time: "2026-10-28T11:59:00+05:30",
@@ -316,7 +407,8 @@ test("live consistency and edge cases", async ({ page }) => {
     score_calibrated: 0.1,
     measured_stage_ms: 10,
   }));
-  await page.route("**/api/**", async (route) => {
+
+  await page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
@@ -331,7 +423,12 @@ test("live consistency and edge cases", async ({ page }) => {
       return;
     }
     if (url.includes("decision=hold")) {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bank_id: "bank_0", limit: 4, before: null, decisions: [DECISIONS[0]] }) });
+      const before = new URL(url).searchParams.get("before");
+      if (before === null) {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bank_id: "bank_0", limit: 4, before: null, decisions: [DECISIONS[0]] }) });
+      } else {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ bank_id: "bank_0", limit: 4, before, decisions: [{ ...DECISIONS[0], payment_id: "pmt_hold_2" }] }) });
+      }
       return;
     }
     if (url.includes("/decisions")) {
@@ -340,20 +437,30 @@ test("live consistency and edge cases", async ({ page }) => {
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
   });
-  await page.goto("/engine/live?bank=bank_0");
-  const chartBox = await page.locator("canvas").boundingBox();
-  const viewport = page.viewportSize();
-  if (chartBox !== null && viewport !== null) {
-    expect(chartBox.x + chartBox.width).toBeLessThanOrEqual(viewport.width + 1);
-  }
-  await page.getByRole("button", { name: "Show more" }).click();
-  await page.screenshot({ path: join("test-results", "live", "g-large.png"), fullPage: true });
 
-  // (h) keyboard
+  await page.goto("/engine/live?bank=bank_0");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  expect(overflow).toBe(true);
+
+  const requestPromise = page.waitForRequest((request) => request.url().includes("decision=hold") && request.url().includes("before="));
+  await page.getByRole("button", { name: "Show more" }).click();
+  const request = await requestPromise;
+  expect(request.url()).toContain("before=");
+  await expect(page.getByTestId("held-row-pmt_hold_2")).toBeVisible();
+});
+
+test("h keyboard selects held dot", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+
   const dot = page.getByRole("button", { name: /Explain held payment/ }).first();
-  await dot.focus();
+  for (let index = 0; index < 50; index += 1) {
+    if (await dot.evaluate((element) => element === document.activeElement)) {
+      break;
+    }
+    await page.keyboard.press("Tab");
+  }
+  await expect(dot).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("pmt_hold_1")).toBeVisible();
+  await expect(page.getByTestId("payment-id")).toHaveText("pmt_hold_1");
 });
