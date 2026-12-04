@@ -120,6 +120,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/decisions/{payment_id}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain Decision
+         * @description Explain one model decision with XGBoost TreeSHAP on the logged features.
+         */
+        post: operations["explain_decision_v1_console__bank_id__decisions__payment_id__explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decisions/{payment_id}/what-if": {
         parameters: {
             query?: never;
@@ -290,6 +310,8 @@ export interface components {
              * @enum {string}
              */
             mode: "shadow" | "live";
+            /** Model Features */
+            model_features?: string[] | null;
             /** Payment Id */
             payment_id: string;
             /** Reason Codes */
@@ -302,6 +324,8 @@ export interface components {
             sender_account_id: string;
             /** Stage Times */
             stage_times: components["schemas"]["StageTime"][] | null;
+            /** Switches */
+            switches?: components["schemas"]["WhatIfSwitch"][] | null;
         };
         /**
          * DecisionList
@@ -344,6 +368,42 @@ export interface components {
             /** Sender Account Id */
             sender_account_id: string;
         };
+        /**
+         * ExplainContribution
+         * @description One feature's contribution to a model decision's score, in margin (log-odds) units.
+         */
+        ExplainContribution: {
+            /** Contribution */
+            contribution: number;
+            /** Feature */
+            feature: string;
+            /** Value */
+            value: unknown;
+        };
+        /**
+         * ExplainResponse
+         * @description The result of explaining one model decision with XGBoost TreeSHAP.
+         */
+        ExplainResponse: {
+            /** Abs Diff */
+            abs_diff?: number | null;
+            /** Available */
+            available: boolean;
+            /** Bias */
+            bias?: number | null;
+            /** Contributions */
+            contributions?: components["schemas"]["ExplainContribution"][] | null;
+            /** Explanation Note */
+            explanation_note?: string | null;
+            /** Label */
+            label?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Recomputed */
+            recomputed?: number | null;
+            /** Stored */
+            stored?: number | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -376,6 +436,10 @@ export interface components {
             comparison: {
                 [key: string]: unknown;
             };
+            /** Explanations */
+            explanations: {
+                [key: string]: unknown;
+            };
             /** Hidden Depth */
             hidden_depth: {
                 [key: string]: unknown;
@@ -389,6 +453,21 @@ export interface components {
             scoring_modes: {
                 [key: string]: string;
             };
+            thresholds: components["schemas"]["ModelThresholds"];
+        };
+        /**
+         * ModelThresholds
+         * @description The decision thresholds the decision path uses, on the raw model score.
+         */
+        ModelThresholds: {
+            /** Applies To */
+            applies_to: string;
+            /** Hold */
+            hold: number;
+            /** Source */
+            source: string;
+            /** Warn */
+            warn: number;
         };
         /**
          * OverviewResponse
@@ -511,6 +590,18 @@ export interface components {
             /** Score Raw */
             score_raw: number | null;
         };
+        /**
+         * WhatIfSwitch
+         * @description One model what-if switch offered for a decision: feature, label and its effect in plain words.
+         */
+        WhatIfSwitch: {
+            /** Change */
+            change: string;
+            /** Feature */
+            feature: string;
+            /** Label */
+            label: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -599,6 +690,8 @@ export interface operations {
                 limit?: number;
                 /** @description ISO-8601 event time; the page starts at the first decision older than it. */
                 before?: string | null;
+                /** @description Filter decisions by their answer. */
+                decision?: ("allow" | "warn" | "hold" | "unscored") | null;
             };
             header?: never;
             path: {
@@ -647,6 +740,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_decision_v1_console__bank_id__decisions__payment_id__explain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplainResponse"];
                 };
             };
             /** @description Validation Error */

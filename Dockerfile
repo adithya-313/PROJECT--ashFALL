@@ -6,6 +6,8 @@
 
 FROM python:3.11-slim
 
+ARG INSTALL_CONSOLE=false
+
 # Install wrk for HTTP benchmarking.
 RUN apt-get update -q && apt-get install -y --no-install-recommends wrk && \
     rm -rf /var/lib/apt/lists/*
@@ -15,6 +17,10 @@ WORKDIR /app
 # Copy requirements first to allow Docker to cache the pip install layer.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Console-only dependencies (xgboost) are installed only when the console image is built.
+COPY requirements-console.txt .
+RUN if [ "$INSTALL_CONSOLE" = "true" ]; then pip install --no-cache-dir -r requirements-console.txt; fi
 
 # Copy source and infrastructure files after pip install.
 COPY api/ api/
@@ -44,6 +50,10 @@ COPY config/decision_thresholds.yaml config/decision_thresholds.yaml
 COPY config/serving_limits.yaml config/serving_limits.yaml
 COPY config/rules_tuned.yaml config/rules_tuned.yaml
 COPY config/rules_baseline.yaml config/rules_baseline.yaml
+COPY config/console_what_if_switches.yaml config/console_what_if_switches.yaml
+
+# The console reads the saved Level 18 reports and model cards; ship them in the image.
+COPY reports/ reports/
 
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.
 ENV PYTHONPATH=/app

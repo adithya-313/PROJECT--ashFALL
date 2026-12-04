@@ -274,6 +274,20 @@
             "title": "Mode",
             "type": "string"
           },
+          "model_features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Features"
+          },
           "payment_id": {
             "title": "Payment Id",
             "type": "string"
@@ -331,6 +345,20 @@
               }
             ],
             "title": "Stage Times"
+          },
+          "switches": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WhatIfSwitch"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switches"
           }
         },
         "required": [
@@ -485,6 +513,136 @@
         "title": "DecisionSummary",
         "type": "object"
       },
+      "ExplainContribution": {
+        "additionalProperties": false,
+        "description": "One feature's contribution to a model decision's score, in margin (log-odds) units.",
+        "properties": {
+          "contribution": {
+            "title": "Contribution",
+            "type": "number"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "feature",
+          "value",
+          "contribution"
+        ],
+        "title": "ExplainContribution",
+        "type": "object"
+      },
+      "ExplainResponse": {
+        "additionalProperties": false,
+        "description": "The result of explaining one model decision with XGBoost TreeSHAP.",
+        "properties": {
+          "abs_diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abs Diff"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "bias": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bias"
+          },
+          "contributions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExplainContribution"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributions"
+          },
+          "explanation_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation Note"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "recomputed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recomputed"
+          },
+          "stored": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "ExplainResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -534,6 +692,11 @@
             "title": "Comparison",
             "type": "object"
           },
+          "explanations": {
+            "additionalProperties": true,
+            "title": "Explanations",
+            "type": "object"
+          },
           "hidden_depth": {
             "additionalProperties": true,
             "title": "Hidden Depth",
@@ -553,6 +716,9 @@
             },
             "title": "Scoring Modes",
             "type": "object"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/ModelThresholds"
           }
         },
         "required": [
@@ -561,9 +727,41 @@
           "hidden_depth",
           "reason_codes",
           "model_cards",
-          "scoring_modes"
+          "scoring_modes",
+          "thresholds",
+          "explanations"
         ],
         "title": "ModelResponse",
+        "type": "object"
+      },
+      "ModelThresholds": {
+        "additionalProperties": false,
+        "description": "The decision thresholds the decision path uses, on the raw model score.",
+        "properties": {
+          "applies_to": {
+            "title": "Applies To",
+            "type": "string"
+          },
+          "hold": {
+            "title": "Hold",
+            "type": "number"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "warn": {
+            "title": "Warn",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hold",
+          "warn",
+          "applies_to",
+          "source"
+        ],
+        "title": "ModelThresholds",
         "type": "object"
       },
       "OverviewResponse": {
@@ -869,6 +1067,31 @@
         ],
         "title": "WhatIfResult",
         "type": "object"
+      },
+      "WhatIfSwitch": {
+        "additionalProperties": false,
+        "description": "One model what-if switch offered for a decision: feature, label and its effect in plain words.",
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "string"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "label",
+          "change"
+        ],
+        "title": "WhatIfSwitch",
+        "type": "object"
       }
     }
   },
@@ -1019,6 +1242,30 @@
               "description": "ISO-8601 event time; the page starts at the first decision older than it.",
               "title": "Before"
             }
+          },
+          {
+            "description": "Filter decisions by their answer.",
+            "in": "query",
+            "name": "decision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "allow",
+                    "warn",
+                    "hold",
+                    "unscored"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter decisions by their answer.",
+              "title": "Decision"
+            }
           }
         ],
         "responses": {
@@ -1096,6 +1343,58 @@
           }
         },
         "summary": "Read Decision",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decisions/{payment_id}/explain": {
+      "post": {
+        "description": "Explain one model decision with XGBoost TreeSHAP on the logged features.",
+        "operationId": "explain_decision_v1_console__bank_id__decisions__payment_id__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Decision",
         "tags": [
           "console"
         ]
