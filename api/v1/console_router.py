@@ -22,9 +22,10 @@ import asyncpg
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
-from api.v1.bank_scope import bank_scoped_transaction
+from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
 from api.v1.console_models import (
     AccountResponse,
+    BanksResponse,
     DecisionDetail,
     DecisionList,
     ModelResponse,
@@ -56,6 +57,15 @@ async def read_model_page() -> ModelResponse:
     No bank is involved, so no database read happens. A missing file answers 503 naming that file.
     """
     return get_model_page()
+
+
+@router.get("/banks", response_model=BanksResponse)
+async def read_banks() -> BanksResponse:
+    """
+    Returns every bank identifier listed in config/bank_api.yaml, sorted, so the console can offer them without
+    hard-coding a list. Reading the file is the only work: no bank is selected and no database read happens.
+    """
+    return BanksResponse(banks=sorted(load_known_banks()))
 
 
 @router.get("/{bank_id}/overview", response_model=OverviewResponse)

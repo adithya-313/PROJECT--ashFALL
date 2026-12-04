@@ -33,6 +33,7 @@ from fastapi.responses import ORJSONResponse
 from api.main import app as shared_app
 from api.main import include_console_routes, lifespan
 from api.v1 import console_service
+from api.v1.bank_scope import load_known_banks
 from api.v1.decision_scoring import DECISION_SCORING_MODES
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
@@ -616,6 +617,17 @@ async def test_a_missing_model_file_is_503_naming_it(
     assert response.status_code == 503
     assert error_code(response) == "console_report_missing"
     assert "hidden_depth.json" in response.json()["error"]["message"]
+
+
+# --- (l) the bank list ------------------------------------------------------------------------------------------
+
+
+async def test_banks_are_the_configured_list_sorted(env: dict[str, Any]) -> None:
+    """The banks route returns exactly the ids in config/bank_api.yaml, sorted, read through the real function."""
+    response = await get(env, "/v1/console/banks")
+
+    assert response.status_code == 200
+    assert response.json() == {"banks": sorted(load_known_banks())}
 
 
 # --- (m) console routes are off by default on the shared app ----------------------------------------------------

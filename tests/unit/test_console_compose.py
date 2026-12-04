@@ -67,6 +67,12 @@ def test_console_api_enables_the_two_switches_and_api_does_not() -> None:
     assert "DECISION_STAGE_SPANS_ENABLED" not in api_env
 
 
+def test_console_api_mounts_the_level_18_reports_read_only() -> None:
+    """console-api reads the Level 18 saved files where console_service expects them, read-only."""
+    volumes = [str(volume) for volume in SERVICES["console-api"]["volumes"]]
+    assert "./reports/level_18:/app/reports/level_18:ro" in volumes
+
+
 def test_testbed_api_has_no_truth_configuration() -> None:
     """testbed-api has no env_file and no volume that mentions truth."""
     testbed = SERVICES["testbed-api"]
