@@ -46,6 +46,14 @@ export function stageDisplayGroup(name: string, waiting: ReadonlySet<string>): "
   return waiting.has(name) ? "waiting" : "own";
 }
 
+/** Returns the stages in run order with their display group, for the time bar legend. */
+export function stageDisplayList(
+  stages: ReadonlyArray<{ name: string; ms: number }>,
+  waiting: ReadonlySet<string>,
+): Array<{ name: string; ms: number; group: "waiting" | "own" }> {
+  return stages.map((stage) => ({ ...stage, group: stageDisplayGroup(stage.name, waiting) }));
+}
+
 /** Formats an IST event time as HH:MM:SS for an aria label. */
 export function formatTimeLabel(eventTime: string): string {
   const date = new Date(eventTime);

@@ -7,6 +7,7 @@ import {
   logScalePosition,
   mergeStreamedDecisions,
   sortContributionsByMagnitude,
+  stageDisplayList,
 } from "./live";
 
 describe("live helpers", () => {
@@ -43,5 +44,16 @@ describe("live helpers", () => {
       { contribution: 2 },
     ]);
     expect(sorted.map((item) => item.contribution)).toEqual([-5, 2, 1]);
+  });
+
+  it("groups stages for display", () => {
+    const grouped = stageDisplayList(
+      [{ name: "decision.feature_compute", ms: 10 }, { name: "decision.model_scoring", ms: 30 }],
+      new Set(["decision.model_scoring"]),
+    );
+    expect(grouped).toEqual([
+      { name: "decision.feature_compute", ms: 10, group: "own" },
+      { name: "decision.model_scoring", ms: 30, group: "waiting" },
+    ]);
   });
 });
