@@ -8,9 +8,9 @@
 #   back up to the stored score, so a stale or tampered feature row is never explained silently.
 #
 # How to read the pieces:
-#   - init_explanations() runs once when this module is first imported (the console routes import it). It hashes
+#   - init_explanations() runs when the console routes are mounted (api.main.include_console_routes). It hashes
 #     the booster and the ONNX file and compares them with the Level 18 model card. A mismatch turns explanations
-#     off for the whole process.
+#     off for the whole process. The normal API never mounts the console, so it never hashes model files.
 #   - get_explanation_status() returns the current status for the model page.
 #   - explain_with_connection() does the per-request work: rebuild the logged row and matrix exactly as the
 #     what-if does, check the booster's feature count, run pred_contribs, and verify the self-check.
@@ -321,12 +321,6 @@ def _booster_feature_count() -> int:
     booster = _BOOSTER
     if booster is None:
         return -1
-    try:
-        return int(booster.num_features())
-    except Exception:
-        names = getattr(booster, "feature_names", None)
-        return len(names) if names else -1
+    return int(booster.num_features())
 
 
-# Initialize on import.
-init_explanations()
