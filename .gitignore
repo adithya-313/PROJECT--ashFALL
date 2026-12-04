@@ -58,3 +58,9 @@ runs/
 
 # Level 17 showcase fixtures are committed on purpose
 !showcase/fixtures/level_17/**
+
+# Frontend build output and test artifacts
+ui/node_modules/
+ui/dist/
+ui/test-results/
+ui/playwright-report/

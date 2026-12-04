@@ -33,7 +33,8 @@ from fastapi.responses import ORJSONResponse
 from api.main import app as shared_app
 from api.main import include_console_routes, lifespan
 from api.v1 import console_service
-from api.v1.decision_scoring import DECISION_SCORING_MODES
+from api.v1.bank_scope import load_known_banks
+from api.v1.decision_scoring import DECISION_SCORING_MODES, DECISION_THRESHOLDS
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
 from core.event_clock import IST
@@ -167,6 +168,7 @@ async def insert_feature_row(
     bank_id: str,
     payment_id: str,
     stage_times_ms: dict[str, float] | None,
+    feature_values: list[Any] | None = None,
 ) -> None:
     """
     Seeds one feature_log row for a payment, with or without stage times.
@@ -177,6 +179,7 @@ async def insert_feature_row(
     """
     now = datetime.now(timezone.utc)
     stage_times_json = None if stage_times_ms is None else orjson.dumps(stage_times_ms).decode("utf-8")
+    values_json = "[]" if feature_values is None else orjson.dumps(feature_values).decode("utf-8")
     await connection.execute(
         """
         INSERT INTO feature_log (
@@ -184,7 +187,7 @@ async def insert_feature_row(
             arrival_cutoff, watermark_lag_ms, status, feature_set_version,
             feature_names_sha256, feature_values, missing_request_fields, registry_answers, stage_times_ms
         )
-        VALUES ($1, $2, $3, $4, $5, $5, $5, 0, 'ok', 'm1', $6, '[]'::jsonb, '{}', '[]'::jsonb, $7::jsonb)
+        VALUES ($1, $2, $3, $4, $5, $5, $5, 0, 'ok', 'm1', $6, $7::jsonb, '{}', '[]'::jsonb, $8::jsonb)
         """,
         bank_id,
         payment_id,
@@ -192,6 +195,7 @@ async def insert_feature_row(
         "acc_bank0_a",
         now,
         "sha256-not-checked-by-this-test",
+        values_json,
         stage_times_json,
     )
 
@@ -618,6 +622,17 @@ async def test_a_missing_model_file_is_503_naming_it(
     assert "hidden_depth.json" in response.json()["error"]["message"]
 
 
+# --- (l) the bank list ------------------------------------------------------------------------------------------
+
+
+async def test_banks_are_the_configured_list_sorted(env: dict[str, Any]) -> None:
+    """The banks route returns exactly the ids in config/bank_api.yaml, sorted, read through the real function."""
+    response = await get(env, "/v1/console/banks")
+
+    assert response.status_code == 200
+    assert response.json() == {"banks": sorted(load_known_banks())}
+
+
 # --- (m) console routes are off by default on the shared app ----------------------------------------------------
 
 
@@ -627,3 +642,42 @@ async def test_console_routes_are_off_by_default_on_the_shared_app() -> None:
         response = await client.get("/v1/console/model")
 
     assert response.status_code == 404
+
+
+# --- (n) decision filter and thresholds ------------------------------------------------------------------------
+
+
+async def test_model_page_thresholds_equal_decision_thresholds(env: dict[str, Any]) -> None:
+    response = await get(env, "/v1/console/model")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["thresholds"]["hold"] == DECISION_THRESHOLDS.hold
+    assert body["thresholds"]["warn"] == DECISION_THRESHOLDS.warn
+    assert body["thresholds"]["applies_to"] == "raw_score"
+    assert body["thresholds"]["source"] == "config/decision_thresholds.yaml:hold.value, warn.value"
+
+
+async def test_decision_filter_matches_direct_select_count(env: dict[str, Any]) -> None:
+    connection = env["connection"]
+    for index, verdict in enumerate(["allow", "warn", "hold", "unscored", "allow", "hold"]):
+        await insert_decision(
+            connection,
+            "bank_0",
+            f"pmt_filter_{index}",
+            decision=verdict,
+            decision_path="model" if verdict != "unscored" else "unscored",
+        )
+
+    for verdict in ["allow", "warn", "hold", "unscored"]:
+        response = await get(env, f"/v1/console/bank_0/decisions?decision={verdict}&limit=500")
+        assert response.status_code == 200
+        body = response.json()
+        direct = await connection.fetchval(
+            "SELECT count(*) FROM bank_decision_requests WHERE bank_id = $1 AND decision = $2",
+            "bank_0",
+            verdict,
+        )
+        assert len(body["decisions"]) == direct, (verdict, len(body["decisions"]), direct)
+
+    bad = await get(env, "/v1/console/bank_0/decisions?decision=bogus")
+    assert bad.status_code == 422

@@ -52,6 +52,7 @@ folder_classification:
     - evaluation
     - patterns
     - nationalsim
+    - ui
   not_engine:
     - .dvc
     - .github

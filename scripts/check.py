@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -52,6 +53,34 @@ def ruff_step(name: str, job: str, folders: list[str]) -> Step:
 def mypy_step(name: str, job: str, folders: list[str]) -> Step:
     """A mypy step for the given folders (same flags as CI)."""
     return Step(name, job, [PYTHON, "-m", "mypy", *folders, "--ignore-missing-imports", "--no-strict-optional"])
+
+
+def npm_missing() -> tuple[bool, str]:
+    """Report a missing npm as a failed step (never a crash, never a silent skip)."""
+    return False, "npm not found: install Node 22 (ui/.nvmrc)"
+
+
+def console_ui_steps() -> list[Step]:
+    """The console-ui job: install, lint, typecheck, unit tests, build, export the documents, check the types,
+    run the Playwright state tests.
+
+    CI runs these with working-directory: ui. Here every command runs from the repository root with --prefix ui,
+    which makes npm run the script inside ui/. NPM is resolved once with shutil.which(), because on Windows the npm
+    executable is npm.cmd and a bare "npm" would not be found by subprocess.run.
+    """
+    npm = shutil.which("npm")
+    if npm is None:
+        return [Step("console ui: npm", "console-ui", check=npm_missing)]
+    return [
+        Step("console ui: npm ci", "console-ui", [npm, "--prefix", "ui", "ci"]),
+        Step("console ui: lint", "console-ui", [npm, "--prefix", "ui", "run", "lint"]),
+        Step("console ui: typecheck", "console-ui", [npm, "--prefix", "ui", "run", "typecheck"]),
+        Step("console ui: unit tests", "console-ui", [npm, "--prefix", "ui", "run", "test", "--", "--run"]),
+        Step("console ui: build", "console-ui", [npm, "--prefix", "ui", "run", "build"]),
+        Step("console ui: export OpenAPI", "console-ui", [PYTHON, "-m", "evaluation.export_openapi"]),
+        Step("console ui: types:check", "console-ui", [npm, "--prefix", "ui", "run", "types:check"]),
+        Step("console ui: playwright", "console-ui", [npm, "--prefix", "ui", "run", "e2e"]),
+    ]
 
 
 def check_stack_is_running() -> tuple[bool, str]:
@@ -130,6 +159,7 @@ def build_steps() -> list[Step]:
              [PYTHON, "-m", "pytest", *ml_test_files(), "-q", "-rs", "-p", "no:cacheprovider",
               "-m", "ml and not needs_dvc"],
              must_not_contain="SKIPPED"),
+        *console_ui_steps(),
         Step("stack is running and healthy", "compose-boot", check=check_stack_is_running, needs_docker=True),
         Step("/health contract", "compose-boot", check=check_health_contract, needs_docker=True),
         Step("integration tests", "level-showcase",

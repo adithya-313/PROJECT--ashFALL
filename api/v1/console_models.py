@@ -17,7 +17,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 #: The four answers a stored decision can carry (migration 0021 widened the old "unscored" check).
 DecisionAction = Literal["unscored", "allow", "warn", "hold"]
@@ -67,6 +67,14 @@ class DecisionSummary(ConsoleModel):
     measured_stage_ms: float | None
 
 
+class WhatIfSwitch(ConsoleModel):
+    """One model what-if switch offered for a decision: feature, label and its effect in plain words."""
+
+    feature: str
+    label: str
+    change: str
+
+
 class DecisionDetail(DecisionSummary):
     """One decision with everything the console knows about it, including its stored stage breakdown."""
 
@@ -77,6 +85,10 @@ class DecisionDetail(DecisionSummary):
     fallback_reason: str | None
     #: The stage timings in the order the decision ran, or null when the decision has none stored.
     stage_times: list[StageTime] | None
+    #: The features the loaded model uses, in its own order; null when no scorer is loaded.
+    model_features: list[str] | None = None
+    #: The what-if switches offered for this decision (only those whose feature the loaded model uses).
+    switches: list[WhatIfSwitch] | None = None
 
 
 class DecisionList(ConsoleModel):
@@ -153,11 +165,26 @@ class AccountResponse(ConsoleModel):
     recent_payments: list[DecisionSummary]
 
 
+class BanksResponse(ConsoleModel):
+    """The bank identifiers the console offers, read from config/bank_api.yaml and sorted."""
+
+    banks: list[str]
+
+
 class ModelCards(ConsoleModel):
     """The two Level 18 model cards, returned exactly as the saved files hold them."""
 
     payment: dict[str, Any]
     account: dict[str, Any]
+
+
+class ModelThresholds(ConsoleModel):
+    """The decision thresholds the decision path uses, on the raw model score."""
+
+    hold: float
+    warn: float
+    applies_to: str
+    source: str
 
 
 class ModelResponse(ConsoleModel):
@@ -169,3 +196,66 @@ class ModelResponse(ConsoleModel):
     reason_codes: dict[str, Any]
     model_cards: ModelCards
     scoring_modes: dict[str, str]
+    thresholds: ModelThresholds
+    explanations: dict[str, Any]
+
+
+class WhatIfChange(ConsoleModel):
+    """One feature change applied by a what-if replay: the stored value and the value it was replayed with."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    #: The feature's stored value, before the change.
+    from_: Any = Field(alias="from")
+    #: The value the replay used instead.
+    to: Any
+
+
+class WhatIfRequest(ConsoleModel):
+    """The body of the what-if endpoint: the feature changes to apply and whether to disable the model."""
+
+    changes: dict[str, Any] = {}
+    model_unavailable: bool = False
+
+
+class WhatIfResult(ConsoleModel):
+    """The decision a what-if replay reports, in the same shape as a stored decision's scoring fields."""
+
+    decision: DecisionAction
+    decision_path: DecisionPath | None
+    score_raw: float | None
+    score_calibrated: float | None
+    fallback_reason: str | None
+    reason_codes: list[str] | None
+
+
+class WhatIfResponse(ConsoleModel):
+    """The answer of a what-if replay: the logged decision, the replayed decision, and the changes applied."""
+
+    what_if: Literal[True] = True
+    logged: WhatIfResult
+    replayed: WhatIfResult
+    changes_applied: dict[str, WhatIfChange]
+    model_unavailable: bool
+
+
+class ExplainContribution(ConsoleModel):
+    """One feature's contribution to a model decision's score, in margin (log-odds) units."""
+
+    feature: str
+    value: Any
+    contribution: float
+
+
+class ExplainResponse(ConsoleModel):
+    """The result of explaining one model decision with XGBoost TreeSHAP."""
+
+    available: bool
+    label: str | None = None
+    explanation_note: str | None = None
+    bias: float | None = None
+    contributions: list[ExplainContribution] | None = None
+    recomputed: float | None = None
+    stored: float | None = None
+    abs_diff: float | None = None
+    reason: str | None = None

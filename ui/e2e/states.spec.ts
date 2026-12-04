@@ -1,0 +1,213 @@
+// File: ui/e2e/states.spec.ts
+// Purpose: Walks every route in routes.ts that has an endpoint and forces each shared state through page.route():
+// an empty answer shows Empty, a delayed answer shows Loading first, a 503 and an aborted request show Unavailable
+// and clear the previous numbers. The one route with no endpoint shows its designed empty state. One screenshot per
+// route and state is saved under ui/test-results/ (gitignored).
+//
+// The test runs against the production build served by `vite preview` (see playwright.config.ts).
+
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { join } from "node:path";
+
+import { ROUTES } from "../src/routes";
+
+/** The banks the mocked API offers, so the shell can build its selector. */
+const BANKS = ["bank_0", "bank_1"];
+
+/** The states forced on one route, in the order the tests declare them. */
+type ForcedState = "empty" | "loading" | "error" | "abort";
+
+/** The bodies one route answers with when the state is empty or ready. */
+interface PageFixture {
+  readonly empty: unknown;
+  /** Ready bodies carry seven items, so the ready marker shows the number 7 on every route. */
+  readonly ready: unknown;
+}
+
+/** Seven placeholder items for a ready answer. */
+function sevenItems(): Array<{ payment_id: string }> {
+  return Array.from({ length: 7 }, (_unused, index) => ({ payment_id: `pmt_${index}` }));
+}
+
+/** What each endpoint route answers with. A route without a fixture fails at collection, never silently. */
+const FIXTURES: Record<string, PageFixture> = {
+  "engine-live": {
+    empty: { decisions: [] },
+    ready: { decisions: sevenItems() },
+  },
+  "engine-account": {
+    empty: { sent: [], received: [], labels: [], recent_payments: [] },
+    ready: { sent: sevenItems(), received: [], labels: [], recent_payments: [] },
+  },
+  "engine-model": {
+    empty: {},
+    ready: {
+      comparison: {},
+      calibration: {},
+      hidden_depth: {},
+      reason_codes: {},
+      model_cards: { payment: {}, account: {} },
+      scoring_modes: {},
+      generated_at: "2026-12-02T16:50:00+00:00",
+    },
+  },
+  "testbed-proof": {
+    empty: { levels: [] },
+    ready: { levels: Array.from({ length: 7 }, () => ({ level: 7 })) },
+  },
+};
+
+/** Every route that reads an endpoint. */
+const ENDPOINT_ROUTES = ROUTES.filter((route) => route.api !== "none");
+
+/** The routes with no endpoint yet. */
+const NO_ENDPOINT_ROUTES = ROUTES.filter((route) => route.api === "none");
+const EXPERIMENT_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbed-experiment");
+const PAST_RUNS_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbed-past-runs");
+
+/**
+ * Builds the URL for a route, using a concrete account id where the route has a parameter.
+ *
+ * @param path The route path from routes.ts.
+ * @returns An absolute path with a bank selected.
+ */
+function concretePath(path: string): string {
+  return `${path.replace(":accountId", "acc_demo_01")}?bank=bank_0`;
+}
+
+/**
+ * Installs the mocking route and returns a function that switches the forced state.
+ *
+ * @param page The Playwright page.
+ * @param fixture The bodies this route answers with.
+ * @returns The setter the test uses to change the state.
+ */
+async function mockApi(page: Page, fixture: PageFixture): Promise<(state: ForcedState) => void> {
+  let state: ForcedState | "ready" = "ready";
+
+  await page.route("**/api/**", async (route) => {
+    const url = route.request().url();
+    if (url.includes("/v1/console/banks")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ banks: BANKS }),
+      });
+      return;
+    }
+    if (state === "abort") {
+      await route.abort("failed");
+      return;
+    }
+    if (state === "error") {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "console_unavailable", message: "unavailable" } }),
+      });
+      return;
+    }
+    if (state === "loading") {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(state === "empty" ? fixture.empty : fixture.ready),
+    });
+  });
+
+  return (nextState: ForcedState) => {
+    state = nextState;
+  };
+}
+
+/** Saves one screenshot for this route and state. */
+async function saveScreenshot(page: Page, routeId: string, stateName: string): Promise<void> {
+  await page.screenshot({
+    path: join("test-results", "states", `${routeId}-${stateName}.png`),
+    fullPage: true,
+  });
+}
+
+for (const route of ENDPOINT_ROUTES) {
+  const fixture = FIXTURES[route.id];
+  if (fixture === undefined) {
+    throw new Error(`No state fixture exists for the endpoint route ${route.id}`);
+  }
+
+  test.describe(route.label, () => {
+    test("empty answer shows the empty state", async ({ page }) => {
+      const setState = await mockApi(page, fixture);
+      setState("empty");
+
+      await page.goto(concretePath(route.path));
+
+      await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
+      await expect(page.getByTestId("ready-count")).toHaveCount(0);
+      await saveScreenshot(page, route.id, "empty");
+    });
+
+    test("delayed answer shows loading first, then ready", async ({ page }) => {
+      const setState = await mockApi(page, fixture);
+      setState("loading");
+
+      await page.goto(concretePath(route.path));
+
+      await expect(page.getByText(/^Loading /)).toBeVisible();
+      await saveScreenshot(page, route.id, "loading");
+      await expect(page.getByTestId("ready-count")).toHaveText("7");
+    });
+
+    test("503 shows unavailable and clears the previous numbers", async ({ page }) => {
+      const setState = await mockApi(page, fixture);
+
+      await page.goto(concretePath(route.path));
+      await expect(page.getByTestId("ready-count")).toHaveText("7");
+
+      setState("error");
+      await page.getByLabel("Bank").selectOption("bank_1");
+
+      await expect(page.getByText("Data unavailable")).toBeVisible();
+      await expect(page.getByTestId("ready-count")).toHaveCount(0);
+      await saveScreenshot(page, route.id, "error");
+    });
+
+    test("aborted request shows unavailable and clears the previous numbers", async ({ page }) => {
+      const setState = await mockApi(page, fixture);
+
+      await page.goto(concretePath(route.path));
+      await expect(page.getByTestId("ready-count")).toHaveText("7");
+
+      setState("abort");
+      await page.getByLabel("Bank").selectOption("bank_1");
+
+      await expect(page.getByText("Data unavailable")).toBeVisible();
+      await expect(page.getByTestId("ready-count")).toHaveCount(0);
+      await saveScreenshot(page, route.id, "abort");
+    });
+  });
+}
+
+test("the experiment page shows its designed empty state", async ({ page }) => {
+  if (EXPERIMENT_ROUTE === undefined) {
+    throw new Error("routes.ts has no experiment route without an endpoint");
+  }
+
+  await page.goto(concretePath(EXPERIMENT_ROUTE.path));
+
+  await expect(page.getByText("The lab arrives in Part 28u")).toBeVisible();
+  await saveScreenshot(page, EXPERIMENT_ROUTE.id, "designed-empty");
+});
+
+test("the past runs page shows its designed empty state", async ({ page }) => {
+  if (PAST_RUNS_ROUTE === undefined) {
+    throw new Error("routes.ts has no past runs route without an endpoint");
+  }
+
+  await page.goto(concretePath(PAST_RUNS_ROUTE.path));
+
+  await expect(page.getByText("Past runs arrive in Part 28u")).toBeVisible();
+  await saveScreenshot(page, PAST_RUNS_ROUTE.id, "designed-empty");
+});

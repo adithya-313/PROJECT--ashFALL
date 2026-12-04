@@ -15,18 +15,26 @@
 # Every list is bounded: /decisions takes limit (default 100, max 500) and a "before" cursor on event time, and
 # the account page returns at most 2000 points per series, 200 labels and 20 recent payments.
 
+import asyncio
 from datetime import datetime
+from typing import Literal
 
 import asyncpg
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
 
-from api.v1.bank_scope import bank_scoped_transaction
+from api.v1 import console_explain
+from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
 from api.v1.console_models import (
     AccountResponse,
+    BanksResponse,
     DecisionDetail,
     DecisionList,
+    ExplainResponse,
     ModelResponse,
     OverviewResponse,
+    WhatIfRequest,
+    WhatIfResponse,
 )
 from api.v1.console_service import (
     get_account_page,
@@ -36,6 +44,8 @@ from api.v1.console_service import (
     list_decisions,
     require_known_bank,
 )
+from api.v1.console_stream import POLL_SECONDS, decision_events
+from api.v1.console_what_if import check_rate_limit, execute_what_if
 from api.v1.errors import ApiError
 
 router = APIRouter(prefix="/v1/console", tags=["console"])
@@ -50,6 +60,15 @@ async def read_model_page() -> ModelResponse:
     No bank is involved, so no database read happens. A missing file answers 503 naming that file.
     """
     return get_model_page()
+
+
+@router.get("/banks", response_model=BanksResponse)
+async def read_banks() -> BanksResponse:
+    """
+    Returns every bank identifier listed in config/bank_api.yaml, sorted, so the console can offer them without
+    hard-coding a list. Reading the file is the only work: no bank is selected and no database read happens.
+    """
+    return BanksResponse(banks=sorted(load_known_banks()))
 
 
 @router.get("/{bank_id}/overview", response_model=OverviewResponse)
@@ -81,6 +100,10 @@ async def read_decisions(
         None,
         description="ISO-8601 event time; the page starts at the first decision older than it.",
     ),
+    decision: Literal["allow", "warn", "hold", "unscored"] | None = Query(
+        None,
+        description="Filter decisions by their answer.",
+    ),
 ) -> DecisionList:
     """
     Returns the bank's decisions newest first: payment id, event time in IST, amount, sender, receiver VPA,
@@ -93,7 +116,7 @@ async def read_decisions(
     pool: asyncpg.Pool = request.app.state.db_pool
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
-            return await list_decisions(scoped, bank_id, limit, parsed_before)
+            return await list_decisions(scoped, bank_id, limit, parsed_before, decision)
 
 
 @router.get("/{bank_id}/decisions/{payment_id}", response_model=DecisionDetail)
@@ -109,7 +132,7 @@ async def read_decision(bank_id: str, payment_id: str, request: Request) -> Deci
     pool: asyncpg.Pool = request.app.state.db_pool
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
-            return await get_decision(scoped, bank_id, payment_id)
+            return await get_decision(scoped, bank_id, payment_id, request)
 
 
 @router.get("/{bank_id}/accounts/{account_id}", response_model=AccountResponse)
@@ -127,6 +150,92 @@ async def read_account_page(bank_id: str, account_id: str, request: Request) -> 
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await get_account_page(scoped, bank_id, account_id)
+
+
+@router.post("/{bank_id}/decisions/{payment_id}/explain", response_model=ExplainResponse)
+async def explain_decision(
+    bank_id: str,
+    payment_id: str,
+    request: Request,
+) -> ExplainResponse:
+    """Explain one model decision with XGBoost TreeSHAP on the logged features."""
+    require_known_bank(bank_id)
+    check_rate_limit(bank_id)
+
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await console_explain.explain_with_connection(scoped, bank_id, payment_id, request)
+
+
+@router.post("/{bank_id}/decisions/{payment_id}/what-if", response_model=WhatIfResponse)
+async def what_if_decision(
+    bank_id: str,
+    payment_id: str,
+    body: WhatIfRequest,
+    request: Request,
+) -> WhatIfResponse:
+    """
+    Replays one logged decision with a few feature values changed (or the model switched off) and returns both
+    the logged answer and the replayed answer. Read-only: nothing is written and the stored feature row is
+    left untouched. Unknown bank -> 404; a payment with no logged feature row -> 409; an unreadable payee store
+    -> 503; an invalid change -> 422; over the per-bank replay allowance -> 429.
+    """
+    require_known_bank(bank_id)
+    return await execute_what_if(bank_id, payment_id, body, request)
+
+
+@router.get("/{bank_id}/stream")
+async def stream_decisions(bank_id: str, request: Request) -> StreamingResponse:
+    """
+    Streams the bank's decisions as Server-Sent Events. Unknown bank -> 404. Without a Last-Event-ID header the
+    stream starts after the newest stored decision (no history replay); with one it resumes after that id.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    last_event_id = request.headers.get("last-event-id")
+    after_id: int | None = None
+    if last_event_id is not None:
+        try:
+            after_id = int(last_event_id)
+        except ValueError as error:
+            raise ApiError(422, "invalid_last_event_id", "Last-Event-ID must be an integer") from error
+    else:
+        async with pool.acquire() as connection:
+            async with bank_scoped_transaction(connection, bank_id) as scoped:
+                after_id = await scoped.fetchval(
+                    "SELECT max(id) FROM bank_decision_requests WHERE bank_id = $1", bank_id
+                )
+    stop = asyncio.Event()
+
+    async def watch_disconnect() -> None:
+        """WHAT: Polls the client connection so a closed tab stops the stream within one poll interval.
+
+        WHY: decision_events only wakes when it is between polls or yielding an event; a client that disconnects
+        while it is idle would otherwise keep polling until the next event. Checking request.is_disconnected()
+        on its own timer sets stop promptly even when no decision arrives.
+        """
+        while not stop.is_set():
+            if await request.is_disconnected():
+                stop.set()
+                return
+            await asyncio.sleep(POLL_SECONDS)
+
+    watcher = asyncio.create_task(watch_disconnect())
+
+    async def generator():
+        try:
+            async for chunk in decision_events(pool, bank_id, after_id, POLL_SECONDS, stop):
+                yield chunk
+        finally:
+            stop.set()
+            watcher.cancel()
+            try:
+                await watcher
+            except asyncio.CancelledError:
+                pass
+
+    return StreamingResponse(generator(), media_type="text/event-stream")
 
 
 def _parse_cursor(before: str | None) -> datetime | None:

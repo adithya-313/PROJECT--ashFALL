@@ -83,6 +83,8 @@ class AppConfig(BaseSettings):
     # only ever run on a local machine; the Compose console profile (round 3) turns this on and binds the API to
     # localhost. Off by default.
     console_api_enabled: bool = False
+    # Policy decision: a local demo console; keeps a click-happy user from flooding the model server.
+    console_what_if_per_minute: int = 60
 
     # Bank HMAC request signing secrets (Level 14b). Stored securely as SecretStr
     # so they are never printed, logged, or serialized to JSON in plain text.

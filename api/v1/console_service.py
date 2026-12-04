@@ -26,6 +26,7 @@ from typing import Any
 
 import asyncpg
 import orjson
+import yaml
 
 from api.v1.bank_scope import load_known_banks
 from api.v1.console_models import (
@@ -37,11 +38,13 @@ from api.v1.console_models import (
     DecisionSummary,
     ModelCards,
     ModelResponse,
+    ModelThresholds,
     OverviewResponse,
     StageGroup,
     StageTime,
+    WhatIfSwitch,
 )
-from api.v1.decision_scoring import DECISION_SCORING_MODES
+from api.v1.decision_scoring import DECISION_SCORING_MODES, DECISION_THRESHOLDS
 from api.v1.errors import ApiError
 from core.decision_spans import (
     ACTION,
@@ -94,6 +97,53 @@ MODEL_CARD_FILES: dict[str, str] = {
     "payment": "mule_payment_xgb.json",
     "account": "mule_account_xgb.json",
 }
+
+#: Where the what-if switches are defined.
+CONSOLE_WHAT_IF_SWITCHES_PATH = Path(__file__).resolve().parents[2] / "config" / "console_what_if_switches.yaml"
+
+
+def _explanation_status() -> dict[str, Any]:
+    """Lazy import to avoid a circular import with console_explain."""
+    from api.v1 import console_explain
+
+    return console_explain.get_explanation_status()
+
+
+def switches_for_features(feature_names: list[str] | tuple[str, ...]) -> list[WhatIfSwitch]:
+    """Return the committed switches whose feature the given model uses."""
+    feature_set = set(feature_names)
+    result: list[WhatIfSwitch] = []
+    for entry in load_console_what_if_switches():
+        if entry["feature"] in feature_set:
+            result.append(
+                WhatIfSwitch(
+                    feature=entry["feature"],
+                    label=entry["label"],
+                    change=entry["change"],
+                )
+            )
+    return result
+
+
+def load_console_what_if_switches() -> list[dict[str, Any]]:
+    """Read the committed what-if switch mapping from YAML."""
+    if not CONSOLE_WHAT_IF_SWITCHES_PATH.is_file():
+        return []
+    raw = yaml.safe_load(CONSOLE_WHAT_IF_SWITCHES_PATH.read_text(encoding="utf-8"))
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("console_what_if_switches.yaml must be a list of switch entries")
+    switches: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise ValueError("each what-if switch must be a mapping")
+        switches.append({
+            "feature": str(entry["feature"]),
+            "label": str(entry["label"]),
+            "change": str(entry["change"]),
+        })
+    return switches
 
 
 def require_known_bank(bank_id: str) -> None:
@@ -385,6 +435,7 @@ async def list_decisions(
     bank_id: str,
     limit: int,
     before: datetime | None,
+    decision: str | None = None,
 ) -> DecisionList:
     """
     WHAT: Reads one page of a bank's decisions, newest event time first.
@@ -409,15 +460,17 @@ async def list_decisions(
 
     rows = await connection.fetch(
         "SELECT " + DECISION_COLUMNS + DECISION_FROM
-        + """
+        +         """
         WHERE d.bank_id = $1
           AND ($2::timestamptz IS NULL OR (d.request->>'event_time')::timestamptz < $2)
+          AND ($4::text IS NULL OR d.decision = $4)
         ORDER BY (d.request->>'event_time')::timestamptz DESC, d.payment_id DESC
         LIMIT $3
         """,
         bank_id,
         before,
         limit,
+        decision,
     )
     return DecisionList(
         bank_id=bank_id,
@@ -431,6 +484,7 @@ async def get_decision(
     connection: asyncpg.Connection,
     bank_id: str,
     payment_id: str,
+    request: Any = None,
 ) -> DecisionDetail:
     """
     WHAT: Reads one decision of one bank.
@@ -461,7 +515,23 @@ async def get_decision(
     )
     if row is None:
         raise ApiError(404, "decision_not_found", "Decision not found")
-    return decision_detail_from_row(row)
+    detail = decision_detail_from_row(row)
+
+    scorer = None
+    if request is not None:
+        app = getattr(request, "app", None)
+        if app is not None:
+            state = getattr(app, "state", None)
+            if state is not None:
+                scorer = getattr(state, "payment_scorer", None)
+    if scorer is not None:
+        feature_names = list(getattr(scorer, "feature_names", []))
+        detail.model_features = feature_names
+        detail.switches = switches_for_features(feature_names)
+    else:
+        detail.model_features = None
+        detail.switches = []
+    return detail
 
 
 async def get_overview(
@@ -833,4 +903,11 @@ def get_model_page() -> ModelResponse:
         reason_codes=response["reason_codes"],
         model_cards=model_cards,
         scoring_modes=dict(DECISION_SCORING_MODES),
+        thresholds=ModelThresholds(
+            hold=DECISION_THRESHOLDS.hold,
+            warn=DECISION_THRESHOLDS.warn,
+            applies_to="raw_score",
+            source="config/decision_thresholds.yaml:hold.value, warn.value",
+        ),
+        explanations=_explanation_status(),
     )

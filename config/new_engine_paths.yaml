@@ -53,3 +53,4 @@ new_engine_paths:
     - evaluation/
     - patterns/
     - nationalsim/
+    - ui/
