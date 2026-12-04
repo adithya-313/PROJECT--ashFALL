@@ -400,6 +400,7 @@ async def test_overview_counts_equal_the_seeded_rows(env: dict[str, Any]) -> Non
     assert response.json() == {
         "bank_id": "bank_0",
         "window_minutes": 30,
+        "window_seconds": None,
         "total": 4,
         "allow": 1,
         "warn": 1,
@@ -434,6 +435,28 @@ async def test_overview_window_is_validated(env: dict[str, Any]) -> None:
 
     assert too_wide.status_code == 422
     assert zero.status_code == 422
+
+
+async def test_overview_window_seconds_counts_only_within_30_seconds(env: dict[str, Any]) -> None:
+    """window_seconds=30 counts only decisions within 30 seconds of the newest; both params are 422."""
+    connection = env["connection"]
+    await insert_decision(connection, "bank_0", "pmt_recent", event_time=NEWEST, decision="allow")
+    await insert_decision(
+        connection, "bank_0", "pmt_just_outside", event_time=NEWEST - timedelta(seconds=31), decision="warn"
+    )
+    await insert_decision(connection, "bank_0", "pmt_old", event_time=OLD, decision="hold")
+
+    response = await get(env, "/v1/console/bank_0/overview?window_seconds=30")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["allow"] == 1
+    assert body["window_minutes"] is None
+    assert body["window_seconds"] == 30
+
+    both = await get(env, "/v1/console/bank_0/overview?minutes=30&window_seconds=30")
+    assert both.status_code == 422
 
 
 # --- (f) unknown bank -------------------------------------------------------------------------------------------

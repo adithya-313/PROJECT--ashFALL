@@ -106,7 +106,10 @@ class OverviewResponse(ConsoleModel):
     """The counts and stage-time percentiles of one bank's decisions inside a time window."""
 
     bank_id: str
-    window_minutes: int
+    #: The window the counts cover, in minutes, when minutes was requested; null when window_seconds was used.
+    window_minutes: int | None = None
+    #: The window the counts cover, in seconds, when window_seconds was requested; null when minutes was used.
+    window_seconds: int | None = None
     total: int
     allow: int
     warn: int

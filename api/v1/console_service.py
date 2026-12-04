@@ -537,7 +537,8 @@ async def get_decision(
 async def get_overview(
     connection: asyncpg.Connection,
     bank_id: str,
-    window_minutes: int,
+    window_minutes: int | None = None,
+    window_seconds: int | None = None,
 ) -> OverviewResponse:
     """
     WHAT: Counts a bank's decisions by answer inside a time window and takes the stage-time percentiles.
@@ -554,11 +555,22 @@ async def get_overview(
     Args:
         connection: A bank-scoped connection (RLS active for bank_id).
         bank_id: The bank whose decisions are counted.
-        window_minutes: How far back from the newest decision to count, 1..1440 (the router enforces the range).
+        window_minutes: How far back from the newest decision to count, 1..1440, when minutes is used.
+    window_seconds: How far back from the newest decision to count, 10..86400, when seconds is used.
 
     Returns:
         The counts, the recorded/not-recorded split and the two percentiles.
     """
+    # Exactly one of the two window measures is used. Seconds take precedence when both are present, but the
+    # router refuses that combination before calling here, so this is only a defensive normalisation.
+    if window_seconds is not None:
+        total_seconds = window_seconds
+    elif window_minutes is not None:
+        total_seconds = window_minutes * 60
+    else:
+        total_seconds = 30 * 60
+        window_minutes = 30
+
     rows = await connection.fetch(
         """
         WITH bounds AS (
@@ -579,10 +591,10 @@ async def get_overview(
         ) stage ON TRUE
         WHERE d.bank_id = $1
           AND bounds.newest IS NOT NULL
-          AND (d.request->>'event_time')::timestamptz > bounds.newest - ($2::int * interval '1 minute')
+          AND (d.request->>'event_time')::timestamptz > bounds.newest - ($2::int * interval '1 second')
         """,
         bank_id,
-        window_minutes,
+        total_seconds,
     )
 
     counts = {"allow": 0, "warn": 0, "hold": 0, "unscored": 0}
@@ -601,6 +613,7 @@ async def get_overview(
     return OverviewResponse(
         bank_id=bank_id,
         window_minutes=window_minutes,
+        window_seconds=window_seconds,
         total=len(rows),
         allow=counts["allow"],
         warn=counts["warn"],
