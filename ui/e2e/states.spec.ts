@@ -38,7 +38,21 @@ const FIXTURES: Record<string, PageFixture> = {
   },
   "engine-account": {
     empty: { sent: [], received: [], labels: [], recent_payments: [] },
-    ready: { sent: sevenItems(), received: [], labels: [], recent_payments: [] },
+    ready: {
+      sent: Array.from({ length: 7 }, (_unused, index) => ({
+        payment_id: `pmt_${index}`,
+        event_time: "2026-10-28T11:59:00+05:30",
+        decision: "allow",
+        decision_path: "model",
+        score_calibrated: 0.1,
+        reason_codes: [],
+      })),
+      received: [],
+      labels: [],
+      recent_payments: [],
+      sent_truncated: false,
+      received_truncated: false,
+    },
   },
   "engine-model": {
     empty: {},

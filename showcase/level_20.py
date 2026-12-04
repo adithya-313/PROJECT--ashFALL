@@ -574,7 +574,9 @@ async def run_check_four_full(workspace: Any) -> CheckOutcome:
 
 
 def get_checks(quick: bool) -> list[CheckDefinition]:
-    """The four Level 20 checks, in order."""
+    """The Level 20 checks, in order."""
+    from showcase import level_20_u as u
+
     return [
         CheckDefinition(
             "20-1 no remaining references to the retired path",
@@ -615,5 +617,40 @@ def get_checks(quick: bool) -> list[CheckDefinition]:
             run_check_four_quick if quick else run_check_four_full,
             "An earlier level failed, a report is missing, or a report is left over from an older run.",
             "reports/showcase/, showcase/__main__.py (run_all), showcase/level_20.py",
+        ),
+        CheckDefinition(
+            "20u-1 tiny world runs through the live path", "normal",
+            "A tiny world runs through Level 19's live path; overview and live stream show its decisions.",
+            u.check_u_1, "Live stack or browser missing.", "showcase/level_20_u.py", part="u",
+        ),
+        CheckDefinition(
+            "20u-2 consistency of decisions and model page", "consistency",
+            "For named decisions, X-ray values equal the API; model page numbers equal reports/level_18.",
+            u.check_u_2, "Mismatch.", "showcase/level_20_u.py", part="u",
+        ),
+        CheckDefinition(
+            "20u-3 what-if flips a decision", "edge",
+            "A decision flips when one switch changes; row counts unchanged.",
+            u.check_u_3, "No flip found.", "showcase/level_20_u.py", part="u",
+        ),
+        CheckDefinition(
+            "20u-4 empty and large history", "edge",
+            "Empty run shows empty states; account with >=1000 points renders.",
+            u.check_u_4, "Render failure.", "showcase/level_20_u.py", part="u",
+        ),
+        CheckDefinition(
+            "20u-5 console API stopped and cross-bank refused", "negative",
+            "Console API stopped shows unavailable; cross-bank account refused.",
+            u.check_u_5, "Leak.", "showcase/level_20_u.py", part="u",
+        ),
+        CheckDefinition(
+            "20u-6 proof tab lists every level", "consistency",
+            "Proof tab lists every built level with the same status as result.json.",
+            u.check_u_6, "Mismatch.", "showcase/level_20_u.py", part="u",
+        ),
+        CheckDefinition(
+            "20u-7 gates", "normal",
+            "ESLint, tsc, Vitest, build, type-drift and guard tests pass.",
+            u.check_u_7, "Gate failure.", "showcase/level_20_u.py", part="u",
         ),
     ]

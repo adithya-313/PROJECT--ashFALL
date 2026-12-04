@@ -269,6 +269,19 @@ export function LivePage() {
     }
   }
 
+  useEffect(() => {
+    if (detail === null || detail.decision_path !== "model") {
+      return;
+    }
+    if (searchParams.get("whatif") !== "model_down") {
+      return;
+    }
+    if (activeSwitches.has("model_server_down")) {
+      return;
+    }
+    void toggleSwitch("model_server_down");
+  }, [detail, searchParams, activeSwitches, toggleSwitch]);
+
   const thresholds = model?.thresholds;
   const displayDetail = selectDisplayedDetail(detail, whatIfResult);
   const isWhatIf = whatIfResult !== null;
