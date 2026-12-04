@@ -52,8 +52,6 @@ COPY config/rules_tuned.yaml config/rules_tuned.yaml
 COPY config/rules_baseline.yaml config/rules_baseline.yaml
 COPY config/console_what_if_switches.yaml config/console_what_if_switches.yaml
 
-# The console reads the saved Level 18 reports and model cards; ship them in the image.
-COPY reports/ reports/
 
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.
 ENV PYTHONPATH=/app

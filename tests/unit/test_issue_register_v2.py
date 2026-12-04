@@ -132,10 +132,10 @@ def test_real_register_passes() -> None:
     register = real_register()
     assert check_register(register, REPO_ROOT) == []
     issues = register["issues"]
-    assert len(EXPECTED_V2_IDS) == 92
-    assert len(issues) == 110
+    assert len(EXPECTED_V2_IDS) == 93
+    assert len(issues) == 111
     # Level 20
-    assert count_statuses(issues) == {"built": 75, "partial": 15, "planned": 18, "deferred": 2}
+    assert count_statuses(issues) == {"built": 75, "partial": 16, "planned": 18, "deferred": 2}
 
 
 def test_missing_id_is_rejected() -> None:

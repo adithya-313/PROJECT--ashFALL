@@ -176,7 +176,7 @@ async def test_explain_returns_reason_when_disabled(env, tmp_path, monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["available"] is False
-    assert body["reason"] == "model file not available"
+    assert body["reason"] == "Level 18 model card not available or missing the model hashes"
 
 
 async def _post(env, path):
@@ -420,4 +420,149 @@ async def test_real_booster_explains(env):
     # restore scorer
     console_app.state.payment_scorer = saved_scorer
     print("ABS_DIFF", body["abs_diff"])
+
+
+@pytest.mark.ml
+def test_model_card_missing_or_incomplete_disables_explanations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # (e) model card file missing -> off, with the new reason.
+    onnx_path = tmp_path / "model.onnx"
+    onnx_path.write_bytes(b"fake-onnx-bytes")
+    booster_path = tmp_path / "booster.json"
+    booster_path.write_bytes(b"{}")
+    missing_card = tmp_path / "no_card.json"
+
+    monkeypatch.setattr(console_explain, "BOOSTER_PATH", booster_path)
+    monkeypatch.setattr(console_explain, "ONNX_PATH", onnx_path)
+    monkeypatch.setattr(console_explain, "MODEL_CARD_PATH", missing_card)
+    console_explain.init_explanations()
+    status = console_explain.get_explanation_status()
+    assert status["enabled"] is False
+    assert status["reason"] == "Level 18 model card not available or missing the model hashes"
+
+    # (e) card present but without data.onnx.sha256 -> off, same reason.
+    card_path = tmp_path / "card.json"
+    card_path.write_text(json.dumps({"data": {"frozen_model": {"sha256": "0" * 64}}}))
+    monkeypatch.setattr(console_explain, "MODEL_CARD_PATH", card_path)
+    console_explain.init_explanations()
+    status = console_explain.get_explanation_status()
+    assert status["enabled"] is False
+    assert status["reason"] == "Level 18 model card not available or missing the model hashes"
+
+
+@pytest.mark.needs_dvc
+@pytest.mark.ml
+async def test_in_memory_booster_survives_disk_change(env):
+    console_explain.init_explanations()
+    assert console_explain.get_explanation_status()["enabled"] is True
+
+    import datetime as _dt
+    import orjson as _o
+    from decisions.payment_encoding import build_matrix
+    from decisions.payment_scorer import _payment_row_table
+    from features.feature_log import canonical_feature_names
+    from features.payee_risk_store import write_payee_risk
+    from types import SimpleNamespace
+
+    booster_path = Path("runs/full/payment_model_v2/C1/frozen_model.json")
+    assert booster_path.is_file()
+    import xgboost as xgb
+    import yaml as _y
+
+    feature_names = _y.safe_load(open("config/mule_payment_feature_order.yaml"))["features"]
+    assert len(feature_names) == 54
+
+    class _Scorer:
+        def __init__(self):
+            self.feature_names = feature_names
+            self.categorical_encodings = {}
+
+    saved_scorer = getattr(console_app.state, "payment_scorer", None)
+    console_app.state.payment_scorer = _Scorer()
+
+    canonical = list(canonical_feature_names())
+    values = [0.0] * len(canonical)
+    for idx, name in enumerate(canonical):
+        if name in ("account_type", "payee_type"):
+            values[idx] = None
+
+    run_id = "66db9aa439b092ee"
+    payee_raw = 0.02
+    write_payee_risk(env["redis_client"], run_id, "bank_0", "acc_recv_2",
+                     _dt.datetime(2026, 10, 27, 12, 0, 0, tzinfo=IST), payee_raw, 0)
+
+    connection = env["connection"]
+    now = _dt.datetime.now(_dt.timezone.utc)
+    await connection.execute(
+        """
+        INSERT INTO feature_log (
+            bank_id, payment_id, run_id, account_id, decision_time, decided_at,
+            arrival_cutoff, watermark_lag_ms, status, feature_set_version,
+            feature_names_sha256, feature_values, missing_request_fields, registry_answers, stage_times_ms
+        )
+        VALUES ($1, $2, $3, $4, $5, $5, $5, 0, 'ok', 'm1', $6, $7::jsonb, '{}', '[]'::jsonb, NULL)
+        """,
+        "bank_0", "66db9aa439b092ee-pmtdisk", run_id, "acc_002", now, "sha", _o.dumps(values).decode(),
+    )
+
+    payee_view = SimpleNamespace(raw_score=payee_raw)
+    table = _payment_row_table(dict(zip(canonical, values)), payee_view, feature_names)
+    matrix = build_matrix(table, feature_names, {})
+    booster = xgb.Booster()
+    booster.load_model(str(booster_path))
+    pred = float(booster.predict(xgb.DMatrix(matrix))[0])
+
+    req = {"payment_id": "66db9aa439b092ee-pmtdisk", "sender_account_id": "acc_002", "receiver_bank_id": "bank_0",
+           "receiver_vpa": "acc_recv_2", "amount_paise": 150000, "event_time": "2026-10-28T12:00:00+05:30",
+           "channel": "upi_app", "payee_type": "person"}
+    await connection.execute(
+        """
+        INSERT INTO bank_decision_requests (
+            bank_id, payment_id, request, decision, mode,
+            decision_path, score_raw, score_calibrated, fallback_reason, reason_codes
+        )
+        VALUES ($1, $2, $3::jsonb, $4, 'shadow', $5, $6, $7, NULL, '[]'::jsonb)
+        """,
+        "bank_0", "66db9aa439b092ee-pmtdisk", _o.dumps(req).decode(), "hold", "model", pred, pred,
+    )
+
+    response1 = await _post(env, "/v1/console/bank_0/decisions/66db9aa439b092ee-pmtdisk/explain")
+    assert response1.status_code == 200
+    body1 = response1.json()
+    assert body1["available"] is True
+    contribs1 = body1["contributions"]
+
+    # Overwrite the booster file on disk; the in-memory booster must still be used.
+    original_bytes = booster_path.read_bytes()
+    try:
+        booster_path.write_bytes(b"{not a valid booster}")
+        response2 = await _post(env, "/v1/console/bank_0/decisions/66db9aa439b092ee-pmtdisk/explain")
+        assert response2.status_code == 200
+        body2 = response2.json()
+        assert body2["available"] is True
+        assert body2["contributions"] == contribs1
+    finally:
+        booster_path.write_bytes(original_bytes)
+        console_app.state.payment_scorer = saved_scorer
+
+
+@pytest.mark.ml
+async def test_rate_limit_shared_between_what_if_and_explain(env, monkeypatch: pytest.MonkeyPatch):
+    from api.v1 import console_what_if
+
+    console_explain.init_explanations()
+    monkeypatch.setattr(console_what_if, "_rate_limit_now", lambda: 1000.0)
+    console_what_if._rate_limit_windows.clear()
+
+    async def _post_body(path, body):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=console_app), base_url="http://test") as client:
+            return await client.post(path, json=body)
+
+    for _ in range(30):
+        await _post_body("/v1/console/bank_0/decisions/x/what-if", {})
+    results = []
+    for i in range(31):
+        r = await _post(env, "/v1/console/bank_0/decisions/x/explain")
+        results.append(r.status_code)
+    assert results[-1] == 429
+    assert all(code != 429 for code in results[:-1])
 

@@ -14,6 +14,26 @@
 #   - get_explanation_status() returns the current status for the model page.
 #   - explain_with_connection() does the per-request work: rebuild the logged row and matrix exactly as the
 #     what-if does, check the booster's feature count, run pred_contribs, and verify the self-check.
+#
+# TreeSHAP, in plain English:
+#   XGBoost's predict(..., pred_contribs=True) returns, for one row, one number per feature plus a final
+#   "bias" column. Each of those numbers is that feature's contribution to the model's *margin* (the value
+#   before the final sigmoid), measured in log-odds units. The bias is the model's base value. Adding every
+#   contribution to the bias gives back the margin the booster computed for that row. Passing that margin
+#   through a sigmoid turns it into a probability, which is exactly the stored score. So the self-check
+#   recomputes sigmoid(bias + sum(contributions)) and compares it to the stored score: if they differ by more
+#   than 1e-5, the logged features no longer reproduce the decision and we refuse to explain.
+#
+# Why 1e-5 and not tighter:
+#   The earlier parity between the booster and the stored score was 3e-7. Floating point and the rebuild path
+#   add a little noise, so 1e-5 is the tolerance that still catches a genuinely wrong or tampered row while
+#   not failing on harmless rounding. A row that only matches to 1e-4 or worse is treated as not reproducing.
+#
+# Why a failure turns explanations OFF instead of guessing:
+#   There is no safe default for an unverified model. If the booster file changed on disk, the model card is
+#   missing, or xgboost cannot be imported, we cannot know which model produced the stored score, so every
+#   explanation would be unverifiable. Turning off with a stated reason is the only honest answer; there is
+#   deliberately no fallback that explains anyway.
 
 from __future__ import annotations
 
@@ -35,6 +55,10 @@ BOOSTER_PATH = REPO_ROOT / "runs" / "full" / "payment_model_v2" / "C1" / "frozen
 ONNX_PATH = REPO_ROOT / "serving" / "model_repository" / "mule_payment_xgb" / "1" / "model.onnx"
 MODEL_CARD_PATH = REPO_ROOT / "reports" / "level_18" / "model_cards" / "mule_payment_xgb.json"
 
+#: The booster that passed the startup hash check, loaded once and kept in memory. Requests use this object;
+#: they never read the booster from disk again, so what was hashed is exactly what is used.
+_BOOSTER: Any = None
+
 
 @dataclass
 class ExplanationStatus:
@@ -44,6 +68,7 @@ class ExplanationStatus:
     onnx_sha256: str | None
     card_booster_sha256: str | None
     card_onnx_sha256: str | None
+    booster: Any = None
 
 
 _STATUS = ExplanationStatus(
@@ -53,6 +78,7 @@ _STATUS = ExplanationStatus(
     onnx_sha256=None,
     card_booster_sha256=None,
     card_onnx_sha256=None,
+    booster=None,
 )
 
 
@@ -65,8 +91,16 @@ def _sha256_file(path: Path) -> str:
 
 
 def init_explanations() -> ExplanationStatus:
-    """Run the startup check and store the result."""
-    global _STATUS
+    """Run the startup check and store the result.
+
+    Reads the Level 18 model card and hashes the booster and ONNX files. Explanations are ON only when
+    both card hashes are present AND both files exist AND both computed hashes equal both card hashes.
+    Otherwise explanations are OFF with a stated reason, and there is no fallback that explains anyway.
+    """
+    global _STATUS, _BOOSTER
+
+    # Read the model card. A missing or unreadable card, or one without both hashes, leaves both
+    # card hashes as None and turns explanations off: we cannot verify a model we cannot name.
     card_booster = None
     card_onnx = None
     try:
@@ -78,23 +112,39 @@ def init_explanations() -> ExplanationStatus:
         card_booster = None
         card_onnx = None
 
-    booster_hash = None
-    onnx_hash = None
-    if not BOOSTER_PATH.is_file() or not ONNX_PATH.is_file():
+    if card_booster is None or card_onnx is None:
+        booster_hash = _sha256_file(BOOSTER_PATH) if BOOSTER_PATH.is_file() else None
+        onnx_hash = _sha256_file(ONNX_PATH) if ONNX_PATH.is_file() else None
+        _BOOSTER = None
         _STATUS = ExplanationStatus(
             enabled=False,
-            reason="model file not available",
+            reason="Level 18 model card not available or missing the model hashes",
             booster_sha256=booster_hash,
             onnx_sha256=onnx_hash,
             card_booster_sha256=card_booster,
             card_onnx_sha256=card_onnx,
+            booster=None,
+        )
+        return _STATUS
+
+    if not BOOSTER_PATH.is_file() or not ONNX_PATH.is_file():
+        _BOOSTER = None
+        _STATUS = ExplanationStatus(
+            enabled=False,
+            reason="model file not available",
+            booster_sha256=None,
+            onnx_sha256=None,
+            card_booster_sha256=card_booster,
+            card_onnx_sha256=card_onnx,
+            booster=None,
         )
         return _STATUS
 
     booster_hash = _sha256_file(BOOSTER_PATH)
     onnx_hash = _sha256_file(ONNX_PATH)
 
-    if card_booster is not None and booster_hash != card_booster:
+    if booster_hash != card_booster or onnx_hash != card_onnx:
+        _BOOSTER = None
         _STATUS = ExplanationStatus(
             enabled=False,
             reason="model file does not match the Level 18 model card",
@@ -102,18 +152,30 @@ def init_explanations() -> ExplanationStatus:
             onnx_sha256=onnx_hash,
             card_booster_sha256=card_booster,
             card_onnx_sha256=card_onnx,
+            booster=None,
         )
         return _STATUS
-    if card_onnx is not None and onnx_hash != card_onnx:
+
+    # Both hashes match: load the booster ONCE and keep it in memory. xgboost is imported here, lazily,
+    # so an image without xgboost turns explanations off instead of failing at request time.
+    try:
+        import xgboost as xgb
+    except ImportError:
+        _BOOSTER = None
         _STATUS = ExplanationStatus(
             enabled=False,
-            reason="model file does not match the Level 18 model card",
+            reason="xgboost not available in this image",
             booster_sha256=booster_hash,
             onnx_sha256=onnx_hash,
             card_booster_sha256=card_booster,
             card_onnx_sha256=card_onnx,
+            booster=None,
         )
         return _STATUS
+
+    booster = xgb.Booster()
+    booster.load_model(str(BOOSTER_PATH))
+    _BOOSTER = booster
 
     _STATUS = ExplanationStatus(
         enabled=True,
@@ -122,6 +184,7 @@ def init_explanations() -> ExplanationStatus:
         onnx_sha256=onnx_hash,
         card_booster_sha256=card_booster,
         card_onnx_sha256=card_onnx,
+        booster=booster,
     )
     return _STATUS
 
@@ -153,7 +216,11 @@ async def explain_with_connection(
     payment_id: str,
     request: Any,
 ) -> ExplainResponse:
-    """Explain one model decision using an already bank-scoped connection."""
+    """Explain one model decision using an already bank-scoped connection.
+
+    Uses the booster loaded at startup (in memory); it never reads the booster from disk per request, so
+    what was hashed at startup is exactly what explains the decision.
+    """
     status = _STATUS
     if not status.enabled:
         return ExplainResponse(available=False, reason=status.reason)
@@ -191,14 +258,16 @@ async def explain_with_connection(
     except (ValueError, KeyError) as exc:
         return ExplainResponse(available=False, reason=str(exc))
 
-    # Run XGBoost TreeSHAP (lazy import).
+    # Run XGBoost TreeSHAP on the in-memory booster. xgboost is needed for DMatrix; it was importable at
+    # startup (otherwise explanations would be off), but guard anyway.
     try:
         import xgboost as xgb
     except ImportError:
         return ExplainResponse(available=False, reason="xgboost not available")
 
-    booster = xgb.Booster()
-    booster.load_model(str(BOOSTER_PATH))
+    booster = _BOOSTER
+    if booster is None:
+        return ExplainResponse(available=False, reason="model booster not available")
     dmatrix = xgb.DMatrix(matrix)
     contributions_matrix = booster.predict(dmatrix, pred_contribs=True)
     row = contributions_matrix[0]
@@ -248,12 +317,9 @@ async def explain_with_connection(
 
 
 def _booster_feature_count() -> int:
-    try:
-        import xgboost as xgb
-    except ImportError:
+    booster = _BOOSTER
+    if booster is None:
         return -1
-    booster = xgb.Booster()
-    booster.load_model(str(BOOSTER_PATH))
     try:
         return int(booster.num_features())
     except Exception:
