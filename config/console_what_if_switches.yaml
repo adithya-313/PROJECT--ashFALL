@@ -1,0 +1,12 @@
+- feature: first_payment_to_payee
+  label: "First payment to payee"
+  change: "sets first_payment_to_payee from true to false"
+- feature: payee_registry_match
+  label: "Payee registry match"
+  change: "sets payee_registry_match from true to false"
+- feature: device_hardware_changed
+  label: "Device hardware changed"
+  change: "sets device_hardware_changed from true to false"
+- feature: current_balance_paise
+  label: "Current balance"
+  change: "sets current_balance_paise to 0"

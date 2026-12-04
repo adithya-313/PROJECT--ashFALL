@@ -22,9 +22,9 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import Any
 
-import asyncpg
 import orjson
 from fastapi import HTTPException, Request
 from redis.exceptions import RedisError
@@ -126,43 +126,49 @@ def _validate_changes(stored_values: dict[str, Any], changes: dict[str, Any]) ->
                 raise ApiError(422, "invalid_change", f"Feature {name} must keep its type")
 
 
-async def execute_what_if(
+@dataclass
+class LoggedReconstruction:
+    """The pieces of a logged decision that both what-if and explain rebuild from storage."""
+
+    stored_request: Any
+    feature_row: Any
+    logged_values: dict[str, Any]
+    logged_result: WhatIfResult
+    payee_view: Any
+    stored_score_raw: Any
+
+
+async def load_logged_reconstruction(
     bank_id: str,
     payment_id: str,
-    body: WhatIfRequest,
     request: Request,
-) -> WhatIfResponse:
-    """WHAT: Runs the read-only what-if replay and returns both answers.
+) -> LoggedReconstruction:
+    """WHAT: Rebuilds the logged row, feature values and payee view exactly as the what-if does.
 
-    WHY: Keeps the router thin. All database reads happen inside one bank-scoped transaction (read-only by
-    construction: only SELECTs), and the replay runs afterwards, outside the transaction, on a copy of the
-    stored values.
+    WHY: The explanation must reuse the same reconstruction as the what-if (one path, not two). This helper
+    reads the stored decision and feature row inside one bank-scoped transaction, then reads the payee view
+    from Redis exactly as the live path does.
 
     Args:
         bank_id: The bank asking.
-        payment_id: The payment to replay.
-        body: The requested changes and the model_unavailable switch.
+        payment_id: The payment to reconstruct.
         request: The FastAPI request, used to reach app.state.
 
     Returns:
-        The logged answer, the replayed answer, the changes applied and the model_unavailable flag.
+        The stored request, feature row, logged values, logged result, payee view and stored score.
 
     Raises:
-        ApiError: 404 decision_not_found, 409 no logged feature row, 422 invalid_change, 503 payee risk store.
-        HTTPException: 429 when the per-bank replay allowance is exhausted.
+        ApiError: 404 decision_not_found, 409 no logged feature row, 503 payee risk store.
     """
     require_known_bank(bank_id)
-    check_rate_limit(bank_id)
 
-    pool: asyncpg.Pool = request.app.state.db_pool
+    pool: Any = request.app.state.db_pool
     redis_client: Any = getattr(request.app.state, "redis_client", None)
-    scorer: Any = getattr(request.app.state, "payment_scorer", None)
-    calibrator: Any = getattr(request.app.state, "payment_calibrator", None)
 
+    stored_request = None
+    feature_row = None
     logged_values: dict[str, Any] | None = None
-    stored_request: DecisionRequest | None = None
-    feature_row: Any = None
-    logged_result: WhatIfResult | None = None
+    logged_result = None
 
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
@@ -197,16 +203,63 @@ async def execute_what_if(
                 reason_codes=reason_codes,
             )
 
-    # Validate changes against the stored values, outside the transaction.
-    if logged_values is None:
-        raise RuntimeError("logged feature values were not loaded")
-    _validate_changes(logged_values, body.changes)
+    if logged_values is None or stored_request is None or feature_row is None or logged_result is None:
+        raise RuntimeError("logged reconstruction was not loaded")
 
-    # Read the payee view exactly as the live path does.
     try:
         payee_view = payee_view_for_request(bank_id, stored_request, redis_client)
     except (RedisError, PayeeStoreUnavailableError):
         raise ApiError(503, "payee_risk_store_unavailable", "payee risk store unavailable")
+
+    return LoggedReconstruction(
+        stored_request=stored_request,
+        feature_row=feature_row,
+        logged_values=logged_values,
+        logged_result=logged_result,
+        payee_view=payee_view,
+        stored_score_raw=logged_result.score_raw,
+    )
+
+
+async def execute_what_if(
+    bank_id: str,
+    payment_id: str,
+    body: WhatIfRequest,
+    request: Request,
+) -> WhatIfResponse:
+    """WHAT: Runs the read-only what-if replay and returns both answers.
+
+    WHY: Keeps the router thin. All database reads happen inside one bank-scoped transaction (read-only by
+    construction: only SELECTs), and the replay runs afterwards, outside the transaction, on a copy of the
+    stored values.
+
+    Args:
+        bank_id: The bank asking.
+        payment_id: The payment to replay.
+        body: The requested changes and the model_unavailable switch.
+        request: The FastAPI request, used to reach app.state.
+
+    Returns:
+        The logged answer, the replayed answer, the changes applied and the model_unavailable flag.
+
+    Raises:
+        ApiError: 404 decision_not_found, 409 no logged feature row, 422 invalid_change, 503 payee risk store.
+        HTTPException: 429 when the per-bank replay allowance is exhausted.
+    """
+    require_known_bank(bank_id)
+    check_rate_limit(bank_id)
+
+    scorer: Any = getattr(request.app.state, "payment_scorer", None)
+    calibrator: Any = getattr(request.app.state, "payment_calibrator", None)
+
+    reconstruction = await load_logged_reconstruction(bank_id, payment_id, request)
+    feature_row = reconstruction.feature_row
+    logged_values = reconstruction.logged_values
+    logged_result = reconstruction.logged_result
+    payee_view = reconstruction.payee_view
+
+    # Validate changes against the stored values, outside the transaction.
+    _validate_changes(logged_values, body.changes)
 
     # Apply changes to a COPY of the stored values.
     replayed_values = dict(logged_values)

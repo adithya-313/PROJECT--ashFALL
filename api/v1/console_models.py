@@ -67,6 +67,14 @@ class DecisionSummary(ConsoleModel):
     measured_stage_ms: float | None
 
 
+class WhatIfSwitch(ConsoleModel):
+    """One model what-if switch offered for a decision: feature, label and its effect in plain words."""
+
+    feature: str
+    label: str
+    change: str
+
+
 class DecisionDetail(DecisionSummary):
     """One decision with everything the console knows about it, including its stored stage breakdown."""
 
@@ -77,6 +85,10 @@ class DecisionDetail(DecisionSummary):
     fallback_reason: str | None
     #: The stage timings in the order the decision ran, or null when the decision has none stored.
     stage_times: list[StageTime] | None
+    #: The features the loaded model uses, in its own order; null when no scorer is loaded.
+    model_features: list[str] | None = None
+    #: The what-if switches offered for this decision (only those whose feature the loaded model uses).
+    switches: list[WhatIfSwitch] | None = None
 
 
 class DecisionList(ConsoleModel):
@@ -166,6 +178,15 @@ class ModelCards(ConsoleModel):
     account: dict[str, Any]
 
 
+class ModelThresholds(ConsoleModel):
+    """The decision thresholds the decision path uses, on the raw model score."""
+
+    hold: float
+    warn: float
+    applies_to: str
+    source: str
+
+
 class ModelResponse(ConsoleModel):
     """The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using."""
 
@@ -175,6 +196,8 @@ class ModelResponse(ConsoleModel):
     reason_codes: dict[str, Any]
     model_cards: ModelCards
     scoring_modes: dict[str, str]
+    thresholds: ModelThresholds
+    explanations: dict[str, Any]
 
 
 class WhatIfChange(ConsoleModel):
@@ -214,3 +237,25 @@ class WhatIfResponse(ConsoleModel):
     replayed: WhatIfResult
     changes_applied: dict[str, WhatIfChange]
     model_unavailable: bool
+
+
+class ExplainContribution(ConsoleModel):
+    """One feature's contribution to a model decision's score, in margin (log-odds) units."""
+
+    feature: str
+    value: Any
+    contribution: float
+
+
+class ExplainResponse(ConsoleModel):
+    """The result of explaining one model decision with XGBoost TreeSHAP."""
+
+    available: bool
+    label: str | None = None
+    explanation_note: str | None = None
+    bias: float | None = None
+    contributions: list[ExplainContribution] | None = None
+    recomputed: float | None = None
+    stored: float | None = None
+    abs_diff: float | None = None
+    reason: str | None = None

@@ -17,17 +17,20 @@
 
 import asyncio
 from datetime import datetime
+from typing import Literal
 
 import asyncpg
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
+from api.v1 import console_explain
 from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
 from api.v1.console_models import (
     AccountResponse,
     BanksResponse,
     DecisionDetail,
     DecisionList,
+    ExplainResponse,
     ModelResponse,
     OverviewResponse,
     WhatIfRequest,
@@ -42,7 +45,7 @@ from api.v1.console_service import (
     require_known_bank,
 )
 from api.v1.console_stream import POLL_SECONDS, decision_events
-from api.v1.console_what_if import execute_what_if
+from api.v1.console_what_if import check_rate_limit, execute_what_if
 from api.v1.errors import ApiError
 
 router = APIRouter(prefix="/v1/console", tags=["console"])
@@ -97,6 +100,10 @@ async def read_decisions(
         None,
         description="ISO-8601 event time; the page starts at the first decision older than it.",
     ),
+    decision: Literal["allow", "warn", "hold", "unscored"] | None = Query(
+        None,
+        description="Filter decisions by their answer.",
+    ),
 ) -> DecisionList:
     """
     Returns the bank's decisions newest first: payment id, event time in IST, amount, sender, receiver VPA,
@@ -109,7 +116,7 @@ async def read_decisions(
     pool: asyncpg.Pool = request.app.state.db_pool
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
-            return await list_decisions(scoped, bank_id, limit, parsed_before)
+            return await list_decisions(scoped, bank_id, limit, parsed_before, decision)
 
 
 @router.get("/{bank_id}/decisions/{payment_id}", response_model=DecisionDetail)
@@ -125,7 +132,7 @@ async def read_decision(bank_id: str, payment_id: str, request: Request) -> Deci
     pool: asyncpg.Pool = request.app.state.db_pool
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
-            return await get_decision(scoped, bank_id, payment_id)
+            return await get_decision(scoped, bank_id, payment_id, request)
 
 
 @router.get("/{bank_id}/accounts/{account_id}", response_model=AccountResponse)
@@ -143,6 +150,22 @@ async def read_account_page(bank_id: str, account_id: str, request: Request) -> 
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await get_account_page(scoped, bank_id, account_id)
+
+
+@router.post("/{bank_id}/decisions/{payment_id}/explain", response_model=ExplainResponse)
+async def explain_decision(
+    bank_id: str,
+    payment_id: str,
+    request: Request,
+) -> ExplainResponse:
+    """Explain one model decision with XGBoost TreeSHAP on the logged features."""
+    require_known_bank(bank_id)
+    check_rate_limit(bank_id)
+
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await console_explain.explain_with_connection(scoped, bank_id, payment_id, request)
 
 
 @router.post("/{bank_id}/decisions/{payment_id}/what-if", response_model=WhatIfResponse)
