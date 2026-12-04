@@ -2,27 +2,12 @@
 # Purpose: Proves the OpenAPI export contains the routes the frontend generates types from, and that writing the
 # documents twice gives byte-identical files.
 #
-# HOW: scripts/ is not an importable package, so the module is loaded from its file. The functions are called
-# directly, which is the same code `py -3.12 scripts/export_openapi.py` runs.
+# HOW: evaluation/ is an importable package, so the module is imported by name. The functions are called directly,
+# which is the same code `py -3.12 -m evaluation.export_openapi` runs.
 
-import importlib.util
 from pathlib import Path
-from types import ModuleType
 
-SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "export_openapi.py"
-
-
-def load_export_module() -> ModuleType:
-    """Loads scripts/export_openapi.py as a module without requiring it to be a package."""
-    spec = importlib.util.spec_from_file_location("export_openapi", SCRIPT_PATH)
-    if spec is None or spec.loader is None:
-        raise AssertionError(f"could not load {SCRIPT_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-export_openapi = load_export_module()
+from evaluation import export_openapi
 
 
 def test_engine_document_contains_the_console_routes() -> None:

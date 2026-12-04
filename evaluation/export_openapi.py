@@ -1,4 +1,4 @@
-# File: scripts/export_openapi.py
+# File: evaluation/export_openapi.py
 # Purpose: Writes the two OpenAPI documents the console's TypeScript types are generated from.
 #
 # WHAT: Builds the console-enabled engine app exactly as tests/integration/test_console_endpoints.py does (the same
@@ -9,25 +9,27 @@
 # WHY: The frontend's types must come from the real response models, not from a hand-written copy. If an endpoint's
 # shape changes, regenerating these files shows the difference.
 #
-# RUN: py -3.12 scripts/export_openapi.py   (from the repository root)
+# WHY HERE: this file imports the Testbed API, which is evaluation-side code. Only evaluation, showcase and tests may
+# import evaluation code (config/truth_store.yaml allowed_reader_folders), so the exporter lives in evaluation/ rather
+# than in scripts/.
+#
+# RUN: py -3.12 -m evaluation.export_openapi   (from the repository root)
 #
 # ERRORS: A missing import or an app that cannot describe its routes raises and the script exits non-zero; it never
 # writes a partial document.
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
-# Make the repository root importable when this file is run directly.
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+from fastapi import FastAPI
+from fastapi.responses import ORJSONResponse
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.responses import ORJSONResponse  # noqa: E402
+from api.main import include_console_routes
+from evaluation.testbed_api.app import app as testbed_app
 
-from api.main import include_console_routes  # noqa: E402
-from evaluation.testbed_api.app import app as testbed_app  # noqa: E402
+#: The repository root, one level above this file's folder.
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: Where the generated documents live, next to the UI that consumes them.
 UI_OPENAPI_DIR = REPO_ROOT / "ui" / "openapi"

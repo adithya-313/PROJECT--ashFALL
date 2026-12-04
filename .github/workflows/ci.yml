@@ -528,7 +528,7 @@ jobs:
 
       - name: Export the OpenAPI documents
         working-directory: .
-        run: python scripts/export_openapi.py
+        run: python -m evaluation.export_openapi
 
       - name: Check the generated types match
         run: npm run types:check
