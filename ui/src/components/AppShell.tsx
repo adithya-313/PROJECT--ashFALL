@@ -8,6 +8,7 @@ import { BankSelector } from "@/components/BankSelector";
 import { CommandMenu } from "@/components/CommandMenu";
 import { Logo } from "@/components/Logo";
 import { ModeSwitch } from "@/components/ModeSwitch";
+import { SectionNav } from "@/components/SectionNav";
 
 /** Props of the shell. */
 interface AppShellProps {
@@ -32,6 +33,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </div>
       </header>
+      <SectionNav />
       <main className="mx-auto max-w-[1200px] px-6 py-8">{children}</main>
     </div>
   );

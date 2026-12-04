@@ -61,8 +61,10 @@ const FIXTURES: Record<string, PageFixture> = {
 /** Every route that reads an endpoint. */
 const ENDPOINT_ROUTES = ROUTES.filter((route) => route.api !== "none");
 
-/** The route with no endpoint yet. */
-const EXPERIMENT_ROUTE = ROUTES.find((route) => route.api === "none");
+/** The routes with no endpoint yet. */
+const NO_ENDPOINT_ROUTES = ROUTES.filter((route) => route.api === "none");
+const EXPERIMENT_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbed-experiment");
+const PAST_RUNS_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbed-past-runs");
 
 /**
  * Builds the URL for a route, using a concrete account id where the route has a parameter.
@@ -190,11 +192,22 @@ for (const route of ENDPOINT_ROUTES) {
 
 test("the experiment page shows its designed empty state", async ({ page }) => {
   if (EXPERIMENT_ROUTE === undefined) {
-    throw new Error("routes.ts has no route without an endpoint");
+    throw new Error("routes.ts has no experiment route without an endpoint");
   }
 
   await page.goto(concretePath(EXPERIMENT_ROUTE.path));
 
   await expect(page.getByText("The lab arrives in Part 28u")).toBeVisible();
   await saveScreenshot(page, EXPERIMENT_ROUTE.id, "designed-empty");
+});
+
+test("the past runs page shows its designed empty state", async ({ page }) => {
+  if (PAST_RUNS_ROUTE === undefined) {
+    throw new Error("routes.ts has no past runs route without an endpoint");
+  }
+
+  await page.goto(concretePath(PAST_RUNS_ROUTE.path));
+
+  await expect(page.getByText("Past runs arrive in Part 28u")).toBeVisible();
+  await saveScreenshot(page, PAST_RUNS_ROUTE.id, "designed-empty");
 });

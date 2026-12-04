@@ -50,9 +50,17 @@ export const ROUTES: readonly AppRoute[] = [
   {
     id: "testbed-experiment",
     path: "/testbed/experiment",
-    label: "Experiment lab",
+    label: "Experiment",
     description: "The experiment lab arrives in Part 28u.",
     keywords: ["testbed", "experiment", "lab"],
+    api: "none",
+  },
+  {
+    id: "testbed-past-runs",
+    path: "/testbed/past-runs",
+    label: "Past runs",
+    description: "Past runs arrive in Part 28u.",
+    keywords: ["testbed", "past", "runs", "history"],
     api: "none",
   },
   {

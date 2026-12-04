@@ -58,7 +58,7 @@ export function CommandMenu() {
         title="Command menu"
         description="Jump to a page, or type payment followed by an id, or account followed by an id."
       >
-        <Command label="Command menu" loop>
+        <Command label="Command menu" loop shouldFilter={false}>
           <Command.Input
             autoFocus
             value={query}

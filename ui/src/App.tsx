@@ -16,6 +16,7 @@ import { ExperimentPage } from "@/pages/ExperimentPage";
 import { LivePage } from "@/pages/LivePage";
 import { ModelPage } from "@/pages/ModelPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { PastRunsPage } from "@/pages/PastRunsPage";
 import { ProofPage } from "@/pages/ProofPage";
 
 /** The console application. */
@@ -70,6 +71,8 @@ function elementFor(routeId: string) {
       return <ModelPage />;
     case "testbed-experiment":
       return <ExperimentPage />;
+    case "testbed-past-runs":
+      return <PastRunsPage />;
     case "testbed-proof":
       return <ProofPage />;
     default:
