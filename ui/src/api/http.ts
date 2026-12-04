@@ -6,11 +6,14 @@
 export class ApiError extends Error {
   /** The HTTP status the API answered with. */
   readonly status: number;
+  /** Seconds to wait when the API answered 429, when it provided one. */
+  readonly retryAfter: number | null;
 
-  constructor(status: number) {
+  constructor(status: number, retryAfter: number | null = null) {
     super(`The API answered with status ${status}`);
     this.name = "ApiError";
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -28,7 +31,9 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
     headers: { accept: "application/json" },
   });
   if (!response.ok) {
-    throw new ApiError(response.status);
+    const retryAfterHeader = response.headers.get("retry-after");
+    const parsed = retryAfterHeader === null ? null : Number(retryAfterHeader);
+    throw new ApiError(response.status, Number.isFinite(parsed) ? parsed : null);
   }
   const body: unknown = await response.json();
   return body as T;
