@@ -38,11 +38,12 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import orjson
 
 from api.v1.console_models import ExplainContribution, ExplainResponse
 from api.v1.console_what_if import load_logged_reconstruction
@@ -104,11 +105,11 @@ def init_explanations() -> ExplanationStatus:
     card_booster = None
     card_onnx = None
     try:
-        card = json.loads(MODEL_CARD_PATH.read_text(encoding="utf-8"))
+        card = orjson.loads(MODEL_CARD_PATH.read_text(encoding="utf-8"))
         data = card.get("data", {})
         card_booster = data.get("frozen_model", {}).get("sha256")
         card_onnx = data.get("onnx", {}).get("sha256")
-    except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError):
         card_booster = None
         card_onnx = None
 
