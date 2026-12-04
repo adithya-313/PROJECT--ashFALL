@@ -41,13 +41,17 @@ export function ScoreSection({ displayDetail, thresholds }: ScoreSectionProps) {
               style={{ left: `${warnPosition * 100}%` }}
               title={String(thresholds.warn)}
               data-testid="threshold-warn"
-            />
+            >
+              <span className="sr-only">{thresholds.warn}</span>
+            </span>
             <span
               className="absolute top-0 h-3 w-0.5 bg-ember"
               style={{ left: `${holdPosition * 100}%` }}
               title={String(thresholds.hold)}
               data-testid="threshold-hold"
-            />
+            >
+              <span className="sr-only">{thresholds.hold}</span>
+            </span>
           </>
         ) : null}
         <span

@@ -33,7 +33,7 @@ function heldDots(decisions: LiveDecision[], windowSeconds: number, newestTime: 
 export function DecisionChart({ decisions, overview, windowSeconds, newestTime, onSelectPayment }: DecisionChartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const plotted = decisions.filter((item) => item.measured_stage_ms !== null);
+  const plotted = decisions.filter((item) => item.measured_stage_ms != null);
   const overLimit = countOverLimit(plotted.map((item) => ({ measured: item.measured_stage_ms })));
   const notRecorded = decisions.length - plotted.length;
 

@@ -9,7 +9,7 @@ type TimeSectionProps = {
 };
 
 export function TimeSection({ detail }: TimeSectionProps) {
-  if (detail.measured_stage_ms === null || detail.measured_stage_ms === undefined) {
+  if (detail.measured_stage_ms == null) {
     return (
       <section className="rounded-panel border border-line bg-panel p-4">
         <p className="text-xs font-semibold text-label">04 WHERE THE TIME WENT</p>

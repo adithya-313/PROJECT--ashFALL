@@ -5,7 +5,10 @@
 import { formatRupees } from "@/lib/format";
 
 /** Formats a rupee amount for display. */
-export function formatAmount(amountPaise: number): string {
+export function formatAmount(amountPaise: number | null | undefined): string {
+  if (amountPaise == null) {
+    return "—";
+  }
   return formatRupees(amountPaise);
 }
 
@@ -19,7 +22,7 @@ export function formatPercent(part: number, total: number): string {
 
 /** Formats a measured stage time in milliseconds. */
 export function formatStageMs(value: number | null | undefined): string {
-  if (value === null || value === undefined) {
+  if (value == null) {
     return "not recorded";
   }
   return `${Number(value).toFixed(1)} ms`;
@@ -27,7 +30,7 @@ export function formatStageMs(value: number | null | undefined): string {
 
 /** Formats a raw score for display. */
 export function formatRawScore(value: number | null | undefined): string {
-  if (value === null || value === undefined) {
+  if (value == null) {
     return "—";
   }
   return Number(value).toFixed(3);
@@ -35,7 +38,7 @@ export function formatRawScore(value: number | null | undefined): string {
 
 /** Formats a calibrated probability for display. */
 export function formatCalibratedScore(value: number | null | undefined): string {
-  if (value === null || value === undefined) {
+  if (value == null) {
     return "—";
   }
   return `${(value * 100).toFixed(1)}%`;

@@ -31,21 +31,21 @@ function ReadoutCard({ label, value, note, colour, testId }: ReadoutCardProps) {
 }
 
 function heldPercent(overview: LiveOverview | null): string {
-  if (overview === null || overview.total <= 0) {
+  if (overview === null || overview.total == null || overview.total <= 0) {
     return "0.0";
   }
-  return formatPercent(overview.hold, overview.total);
+  return formatPercent(overview.hold ?? 0, overview.total);
 }
 
 function warnedPercent(overview: LiveOverview | null): string {
-  if (overview === null || overview.total <= 0) {
+  if (overview === null || overview.total == null || overview.total <= 0) {
     return "0.0";
   }
-  return formatPercent(overview.warn, overview.total);
+  return formatPercent(overview.warn ?? 0, overview.total);
 }
 
 function p95Text(overview: LiveOverview | null): string {
-  if (overview === null || overview.p95_measured_stage_ms === null) {
+  if (overview === null || overview.p95_measured_stage_ms == null) {
     return "not recorded";
   }
   return `${overview.p95_measured_stage_ms.toFixed(1)} ms`;
