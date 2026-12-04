@@ -1,0 +1,1607 @@
+{
+  "components": {
+    "schemas": {
+      "AccountLabel": {
+        "additionalProperties": false,
+        "description": "One label this bank holds for the account. The labels table has no \"event time\", only arrival_time.",
+        "properties": {
+          "arrival_time": {
+            "title": "Arrival Time",
+            "type": "string"
+          },
+          "claimed_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed Type"
+          },
+          "label_id": {
+            "title": "Label Id",
+            "type": "string"
+          },
+          "payment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Payment Ids",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "label_id",
+          "verdict",
+          "claimed_type",
+          "payment_ids",
+          "arrival_time"
+        ],
+        "title": "AccountLabel",
+        "type": "object"
+      },
+      "AccountPoint": {
+        "additionalProperties": false,
+        "description": "One point of the \"payment risk over time\" chart for an account.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "unscored",
+              "allow",
+              "warn",
+              "hold"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "decision_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unscored",
+                  "model",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Path"
+          },
+          "event_time": {
+            "title": "Event Time",
+            "type": "string"
+          },
+          "payment_id": {
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "reason_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Codes"
+          },
+          "score_calibrated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Calibrated"
+          }
+        },
+        "required": [
+          "payment_id",
+          "event_time",
+          "decision",
+          "decision_path",
+          "score_calibrated",
+          "reason_codes"
+        ],
+        "title": "AccountPoint",
+        "type": "object"
+      },
+      "AccountResponse": {
+        "additionalProperties": false,
+        "description": "The \"payment risk over time\" page of one account.\n\nSENT points come from the decisions this bank made for the account; RECEIVED points come from the bank's\nown credit transactions joined to its decisions. Each series is the latest 2000 points, oldest first, and\nsays whether older points were left out.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/AccountLabel"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "received": {
+            "items": {
+              "$ref": "#/components/schemas/AccountPoint"
+            },
+            "title": "Received",
+            "type": "array"
+          },
+          "received_truncated": {
+            "title": "Received Truncated",
+            "type": "boolean"
+          },
+          "recent_payments": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSummary"
+            },
+            "title": "Recent Payments",
+            "type": "array"
+          },
+          "sent": {
+            "items": {
+              "$ref": "#/components/schemas/AccountPoint"
+            },
+            "title": "Sent",
+            "type": "array"
+          },
+          "sent_truncated": {
+            "title": "Sent Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bank_id",
+          "account_id",
+          "sent",
+          "received",
+          "sent_truncated",
+          "received_truncated",
+          "labels",
+          "recent_payments"
+        ],
+        "title": "AccountResponse",
+        "type": "object"
+      },
+      "BanksResponse": {
+        "additionalProperties": false,
+        "description": "The bank identifiers the console offers, read from config/bank_api.yaml and sorted.",
+        "properties": {
+          "banks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Banks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "banks"
+        ],
+        "title": "BanksResponse",
+        "type": "object"
+      },
+      "DecisionDetail": {
+        "additionalProperties": false,
+        "description": "One decision with everything the console knows about it, including its stored stage breakdown.",
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "decision": {
+            "enum": [
+              "unscored",
+              "allow",
+              "warn",
+              "hold"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "decision_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unscored",
+                  "model",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Path"
+          },
+          "event_time": {
+            "title": "Event Time",
+            "type": "string"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "measured_stage_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Stage Ms"
+          },
+          "mode": {
+            "enum": [
+              "shadow",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model_features": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Features"
+          },
+          "payment_id": {
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "reason_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Codes"
+          },
+          "receiver_vpa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receiver Vpa"
+          },
+          "score_calibrated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Calibrated"
+          },
+          "sender_account_id": {
+            "title": "Sender Account Id",
+            "type": "string"
+          },
+          "stage_times": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StageTime"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Times"
+          },
+          "switches": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WhatIfSwitch"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switches"
+          }
+        },
+        "required": [
+          "payment_id",
+          "event_time",
+          "amount_paise",
+          "sender_account_id",
+          "receiver_vpa",
+          "decision",
+          "decision_path",
+          "score_calibrated",
+          "measured_stage_ms",
+          "mode",
+          "reason_codes",
+          "fallback_reason",
+          "stage_times"
+        ],
+        "title": "DecisionDetail",
+        "type": "object"
+      },
+      "DecisionList": {
+        "additionalProperties": false,
+        "description": "A bounded page of a bank's decisions, newest event time first.",
+        "properties": {
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionSummary"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bank_id",
+          "limit",
+          "before",
+          "decisions"
+        ],
+        "title": "DecisionList",
+        "type": "object"
+      },
+      "DecisionSummary": {
+        "additionalProperties": false,
+        "description": "One decision as the list and the account page show it: no stage breakdown, only its measured total.",
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "decision": {
+            "enum": [
+              "unscored",
+              "allow",
+              "warn",
+              "hold"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "decision_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unscored",
+                  "model",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Path"
+          },
+          "event_time": {
+            "title": "Event Time",
+            "type": "string"
+          },
+          "measured_stage_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Stage Ms"
+          },
+          "payment_id": {
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "receiver_vpa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receiver Vpa"
+          },
+          "score_calibrated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Calibrated"
+          },
+          "sender_account_id": {
+            "title": "Sender Account Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payment_id",
+          "event_time",
+          "amount_paise",
+          "sender_account_id",
+          "receiver_vpa",
+          "decision",
+          "decision_path",
+          "score_calibrated",
+          "measured_stage_ms"
+        ],
+        "title": "DecisionSummary",
+        "type": "object"
+      },
+      "ExplainContribution": {
+        "additionalProperties": false,
+        "description": "One feature's contribution to a model decision's score, in margin (log-odds) units.",
+        "properties": {
+          "contribution": {
+            "title": "Contribution",
+            "type": "number"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "feature",
+          "value",
+          "contribution"
+        ],
+        "title": "ExplainContribution",
+        "type": "object"
+      },
+      "ExplainResponse": {
+        "additionalProperties": false,
+        "description": "The result of explaining one model decision with XGBoost TreeSHAP.",
+        "properties": {
+          "abs_diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abs Diff"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "bias": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bias"
+          },
+          "contributions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExplainContribution"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributions"
+          },
+          "explanation_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation Note"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "recomputed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recomputed"
+          },
+          "stored": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "ExplainResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ModelCards": {
+        "additionalProperties": false,
+        "description": "The two Level 18 model cards, returned exactly as the saved files hold them.",
+        "properties": {
+          "account": {
+            "additionalProperties": true,
+            "title": "Account",
+            "type": "object"
+          },
+          "payment": {
+            "additionalProperties": true,
+            "title": "Payment",
+            "type": "object"
+          }
+        },
+        "required": [
+          "payment",
+          "account"
+        ],
+        "title": "ModelCards",
+        "type": "object"
+      },
+      "ModelResponse": {
+        "additionalProperties": false,
+        "description": "The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using.",
+        "properties": {
+          "calibration": {
+            "additionalProperties": true,
+            "title": "Calibration",
+            "type": "object"
+          },
+          "comparison": {
+            "additionalProperties": true,
+            "title": "Comparison",
+            "type": "object"
+          },
+          "explanations": {
+            "additionalProperties": true,
+            "title": "Explanations",
+            "type": "object"
+          },
+          "hidden_depth": {
+            "additionalProperties": true,
+            "title": "Hidden Depth",
+            "type": "object"
+          },
+          "model_cards": {
+            "$ref": "#/components/schemas/ModelCards"
+          },
+          "reason_codes": {
+            "additionalProperties": true,
+            "title": "Reason Codes",
+            "type": "object"
+          },
+          "scoring_modes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Scoring Modes",
+            "type": "object"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/ModelThresholds"
+          }
+        },
+        "required": [
+          "comparison",
+          "calibration",
+          "hidden_depth",
+          "reason_codes",
+          "model_cards",
+          "scoring_modes",
+          "thresholds",
+          "explanations"
+        ],
+        "title": "ModelResponse",
+        "type": "object"
+      },
+      "ModelThresholds": {
+        "additionalProperties": false,
+        "description": "The decision thresholds the decision path uses, on the raw model score.",
+        "properties": {
+          "applies_to": {
+            "title": "Applies To",
+            "type": "string"
+          },
+          "hold": {
+            "title": "Hold",
+            "type": "number"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "warn": {
+            "title": "Warn",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hold",
+          "warn",
+          "applies_to",
+          "source"
+        ],
+        "title": "ModelThresholds",
+        "type": "object"
+      },
+      "OverviewResponse": {
+        "additionalProperties": false,
+        "description": "The counts and stage-time percentiles of one bank's decisions inside a time window.",
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "integer"
+          },
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "hold": {
+            "title": "Hold",
+            "type": "integer"
+          },
+          "not_recorded": {
+            "title": "Not Recorded",
+            "type": "integer"
+          },
+          "p50_measured_stage_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Measured Stage Ms"
+          },
+          "p95_measured_stage_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Measured Stage Ms"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          },
+          "warn": {
+            "title": "Warn",
+            "type": "integer"
+          },
+          "window_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Minutes"
+          },
+          "window_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Seconds"
+          }
+        },
+        "required": [
+          "bank_id",
+          "total",
+          "allow",
+          "warn",
+          "hold",
+          "unscored",
+          "recorded",
+          "not_recorded",
+          "p50_measured_stage_ms",
+          "p95_measured_stage_ms"
+        ],
+        "title": "OverviewResponse",
+        "type": "object"
+      },
+      "StageTime": {
+        "additionalProperties": false,
+        "description": "One stored stage of a decision: its name, the bucket it belongs to, and how long it took.",
+        "properties": {
+          "group": {
+            "enum": [
+              "waiting_on_others",
+              "own_code"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "ms": {
+            "title": "Ms",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "ms"
+        ],
+        "title": "StageTime",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WhatIfChange": {
+        "additionalProperties": false,
+        "description": "One feature change applied by a what-if replay: the stored value and the value it was replayed with.",
+        "properties": {
+          "from": {
+            "title": "From"
+          },
+          "to": {
+            "title": "To"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "WhatIfChange",
+        "type": "object"
+      },
+      "WhatIfRequest": {
+        "additionalProperties": false,
+        "description": "The body of the what-if endpoint: the feature changes to apply and whether to disable the model.",
+        "properties": {
+          "changes": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Changes",
+            "type": "object"
+          },
+          "model_unavailable": {
+            "default": false,
+            "title": "Model Unavailable",
+            "type": "boolean"
+          }
+        },
+        "title": "WhatIfRequest",
+        "type": "object"
+      },
+      "WhatIfResponse": {
+        "additionalProperties": false,
+        "description": "The answer of a what-if replay: the logged decision, the replayed decision, and the changes applied.",
+        "properties": {
+          "changes_applied": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WhatIfChange"
+            },
+            "title": "Changes Applied",
+            "type": "object"
+          },
+          "logged": {
+            "$ref": "#/components/schemas/WhatIfResult"
+          },
+          "model_unavailable": {
+            "title": "Model Unavailable",
+            "type": "boolean"
+          },
+          "replayed": {
+            "$ref": "#/components/schemas/WhatIfResult"
+          },
+          "what_if": {
+            "const": true,
+            "default": true,
+            "title": "What If",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "logged",
+          "replayed",
+          "changes_applied",
+          "model_unavailable"
+        ],
+        "title": "WhatIfResponse",
+        "type": "object"
+      },
+      "WhatIfResult": {
+        "additionalProperties": false,
+        "description": "The decision a what-if replay reports, in the same shape as a stored decision's scoring fields.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "unscored",
+              "allow",
+              "warn",
+              "hold"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "decision_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unscored",
+                  "model",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Path"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "reason_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Codes"
+          },
+          "score_calibrated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Calibrated"
+          },
+          "score_raw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Raw"
+          }
+        },
+        "required": [
+          "decision",
+          "decision_path",
+          "score_raw",
+          "score_calibrated",
+          "fallback_reason",
+          "reason_codes"
+        ],
+        "title": "WhatIfResult",
+        "type": "object"
+      },
+      "WhatIfSwitch": {
+        "additionalProperties": false,
+        "description": "One model what-if switch offered for a decision: feature, label and its effect in plain words.",
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "string"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "label",
+          "change"
+        ],
+        "title": "WhatIfSwitch",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "PROJECT-ashFALL console",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/console/banks": {
+      "get": {
+        "description": "Returns every bank identifier listed in config/bank_api.yaml, sorted, so the console can offer them without\nhard-coding a list. Reading the file is the only work: no bank is selected and no database read happens.",
+        "operationId": "read_banks_v1_console_banks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanksResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Banks",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/model": {
+      "get": {
+        "description": "Returns the Level 18 saved files (comparison, calibration, hidden depth, reason codes and the two model\ncards) exactly as stored, plus the per-bank scoring modes the decision path is using.\n\nNo bank is involved, so no database read happens. A missing file answers 503 naming that file.",
+        "operationId": "read_model_page_v1_console_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Model Page",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/accounts/{account_id}": {
+      "get": {
+        "description": "Returns \"payment risk over time\" for one account: the SENT series (this bank's decisions for payments from\nthe account), the RECEIVED series (this bank's credit payments to the account, with the decision behind\neach), the labels the bank holds, and the latest 20 decisions involving it.\n\nEach series is the latest 2000 points, oldest first, with a truncation flag. An account with no row in this\nbank answers 404; an unknown bank answers 404 too.",
+        "operationId": "read_account_page_v1_console__bank_id__accounts__account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Account Page",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decisions": {
+      "get": {
+        "description": "Returns the bank's decisions newest first: payment id, event time in IST, amount, sender, receiver VPA,\nanswer, path, calibrated score and measured stage total.\n\nBounded by limit (1..500, default 100) and by the exclusive \"before\" cursor on event time. Unknown bank -> 404.",
+        "operationId": "read_decisions_v1_console__bank_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many decisions this page returns at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "How many decisions this page returns at most.",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO-8601 event time; the page starts at the first decision older than it.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO-8601 event time; the page starts at the first decision older than it.",
+              "title": "Before"
+            }
+          },
+          {
+            "description": "Filter decisions by their answer.",
+            "in": "query",
+            "name": "decision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "allow",
+                    "warn",
+                    "hold",
+                    "unscored"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter decisions by their answer.",
+              "title": "Decision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Decisions",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decisions/{payment_id}": {
+      "get": {
+        "description": "Returns one decision with its stored reason codes, fallback reason, mode and stage breakdown.\n\nstage_times lists each stored stage with its bucket and milliseconds, in the order the decision ran, or is\nnull when the decision has no stage times. A payment this bank did not decide, or one that does not exist,\nis a 404; an unknown bank is a 404 too.",
+        "operationId": "read_decision_v1_console__bank_id__decisions__payment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Decision",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decisions/{payment_id}/explain": {
+      "post": {
+        "description": "Explain one model decision with XGBoost TreeSHAP on the logged features.",
+        "operationId": "explain_decision_v1_console__bank_id__decisions__payment_id__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Decision",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decisions/{payment_id}/what-if": {
+      "post": {
+        "description": "Replays one logged decision with a few feature values changed (or the model switched off) and returns both\nthe logged answer and the replayed answer. Read-only: nothing is written and the stored feature row is\nleft untouched. Unknown bank -> 404; a payment with no logged feature row -> 409; an unreadable payee store\n-> 503; an invalid change -> 422; over the per-bank replay allowance -> 429.",
+        "operationId": "what_if_decision_v1_console__bank_id__decisions__payment_id__what_if_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What If Decision",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/overview": {
+      "get": {
+        "description": "Returns counts of the bank's decisions by answer inside a window, how many of them have stage times\nrecorded, and the p50/p95 of measured_stage_ms over those recorded ones (null when none are recorded).\n\nThe window is counted back from the bank's newest stored decision, so the demo shows its recorded run; see\nget_overview() for why the wall clock is not used. Unknown bank -> 404.",
+        "operationId": "read_overview_v1_console__bank_id__overview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How far back from the newest decision to count, in minutes.",
+            "in": "query",
+            "name": "minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1440,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How far back from the newest decision to count, in minutes.",
+              "title": "Minutes"
+            }
+          },
+          {
+            "description": "How far back from the newest decision to count, in seconds.",
+            "in": "query",
+            "name": "window_seconds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 86400,
+                  "minimum": 10,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How far back from the newest decision to count, in seconds.",
+              "title": "Window Seconds"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Overview",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/stream": {
+      "get": {
+        "description": "Streams the bank's decisions as Server-Sent Events. Unknown bank -> 404. Without a Last-Event-ID header the\nstream starts after the newest stored decision (no history replay); with one it resumes after that id.",
+        "operationId": "stream_decisions_v1_console__bank_id__stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Decisions",
+        "tags": [
+          "console"
+        ]
+      }
+    }
+  }
+}

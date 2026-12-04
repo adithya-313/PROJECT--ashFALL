@@ -1161,3 +1161,13 @@ issues:
     levels: [18]
     parts: []
     later_work: ["Level 18: make scripts/build_level_16_datasets.py take its code version from world/run_identity.find_code_version (which honours ASHFALL_CODE_VERSION) instead of showcase/framework.py get_code_version(), so run_id and fixtures are reproducible at any commit"]
+  20-1:
+    title: "Per-decision reason codes are not written at decision time for model decisions (Level 18 task 4 intent); the console explains model decisions after the fact from logged features via TreeSHAP, verified against the stored score."
+    origin: revision_2
+    status: partial
+    levels: [20]
+    parts: []
+    later_work: ["Level 21: preflight decides whether reason codes are written at decision time, measured against the latency budget."]
+    evidence:
+      - {kind: doc, file: api/v1/console_explain.py, text: "Level 18 model card not available or missing the model hashes"}
+      - {kind: test, file: tests/integration/test_console_explain.py, name: test_model_card_missing_or_incomplete_disables_explanations}

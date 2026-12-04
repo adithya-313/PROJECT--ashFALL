@@ -1,0 +1,926 @@
+# File: api/v1/console_service.py
+# Purpose: The read-only database work behind the demo console (/v1/console/...).
+#
+# What this file is for, in plain English:
+#   The console shows a bank what its own stored decisions say. It never writes anything. Every function here
+#   takes an already bank-scoped connection (see api/v1/bank_scope.py), so PostgreSQL row-level security is what
+#   guarantees a bank can only see its own rows; the functions also name the bank in each WHERE clause, so the
+#   isolation holds twice over.
+#
+# Where the data comes from:
+#   bank_decision_requests  one row per decision: the request JSONB, the answer, the path, the scores, the reasons.
+#   feature_log             the stored stage times of a decision, joined on (bank_id, payment_id). Migration 0021
+#                           adds stage_times_ms to this table (migrations/0021_allows_scored_decisions.sql:47).
+#   transactions            one row per payment side, used for the RECEIVED points of an account page.
+#   labels                  the fraud labels this bank holds for an account.
+#
+# Times: every time returned to the console is converted to IST with the shared zone from core/event_clock.py and
+# serialised as an ISO-8601 string with its +05:30 offset. No time is ever returned naive, and no time is guessed.
+
+from __future__ import annotations
+
+import math
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import orjson
+import yaml
+
+from api.v1.bank_scope import load_known_banks
+from api.v1.console_models import (
+    AccountLabel,
+    AccountPoint,
+    AccountResponse,
+    DecisionDetail,
+    DecisionList,
+    DecisionSummary,
+    ModelCards,
+    ModelResponse,
+    ModelThresholds,
+    OverviewResponse,
+    StageGroup,
+    StageTime,
+    WhatIfSwitch,
+)
+from api.v1.decision_scoring import DECISION_SCORING_MODES, DECISION_THRESHOLDS
+from api.v1.errors import ApiError
+from core.decision_spans import (
+    ACTION,
+    FEATURE_COMPUTE,
+    FEATURE_LOG_WRITE,
+    MODEL_SCORING,
+    PAYEE_RISK_READ,
+    REGISTRY_WAIT,
+    STAGE_NAMES,
+)
+from core.event_clock import IST
+
+#: The two buckets a stage is reported in. Stages that wait on another service are one bucket; the stages this
+#: code base runs itself are the other.
+WAITING_ON_OTHERS: StageGroup = "waiting_on_others"
+OWN_CODE: StageGroup = "own_code"
+
+#: Every stage constant from core/decision_spans.py mapped to the bucket it is reported in. The unit test
+#: tests/unit/test_console_stage_groups.py proves every constant is here, so a new stage cannot be added and
+#: silently left out.
+STAGE_GROUPS: dict[str, StageGroup] = {
+    REGISTRY_WAIT: WAITING_ON_OTHERS,
+    PAYEE_RISK_READ: WAITING_ON_OTHERS,
+    MODEL_SCORING: WAITING_ON_OTHERS,
+    FEATURE_COMPUTE: OWN_CODE,
+    FEATURE_LOG_WRITE: OWN_CODE,
+    ACTION: OWN_CODE,
+}
+
+#: How many points of one account series the page returns. Older points are left out and the page says so.
+MAX_ACCOUNT_POINTS = 2000
+#: How many labels and how many recent payments the account page returns.
+MAX_LABELS = 200
+RECENT_PAYMENT_LIMIT = 20
+
+#: The Level 18 saved files the model page returns unchanged. Each one is shaped {data, manifest, simulated}.
+CONSOLE_REPORT_DIR = Path(__file__).resolve().parents[2] / "reports" / "level_18" / "console"
+MODEL_CARD_DIR = Path(__file__).resolve().parents[2] / "reports" / "level_18" / "model_cards"
+
+#: Report name -> file name under CONSOLE_REPORT_DIR.
+CONSOLE_REPORT_FILES: dict[str, str] = {
+    "comparison": "comparison.json",
+    "calibration": "calibration.json",
+    "hidden_depth": "hidden_depth.json",
+    "reason_codes": "reason_codes.json",
+}
+
+#: Model card name -> file name under MODEL_CARD_DIR.
+MODEL_CARD_FILES: dict[str, str] = {
+    "payment": "mule_payment_xgb.json",
+    "account": "mule_account_xgb.json",
+}
+
+#: Where the what-if switches are defined.
+CONSOLE_WHAT_IF_SWITCHES_PATH = Path(__file__).resolve().parents[2] / "config" / "console_what_if_switches.yaml"
+
+
+def _explanation_status() -> dict[str, Any]:
+    """Lazy import to avoid a circular import with console_explain."""
+    from api.v1 import console_explain
+
+    return console_explain.get_explanation_status()
+
+
+def switches_for_features(feature_names: list[str] | tuple[str, ...]) -> list[WhatIfSwitch]:
+    """Return the committed switches whose feature the given model uses."""
+    feature_set = set(feature_names)
+    result: list[WhatIfSwitch] = []
+    for entry in load_console_what_if_switches():
+        if entry["feature"] in feature_set:
+            result.append(
+                WhatIfSwitch(
+                    feature=entry["feature"],
+                    label=entry["label"],
+                    change=entry["change"],
+                )
+            )
+    return result
+
+
+def load_console_what_if_switches() -> list[dict[str, Any]]:
+    """Read the committed what-if switch mapping from YAML."""
+    if not CONSOLE_WHAT_IF_SWITCHES_PATH.is_file():
+        return []
+    raw = yaml.safe_load(CONSOLE_WHAT_IF_SWITCHES_PATH.read_text(encoding="utf-8"))
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("console_what_if_switches.yaml must be a list of switch entries")
+    switches: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise ValueError("each what-if switch must be a mapping")
+        switches.append({
+            "feature": str(entry["feature"]),
+            "label": str(entry["label"]),
+            "change": str(entry["change"]),
+        })
+    return switches
+
+
+def require_known_bank(bank_id: str) -> None:
+    """
+    WHAT: Refuses a bank id that is not in config/bank_api.yaml.
+
+    WHY: The console is a local demo and the bank comes from the URL, so an unknown bank must be answered with
+    a 404 instead of reaching the database at all. 404 is also what a bank gets when it asks for another bank's
+    payment or account, so an unknown bank learns nothing extra about what exists.
+
+    Args:
+        bank_id: The bank id taken from the URL path.
+
+    Raises:
+        ApiError: 404 "bank_not_found" when the id is not one of the configured banks.
+    """
+    if bank_id not in load_known_banks():
+        raise ApiError(404, "bank_not_found", "Bank not found")
+
+
+def to_ist_iso(moment: datetime) -> str:
+    """
+    WHAT: Converts a stored timestamp to an ISO-8601 string in IST.
+
+    WHY: Ground Rule 30 requires an explicit IST offset on every time shown to a person, so a client never has to
+    guess the timezone. core/event_clock.py owns the IST zone object, and this function reuses it rather than
+    writing a second conversion.
+
+    Args:
+        moment: A timezone-aware timestamp read from the database.
+
+    Returns:
+        The same moment as text, for example "2026-10-28T11:30:00+05:30".
+
+    Raises:
+        ValueError: If the moment is naive, because a naive time would be silently read as local time.
+    """
+    if moment.tzinfo is None:
+        raise ValueError(f"a console time must be timezone-aware, got {moment!r}")
+    return moment.astimezone(IST).isoformat()
+
+
+def stage_group(name: str) -> StageGroup:
+    """
+    WHAT: Returns the bucket a decision stage is reported in.
+
+    WHY: The console separates the time this code base spends itself from the time it spends waiting on other
+    services. An unknown stage name must fail loudly: dropping it would make the console show a total it cannot
+    explain.
+
+    Args:
+        name: A stage name, expected to be the constant from core/decision_spans.py.
+
+    Returns:
+        "waiting_on_others" or "own_code".
+
+    Raises:
+        ValueError: If the name is not one of the stored stage constants.
+    """
+    if name not in STAGE_GROUPS:
+        raise ValueError(f"unknown decision stage {name!r}")
+    return STAGE_GROUPS[name]
+
+
+def parse_stage_times(raw: Any) -> dict[str, float] | None:
+    """
+    WHAT: Reads the stage_times_ms JSONB column into a {stage: milliseconds} dictionary.
+
+    WHY: asyncpg hands JSONB back as text, and an old row (or a decision with spans switched off) has NULL there.
+    Both are normal, so both become None. A stage name that is not a known constant is an error, never a row that
+    is quietly ignored.
+
+    Args:
+        raw: The column value: None, a dict, or JSON text.
+
+    Returns:
+        The stage times, or None when the column is NULL.
+
+    Raises:
+        ValueError: If the text is not a JSON object, or it names a stage this code does not know.
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, (str, bytes)):
+        loaded = orjson.loads(raw)
+    elif isinstance(raw, dict):
+        loaded = dict(raw)
+    else:
+        raise ValueError(f"stage_times_ms must be a JSON object, got {type(raw).__name__}")
+    if not isinstance(loaded, dict):
+        raise ValueError(f"stage_times_ms must be a JSON object, got {type(loaded).__name__}")
+    stage_times: dict[str, float] = {}
+    for name, milliseconds in loaded.items():
+        # Fails loudly on an unknown stage, exactly like stage_group().
+        stage_group(name)
+        stage_times[name] = float(milliseconds)
+    return stage_times
+
+
+def stage_times_list(stage_times: dict[str, float] | None) -> list[StageTime] | None:
+    """
+    WHAT: Turns the stored stage times into the ordered list the console shows.
+
+    WHY: JSONB does not keep the order keys were written in, so the order comes from the stage constants
+    themselves (core/decision_spans.STAGE_NAMES), which lists the stages in the order the decision path runs them.
+    A decision with no stage times keeps None here, so the console shows "not recorded" rather than an empty list.
+
+    Args:
+        stage_times: The parsed stage times, or None.
+
+    Returns:
+        One StageTime per stored stage, in run order, or None when there are none.
+
+    Raises:
+        ValueError: If a stored stage is not a known constant (raised by stage_group()).
+    """
+    if stage_times is None:
+        return None
+    ordered: list[StageTime] = []
+    for name in STAGE_NAMES:
+        if name not in stage_times:
+            continue
+        ordered.append(StageTime(name=name, group=stage_group(name), ms=stage_times[name]))
+    return ordered
+
+
+def measured_stage_ms(stage_times: dict[str, float] | None) -> float | None:
+    """
+    WHAT: Sums the stored stage times of one decision.
+
+    WHY: The console needs one number per decision for its list and its percentiles. It is named
+    measured_stage_ms because it is a measurement of the stored stages, not a claim about the payment's total
+    latency: a decision with no stored stages answers None, never 0 and never an estimate.
+
+    Args:
+        stage_times: The parsed stage times, or None.
+
+    Returns:
+        The sum of the stored stage times in milliseconds, or None when there are none.
+    """
+    if stage_times is None:
+        return None
+    return sum(stage_times.values())
+
+
+def nearest_rank(sorted_values: list[float], percentile: float) -> float | None:
+    """
+    WHAT: Picks one value from an already sorted list by the nearest-rank rule.
+
+    WHY: Nearest-rank always returns a value that was really measured, which is what the architect asked for: the
+    rank is ceil(percentile * n) counted from 1, so p95 of 19 values is the 19th value and p95 of 20 values is the
+    20th. Interpolating between two measurements, as percentile_cont does, would report a number that never
+    happened.
+
+    Args:
+        sorted_values: The measured values, ascending. Must not be empty.
+        percentile: A fraction between 0 and 1, for example 0.5 for p50.
+
+    Returns:
+        The chosen value, or None when the list is empty.
+
+    Raises:
+        ValueError: If the percentile is outside 0..1.
+    """
+    if percentile < 0.0 or percentile > 1.0:
+        raise ValueError(f"percentile must be between 0 and 1, got {percentile}")
+    if not sorted_values:
+        return None
+    rank = math.ceil(percentile * len(sorted_values))
+    # Guard the bottom: ceil(0.0 * n) is 0, and the rank is 1-based.
+    index = max(rank, 1) - 1
+    return sorted_values[index]
+
+
+def jsonb_list(raw: Any) -> list[str] | None:
+    """
+    WHAT: Reads a JSONB column that holds a list of strings.
+
+    WHY: reason_codes arrives as JSON text from asyncpg and is NULL for an unscored decision. Both are normal, so
+    NULL becomes None; a value that is not a list is an error, because the console must not invent reasons.
+
+    Args:
+        raw: The column value: None, a list, or JSON text.
+
+    Returns:
+        The list of reason codes, or None when the column is NULL.
+
+    Raises:
+        ValueError: If the value is not a JSON array.
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, (str, bytes)):
+        loaded = orjson.loads(raw)
+    else:
+        loaded = raw
+    if not isinstance(loaded, list):
+        raise ValueError(f"expected a JSON array, got {type(loaded).__name__}")
+    return [str(item) for item in loaded]
+
+
+# --- Shared SQL -----------------------------------------------------------------------------------------------
+# The decision rows the list, the detail page, the overview and the account page all start from. The feature_log
+# row is joined with LATERAL so a payment keeps exactly one decision row even if its feature row was written more
+# than once (feature_log's primary key includes decision_time, so more than one row is possible): the newest
+# feature row wins.
+DECISION_COLUMNS = """
+    d.payment_id,
+    (d.request->>'event_time')::timestamptz AS event_time,
+    (d.request->>'amount_paise')::bigint AS amount_paise,
+    d.request->>'sender_account_id' AS sender_account_id,
+    d.request->>'receiver_vpa' AS receiver_vpa,
+    d.decision,
+    d.decision_path,
+    d.score_calibrated,
+    d.mode,
+    d.fallback_reason,
+    d.reason_codes,
+    stage.stage_times_ms
+"""
+
+DECISION_FROM = """
+    FROM bank_decision_requests d
+    LEFT JOIN LATERAL (
+        SELECT feature.stage_times_ms
+        FROM feature_log feature
+        WHERE feature.bank_id = d.bank_id
+          AND feature.payment_id = d.payment_id
+        ORDER BY feature.decision_time DESC
+        LIMIT 1
+    ) stage ON TRUE
+"""
+
+
+def decision_summary_from_row(row: asyncpg.Record) -> DecisionSummary:
+    """
+    WHAT: Builds one list item from a stored decision row.
+
+    Args:
+        row: A row with the columns named in DECISION_COLUMNS.
+
+    Returns:
+        The decision as the console list shows it.
+    """
+    stage_times = parse_stage_times(row["stage_times_ms"])
+    return DecisionSummary(
+        payment_id=row["payment_id"],
+        event_time=to_ist_iso(row["event_time"]),
+        amount_paise=row["amount_paise"],
+        sender_account_id=row["sender_account_id"],
+        receiver_vpa=row["receiver_vpa"],
+        decision=row["decision"],
+        decision_path=row["decision_path"],
+        score_calibrated=row["score_calibrated"],
+        measured_stage_ms=measured_stage_ms(stage_times),
+    )
+
+
+def decision_detail_from_row(row: asyncpg.Record) -> DecisionDetail:
+    """
+    WHAT: Builds one detail page from a stored decision row.
+
+    Args:
+        row: A row with the columns named in DECISION_COLUMNS.
+
+    Returns:
+        The decision with its reasons, mode and stored stage breakdown.
+    """
+    stage_times = parse_stage_times(row["stage_times_ms"])
+    return DecisionDetail(
+        payment_id=row["payment_id"],
+        event_time=to_ist_iso(row["event_time"]),
+        amount_paise=row["amount_paise"],
+        sender_account_id=row["sender_account_id"],
+        receiver_vpa=row["receiver_vpa"],
+        decision=row["decision"],
+        decision_path=row["decision_path"],
+        score_calibrated=row["score_calibrated"],
+        measured_stage_ms=measured_stage_ms(stage_times),
+        mode=row["mode"],
+        reason_codes=jsonb_list(row["reason_codes"]),
+        fallback_reason=row["fallback_reason"],
+        stage_times=stage_times_list(stage_times),
+    )
+
+
+async def list_decisions(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    limit: int,
+    before: datetime | None,
+    decision: str | None = None,
+) -> DecisionList:
+    """
+    WHAT: Reads one page of a bank's decisions, newest event time first.
+
+    WHY: The console list must be bounded and stable while new decisions arrive, so it pages by event time rather
+    than by offset. The "before" cursor is exclusive: the page starts at the first decision older than it.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose decisions are read.
+        limit: How many decisions to return, 1..500 (the router enforces the range).
+        before: Return only decisions whose event time is older than this, or None for the newest page.
+
+    Returns:
+        The page, with the limit and cursor it was read with.
+
+    Raises:
+        ApiError: 422 "invalid_cursor" if the cursor has no timezone.
+    """
+    if before is not None and before.tzinfo is None:
+        raise ApiError(422, "invalid_cursor", "The before cursor must carry a timezone offset")
+
+    rows = await connection.fetch(
+        "SELECT " + DECISION_COLUMNS + DECISION_FROM
+        +         """
+        WHERE d.bank_id = $1
+          AND ($2::timestamptz IS NULL OR (d.request->>'event_time')::timestamptz < $2)
+          AND ($4::text IS NULL OR d.decision = $4)
+        ORDER BY (d.request->>'event_time')::timestamptz DESC, d.payment_id DESC
+        LIMIT $3
+        """,
+        bank_id,
+        before,
+        limit,
+        decision,
+    )
+    return DecisionList(
+        bank_id=bank_id,
+        limit=limit,
+        before=None if before is None else to_ist_iso(before),
+        decisions=[decision_summary_from_row(row) for row in rows],
+    )
+
+
+async def get_decision(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    payment_id: str,
+    request: Any = None,
+) -> DecisionDetail:
+    """
+    WHAT: Reads one decision of one bank.
+
+    WHY: A bank asking for another bank's payment must get the same answer as a payment that does not exist, so
+    the query filters by bank_id as well as relying on RLS, and a missing row is a 404.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank that is asking.
+        payment_id: The payment the page is for.
+
+    Returns:
+        The decision detail.
+
+    Raises:
+        ApiError: 404 "decision_not_found" when this bank has no such decision.
+    """
+    row = await connection.fetchrow(
+        "SELECT " + DECISION_COLUMNS + DECISION_FROM
+        + """
+        WHERE d.bank_id = $1
+          AND d.payment_id = $2
+        LIMIT 1
+        """,
+        bank_id,
+        payment_id,
+    )
+    if row is None:
+        raise ApiError(404, "decision_not_found", "Decision not found")
+    detail = decision_detail_from_row(row)
+
+    scorer = None
+    if request is not None:
+        app = getattr(request, "app", None)
+        if app is not None:
+            state = getattr(app, "state", None)
+            if state is not None:
+                scorer = getattr(state, "payment_scorer", None)
+    if scorer is not None:
+        feature_names = list(getattr(scorer, "feature_names", []))
+        detail.model_features = feature_names
+        detail.switches = switches_for_features(feature_names)
+    else:
+        detail.model_features = None
+        detail.switches = []
+    return detail
+
+
+async def get_overview(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    window_minutes: int | None = None,
+    window_seconds: int | None = None,
+) -> OverviewResponse:
+    """
+    WHAT: Counts a bank's decisions by answer inside a time window and takes the stage-time percentiles.
+
+    WHY: The console's first page answers "what has happened lately". The window is counted back from the bank's
+    newest stored decision rather than from the wall clock: the demo reads decisions that were recorded by an
+    earlier run, and a wall-clock window would show an empty page for every one of them. Ground Rule 30 also keeps
+    the wall clock out of anything derived from event time.
+
+    The percentiles are computed in Python by nearest-rank (see nearest_rank()), so each reported number is a
+    value that was really measured. Only decisions with stored stage times take part, and when none do, both
+    percentiles are null.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose decisions are counted.
+        window_minutes: How far back from the newest decision to count, 1..1440, when minutes is used.
+    window_seconds: How far back from the newest decision to count, 10..86400, when seconds is used.
+
+    Returns:
+        The counts, the recorded/not-recorded split and the two percentiles.
+    """
+    # Exactly one of the two window measures is used. Seconds take precedence when both are present, but the
+    # router refuses that combination before calling here, so this is only a defensive normalisation.
+    if window_seconds is not None:
+        total_seconds = window_seconds
+    elif window_minutes is not None:
+        total_seconds = window_minutes * 60
+    else:
+        total_seconds = 30 * 60
+        window_minutes = 30
+
+    rows = await connection.fetch(
+        """
+        WITH bounds AS (
+            SELECT max((request->>'event_time')::timestamptz) AS newest
+            FROM bank_decision_requests
+            WHERE bank_id = $1
+        )
+        SELECT d.decision, stage.stage_times_ms
+        FROM bank_decision_requests d
+        CROSS JOIN bounds
+        LEFT JOIN LATERAL (
+            SELECT feature.stage_times_ms
+            FROM feature_log feature
+            WHERE feature.bank_id = d.bank_id
+              AND feature.payment_id = d.payment_id
+            ORDER BY feature.decision_time DESC
+            LIMIT 1
+        ) stage ON TRUE
+        WHERE d.bank_id = $1
+          AND bounds.newest IS NOT NULL
+          AND (d.request->>'event_time')::timestamptz > bounds.newest - ($2::int * interval '1 second')
+        """,
+        bank_id,
+        total_seconds,
+    )
+
+    counts = {"allow": 0, "warn": 0, "hold": 0, "unscored": 0}
+    measured_values: list[float] = []
+    recorded = 0
+    for row in rows:
+        counts[row["decision"]] += 1
+        stage_times = parse_stage_times(row["stage_times_ms"])
+        milliseconds = measured_stage_ms(stage_times)
+        if milliseconds is None:
+            continue
+        recorded += 1
+        measured_values.append(milliseconds)
+    measured_values.sort()
+
+    return OverviewResponse(
+        bank_id=bank_id,
+        window_minutes=window_minutes,
+        window_seconds=window_seconds,
+        total=len(rows),
+        allow=counts["allow"],
+        warn=counts["warn"],
+        hold=counts["hold"],
+        unscored=counts["unscored"],
+        recorded=recorded,
+        not_recorded=len(rows) - recorded,
+        p50_measured_stage_ms=nearest_rank(measured_values, 0.50),
+        p95_measured_stage_ms=nearest_rank(measured_values, 0.95),
+    )
+
+
+def account_point_from_row(row: asyncpg.Record) -> AccountPoint:
+    """
+    WHAT: Builds one chart point from a decision row of an account.
+
+    Args:
+        row: A row with payment_id, event_time, decision, decision_path, score_calibrated and reason_codes.
+
+    Returns:
+        The point, with its time in IST.
+    """
+    return AccountPoint(
+        payment_id=row["payment_id"],
+        event_time=to_ist_iso(row["event_time"]),
+        decision=row["decision"],
+        decision_path=row["decision_path"],
+        score_calibrated=row["score_calibrated"],
+        reason_codes=jsonb_list(row["reason_codes"]),
+    )
+
+
+def bounded_oldest_first(rows: list[asyncpg.Record]) -> tuple[list[asyncpg.Record], bool]:
+    """
+    WHAT: Keeps the newest MAX_ACCOUNT_POINTS rows and returns them oldest first.
+
+    WHY: The query reads newest first with one extra row, because "the latest 2000 points" is a question about the
+    newest rows. The extra row only says whether something older was left out; it is never returned.
+
+    Args:
+        rows: Rows read newest first, up to MAX_ACCOUNT_POINTS + 1 of them.
+
+    Returns:
+        The kept rows oldest first, and whether older rows were left out.
+    """
+    truncated = len(rows) > MAX_ACCOUNT_POINTS
+    kept = list(rows[:MAX_ACCOUNT_POINTS])
+    kept.reverse()
+    return kept, truncated
+
+
+async def get_account_page(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    account_id: str,
+) -> AccountResponse:
+    """
+    WHAT: Reads the "payment risk over time" page of one account.
+
+    WHY: The account model is not live, so this page never claims an account risk. It shows the two things the
+    bank really knows: the decisions it made for payments SENT from the account, and the decisions behind payments
+    it RECEIVED. RECEIVED is built from this bank's own credit transactions joined to this bank's decisions, so a
+    payment decided by another bank simply does not appear here; that absence is by design, not a gap.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank that is asking.
+        account_id: The account the page is for.
+
+    Returns:
+        The sent and received series (latest 2000 points each, oldest first, with a truncated flag), the labels
+        this bank holds, and the latest 20 decisions involving the account.
+
+    Raises:
+        ApiError: 404 "account_not_found" when this bank has no transaction and no decision for the account.
+    """
+    account_known = await connection.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM transactions WHERE bank_id = $1 AND account_id = $2
+        ) OR EXISTS (
+            SELECT 1 FROM bank_decision_requests
+            WHERE bank_id = $1 AND request->>'sender_account_id' = $2
+        )
+        """,
+        bank_id,
+        account_id,
+    )
+    if not account_known:
+        raise ApiError(404, "account_not_found", "Account not found")
+
+    sent_rows = await connection.fetch(
+        """
+        SELECT d.payment_id,
+               (d.request->>'event_time')::timestamptz AS event_time,
+               d.decision,
+               d.decision_path,
+               d.score_calibrated,
+               d.reason_codes
+        FROM bank_decision_requests d
+        WHERE d.bank_id = $1
+          AND d.request->>'sender_account_id' = $2
+        ORDER BY (d.request->>'event_time')::timestamptz DESC, d.payment_id DESC
+        LIMIT $3
+        """,
+        bank_id,
+        account_id,
+        MAX_ACCOUNT_POINTS + 1,
+    )
+    sent_kept, sent_truncated = bounded_oldest_first(sent_rows)
+
+    # Only this bank's own credit transactions can join to its own decisions (RLS), so a payment decided by
+    # another bank is absent from this series by design.
+    received_rows = await connection.fetch(
+        """
+        SELECT t.payment_id,
+               t.event_time,
+               d.decision,
+               d.decision_path,
+               d.score_calibrated,
+               d.reason_codes
+        FROM transactions t
+        JOIN bank_decision_requests d
+          ON d.bank_id = t.bank_id
+         AND d.payment_id = t.payment_id
+        WHERE t.bank_id = $1
+          AND t.side = 'credit'
+          AND t.account_id = $2
+        ORDER BY t.event_time DESC, t.payment_id DESC
+        LIMIT $3
+        """,
+        bank_id,
+        account_id,
+        MAX_ACCOUNT_POINTS + 1,
+    )
+    received_kept, received_truncated = bounded_oldest_first(received_rows)
+
+    # The labels table stores only arrival_time (when the bank learned about the label) and recorded_at (the
+    # database's own wall clock, which is not domain time). There is no event/occurred time column, so none is
+    # reported.
+    label_rows = await connection.fetch(
+        """
+        SELECT source, label_id, verdict, claimed_type, payment_ids, arrival_time
+        FROM labels
+        WHERE bank_id = $1
+          AND account_id = $2
+        ORDER BY arrival_time DESC, label_id DESC
+        LIMIT $3
+        """,
+        bank_id,
+        account_id,
+        MAX_LABELS,
+    )
+
+    recent_rows = await connection.fetch(
+        """
+        SELECT payment_id, event_time, amount_paise, sender_account_id, receiver_vpa,
+               decision, decision_path, score_calibrated, mode, fallback_reason, reason_codes,
+               stage_times_ms
+        FROM (
+            SELECT d.payment_id,
+                   (d.request->>'event_time')::timestamptz AS event_time,
+                   (d.request->>'amount_paise')::bigint AS amount_paise,
+                   d.request->>'sender_account_id' AS sender_account_id,
+                   d.request->>'receiver_vpa' AS receiver_vpa,
+                   d.decision,
+                   d.decision_path,
+                   d.score_calibrated,
+                   d.mode,
+                   d.fallback_reason,
+                   d.reason_codes,
+                   stage.stage_times_ms
+            FROM bank_decision_requests d
+            LEFT JOIN LATERAL (
+                SELECT feature.stage_times_ms
+                FROM feature_log feature
+                WHERE feature.bank_id = d.bank_id
+                  AND feature.payment_id = d.payment_id
+                ORDER BY feature.decision_time DESC
+                LIMIT 1
+            ) stage ON TRUE
+            WHERE d.bank_id = $1
+              AND d.request->>'sender_account_id' = $2
+
+            UNION ALL
+
+            SELECT d.payment_id,
+                   t.event_time AS event_time,
+                   (d.request->>'amount_paise')::bigint AS amount_paise,
+                   d.request->>'sender_account_id' AS sender_account_id,
+                   d.request->>'receiver_vpa' AS receiver_vpa,
+                   d.decision,
+                   d.decision_path,
+                   d.score_calibrated,
+                   d.mode,
+                   d.fallback_reason,
+                   d.reason_codes,
+                   stage.stage_times_ms
+            FROM transactions t
+            JOIN bank_decision_requests d
+              ON d.bank_id = t.bank_id
+             AND d.payment_id = t.payment_id
+            LEFT JOIN LATERAL (
+                SELECT feature.stage_times_ms
+                FROM feature_log feature
+                WHERE feature.bank_id = d.bank_id
+                  AND feature.payment_id = d.payment_id
+                ORDER BY feature.decision_time DESC
+                LIMIT 1
+            ) stage ON TRUE
+            WHERE t.bank_id = $1
+              AND t.side = 'credit'
+              AND t.account_id = $2
+        ) account_payments
+        ORDER BY event_time DESC, payment_id DESC
+        LIMIT $3
+        """,
+        bank_id,
+        account_id,
+        RECENT_PAYMENT_LIMIT,
+    )
+
+    return AccountResponse(
+        bank_id=bank_id,
+        account_id=account_id,
+        sent=[account_point_from_row(row) for row in sent_kept],
+        received=[account_point_from_row(row) for row in received_kept],
+        sent_truncated=sent_truncated,
+        received_truncated=received_truncated,
+        labels=[
+            AccountLabel(
+                source=row["source"],
+                label_id=row["label_id"],
+                verdict=row["verdict"],
+                claimed_type=row["claimed_type"],
+                payment_ids=[str(payment_id) for payment_id in row["payment_ids"]],
+                arrival_time=to_ist_iso(row["arrival_time"]),
+            )
+            for row in label_rows
+        ],
+        recent_payments=[decision_summary_from_row(row) for row in recent_rows],
+    )
+
+
+def read_report_file(directory: Path, file_name: str, label: str) -> dict[str, Any]:
+    """
+    WHAT: Reads one saved Level 18 JSON file and returns it as stored.
+
+    WHY: The model page shows the saved evidence itself, so a number on the page can always be traced back to the
+    file it came from. Nothing is recalculated, rounded or reordered here. A missing file is reported with the
+    name of the file that is missing, so a broken build is obvious instead of showing an empty page.
+
+    Args:
+        directory: The folder that holds the file.
+        file_name: The file's name inside that folder.
+        label: The page key the file belongs to, used in the error message.
+
+    Returns:
+        The parsed JSON content, exactly as stored.
+
+    Raises:
+        ApiError: 503 "console_report_missing" naming the file when it does not exist.
+    """
+    path = directory / file_name
+    if not path.is_file():
+        raise ApiError(
+            503,
+            "console_report_missing",
+            f"The console's {label} file is missing: {file_name}",
+        )
+    return orjson.loads(path.read_bytes())
+
+
+def get_model_page() -> ModelResponse:
+    """
+    WHAT: Builds the model page from the Level 18 saved files and the live scoring switch.
+
+    WHY: The console must show the same artefacts the model work produced, and the same per-bank switch the
+    decision path is using. The switch is read from api.v1.decision_scoring.DECISION_SCORING_MODES (imported above),
+    which is the module the decision path uses; reading the YAML again here could disagree with it.
+
+    Returns:
+        The four console files, the two model cards, and the per-bank scoring modes, unchanged.
+
+    Raises:
+        ApiError: 503 "console_report_missing" naming the first file that is missing.
+    """
+    response = {
+        name: read_report_file(CONSOLE_REPORT_DIR, file_name, name)
+        for name, file_name in CONSOLE_REPORT_FILES.items()
+    }
+    model_cards = ModelCards(
+        payment=read_report_file(MODEL_CARD_DIR, MODEL_CARD_FILES["payment"], "payment model card"),
+        account=read_report_file(MODEL_CARD_DIR, MODEL_CARD_FILES["account"], "account model card"),
+    )
+    return ModelResponse(
+        comparison=response["comparison"],
+        calibration=response["calibration"],
+        hidden_depth=response["hidden_depth"],
+        reason_codes=response["reason_codes"],
+        model_cards=model_cards,
+        scoring_modes=dict(DECISION_SCORING_MODES),
+        thresholds=ModelThresholds(
+            hold=DECISION_THRESHOLDS.hold,
+            warn=DECISION_THRESHOLDS.warn,
+            applies_to="raw_score",
+            source="config/decision_thresholds.yaml:hold.value, warn.value",
+        ),
+        explanations=_explanation_status(),
+    )

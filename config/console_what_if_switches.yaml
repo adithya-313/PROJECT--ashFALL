@@ -1,0 +1,12 @@
+- feature: first_payment_to_payee
+  label: "First payment to payee"
+  change: "flips the logged value"
+- feature: payee_registry_match
+  label: "Payee registry match"
+  change: "flips the logged value"
+- feature: device_hardware_changed
+  label: "Device hardware changed"
+  change: "flips the logged value"
+- feature: current_balance_paise
+  label: "Current balance"
+  change: "sets current_balance_paise to 0"

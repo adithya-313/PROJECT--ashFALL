@@ -1,0 +1,160 @@
+// File: ui/src/api/engine/client.ts
+// Purpose: The only way an engine screen reads the console API. Every type here is taken from the generated
+// OpenAPI schema, so a response model change shows up as a TypeScript error rather than a silent mismatch.
+
+import { ApiError, getJson } from "@/api/http";
+import type { paths } from "@/api/engine/schema";
+
+/** Extracts the JSON body of one generated response. */
+type JsonBody<TResponse> = TResponse extends { content: { "application/json": infer Body } } ? Body : never;
+
+/** The bank list returned by GET /v1/console/banks. */
+export type BanksResponse = JsonBody<paths["/v1/console/banks"]["get"]["responses"][200]>;
+
+/** The saved Level 18 files returned by GET /v1/console/model. */
+export type ModelResponse = JsonBody<paths["/v1/console/model"]["get"]["responses"][200]>;
+
+/** A page of decisions returned by GET /v1/console/{bank_id}/decisions. */
+export type DecisionListResponse = JsonBody<
+  paths["/v1/console/{bank_id}/decisions"]["get"]["responses"][200]
+>;
+
+/** One account's page returned by GET /v1/console/{bank_id}/accounts/{account_id}. */
+export type AccountResponse = JsonBody<
+  paths["/v1/console/{bank_id}/accounts/{account_id}"]["get"]["responses"][200]
+>;
+
+/** One decision's detail. */
+export type DecisionDetailResponse = JsonBody<
+  paths["/v1/console/{bank_id}/decisions/{payment_id}"]["get"]["responses"][200]
+>;
+
+/** One bank's overview. */
+export type OverviewResponse = JsonBody<paths["/v1/console/{bank_id}/overview"]["get"]["responses"][200]>;
+
+/** A what-if response. */
+export type WhatIfResponse = JsonBody<
+  paths["/v1/console/{bank_id}/decisions/{payment_id}/what-if"]["post"]["responses"][200]
+>;
+
+/** An explain response. */
+export type ExplainResponse = JsonBody<
+  paths["/v1/console/{bank_id}/decisions/{payment_id}/explain"]["post"]["responses"][200]
+>;
+
+const ENGINE_BASE = "/api/engine";
+
+/** Reads the banks the console offers. */
+export function fetchBanks(signal?: AbortSignal): Promise<BanksResponse> {
+  return getJson<BanksResponse>(`${ENGINE_BASE}/v1/console/banks`, signal);
+}
+
+/** Reads the saved model files. */
+export function fetchModel(signal?: AbortSignal): Promise<ModelResponse> {
+  return getJson<ModelResponse>(`${ENGINE_BASE}/v1/console/model`, signal);
+}
+
+/** Reads the newest decisions of one bank. */
+export function fetchDecisions(
+  bankId: string,
+  options?: { limit?: number; before?: string; decision?: string },
+  signal?: AbortSignal,
+): Promise<DecisionListResponse> {
+  const params = new URLSearchParams();
+  if (options?.limit !== undefined) {
+    params.set("limit", String(options.limit));
+  }
+  if (options?.before !== undefined) {
+    params.set("before", options.before);
+  }
+  if (options?.decision !== undefined) {
+    params.set("decision", options.decision);
+  }
+  const query = params.toString();
+  return getJson<DecisionListResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/decisions${query === "" ? "" : `?${query}`}`,
+    signal,
+  );
+}
+
+/** Reads one bank's overview. */
+export function fetchOverview(
+  bankId: string,
+  windowSeconds?: number,
+  signal?: AbortSignal,
+): Promise<OverviewResponse> {
+  const params = new URLSearchParams();
+  if (windowSeconds !== undefined) {
+    params.set("window_seconds", String(windowSeconds));
+  }
+  const query = params.toString();
+  return getJson<OverviewResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/overview${query === "" ? "" : `?${query}`}`,
+    signal,
+  );
+}
+
+/** Reads one decision. */
+export function fetchDecision(bankId: string, paymentId: string, signal?: AbortSignal): Promise<DecisionDetailResponse> {
+  return getJson<DecisionDetailResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/decisions/${encodeURIComponent(paymentId)}`,
+    signal,
+  );
+}
+
+/** Reads the saved model page. */
+export function fetchModelPage(signal?: AbortSignal): Promise<ModelResponse> {
+  return getJson<ModelResponse>(`${ENGINE_BASE}/v1/console/model`, signal);
+}
+
+/** Replays one decision with changed values. */
+export async function postWhatIf(
+  bankId: string,
+  paymentId: string,
+  body: { changes: Record<string, unknown>; model_unavailable: boolean },
+  signal?: AbortSignal,
+): Promise<WhatIfResponse> {
+  const response = await fetch(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/decisions/${encodeURIComponent(paymentId)}/what-if`,
+    {
+      method: "POST",
+      signal,
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!response.ok) {
+    const retryAfterHeader = response.headers.get("retry-after");
+    const parsed = retryAfterHeader === null ? null : Number(retryAfterHeader);
+    throw new ApiError(response.status, Number.isFinite(parsed) ? parsed : null);
+  }
+  return (await response.json()) as WhatIfResponse;
+}
+
+/** Explains one decision. */
+export async function postExplain(
+  bankId: string,
+  paymentId: string,
+  signal?: AbortSignal,
+): Promise<ExplainResponse> {
+  const response = await fetch(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/decisions/${encodeURIComponent(paymentId)}/explain`,
+    { method: "POST", signal, headers: { accept: "application/json" } },
+  );
+  if (!response.ok) {
+    throw new ApiError(response.status);
+  }
+  return (await response.json()) as ExplainResponse;
+}
+
+/** Reads one account's payment risk page for one bank. */
+export function fetchAccount(
+  bankId: string,
+  accountId: string,
+  signal?: AbortSignal,
+): Promise<AccountResponse> {
+  return getJson<AccountResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/accounts/${encodeURIComponent(accountId)}`,
+    signal,
+  );
+}

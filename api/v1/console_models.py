@@ -1,0 +1,264 @@
+# File: api/v1/console_models.py
+# Purpose: The response shapes of the read-only demo console (/v1/console/...).
+#
+# What this file is for, in plain English:
+#   Every console endpoint answers with one of the models below. FastAPI turns these models into the OpenAPI
+#   document, and the frontend's TypeScript types are generated from that document. So this file is the single
+#   place that says "this is exactly what a console page receives" — the endpoint code may not add or drop keys.
+#
+# How to read the types:
+#   - `str | None` means "a string, or null". A null is used only where the stored row genuinely has no value
+#     (for example: an "unscored" decision has no calibrated score, so it is null and never 0).
+#   - `Literal[...]` lists the only values the database can hold, so a typo in a query is caught here.
+#   - Times are ISO-8601 strings with an explicit +05:30 offset (IST); they are never naive.
+#
+# Limits: these models describe bounded answers. The list endpoints carry their own limit parameters, and the
+# account page returns at most 2000 points per series, 200 labels and 20 recent payments.
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+#: The four answers a stored decision can carry (migration 0021 widened the old "unscored" check).
+DecisionAction = Literal["unscored", "allow", "warn", "hold"]
+
+#: Which code answered the decision: the switch itself, the model, or the rules fallback.
+DecisionPath = Literal["unscored", "model", "rules"]
+
+#: The two buckets a stage timing is reported in (see api/v1/console_service.py STAGE_GROUPS).
+StageGroup = Literal["waiting_on_others", "own_code"]
+
+
+class ConsoleModel(BaseModel):
+    """
+    The base of every console response model.
+
+    WHY: `extra="forbid"` means a field that is not declared here is an error, not a silent extra key. That
+    keeps the generated frontend types and the real answers from drifting apart.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class StageTime(ConsoleModel):
+    """One stored stage of a decision: its name, the bucket it belongs to, and how long it took."""
+
+    name: str
+    group: StageGroup
+    ms: float
+
+
+class DecisionSummary(ConsoleModel):
+    """One decision as the list and the account page show it: no stage breakdown, only its measured total."""
+
+    payment_id: str
+    #: The payment's event time, in IST, as an ISO-8601 string.
+    event_time: str
+    amount_paise: int
+    sender_account_id: str
+    #: Null when the decision request carried no receiver VPA.
+    receiver_vpa: str | None
+    decision: DecisionAction
+    #: Null for a row written before the column existed (migration 0021 is nullable on purpose).
+    decision_path: DecisionPath | None
+    #: Null when no score was produced; never 0 for an unscored decision.
+    score_calibrated: float | None
+    #: The sum of the stored stage times, or null when this decision has no stage times.
+    measured_stage_ms: float | None
+
+
+class WhatIfSwitch(ConsoleModel):
+    """One model what-if switch offered for a decision: feature, label and its effect in plain words."""
+
+    feature: str
+    label: str
+    change: str
+
+
+class DecisionDetail(DecisionSummary):
+    """One decision with everything the console knows about it, including its stored stage breakdown."""
+
+    mode: Literal["shadow", "live"]
+    #: The reason codes that fired at decision time, exactly as stored; null when there are none.
+    reason_codes: list[str] | None
+    #: Why the rules answered instead of the model; null when the model or the switch answered.
+    fallback_reason: str | None
+    #: The stage timings in the order the decision ran, or null when the decision has none stored.
+    stage_times: list[StageTime] | None
+    #: The features the loaded model uses, in its own order; null when no scorer is loaded.
+    model_features: list[str] | None = None
+    #: The what-if switches offered for this decision (only those whose feature the loaded model uses).
+    switches: list[WhatIfSwitch] | None = None
+
+
+class DecisionList(ConsoleModel):
+    """A bounded page of a bank's decisions, newest event time first."""
+
+    bank_id: str
+    #: The limit the caller asked for (or the default), so the page states its own bound.
+    limit: int
+    #: The cursor this page was read before, or null for the newest page.
+    before: str | None
+    decisions: list[DecisionSummary]
+
+
+class OverviewResponse(ConsoleModel):
+    """The counts and stage-time percentiles of one bank's decisions inside a time window."""
+
+    bank_id: str
+    #: The window the counts cover, in minutes, when minutes was requested; null when window_seconds was used.
+    window_minutes: int | None = None
+    #: The window the counts cover, in seconds, when window_seconds was requested; null when minutes was used.
+    window_seconds: int | None = None
+    total: int
+    allow: int
+    warn: int
+    hold: int
+    unscored: int
+    #: Decisions inside the window that have stage times stored.
+    recorded: int
+    #: Decisions inside the window that have no stage times stored.
+    not_recorded: int
+    #: Nearest-rank percentiles of measured_stage_ms over the recorded decisions; null when none are recorded.
+    p50_measured_stage_ms: float | None
+    p95_measured_stage_ms: float | None
+
+
+class AccountPoint(ConsoleModel):
+    """One point of the "payment risk over time" chart for an account."""
+
+    payment_id: str
+    #: The payment's event time, in IST, as an ISO-8601 string.
+    event_time: str
+    decision: DecisionAction
+    decision_path: DecisionPath | None
+    #: Null when the decision produced no score; never 0.
+    score_calibrated: float | None
+    reason_codes: list[str] | None
+
+
+class AccountLabel(ConsoleModel):
+    """One label this bank holds for the account. The labels table has no "event time", only arrival_time."""
+
+    source: str
+    label_id: str
+    verdict: str
+    claimed_type: str | None
+    payment_ids: list[str]
+    #: When the bank learned about the label, in IST, as an ISO-8601 string.
+    arrival_time: str
+
+
+class AccountResponse(ConsoleModel):
+    """
+    The "payment risk over time" page of one account.
+
+    SENT points come from the decisions this bank made for the account; RECEIVED points come from the bank's
+    own credit transactions joined to its decisions. Each series is the latest 2000 points, oldest first, and
+    says whether older points were left out.
+    """
+
+    bank_id: str
+    account_id: str
+    sent: list[AccountPoint]
+    received: list[AccountPoint]
+    sent_truncated: bool
+    received_truncated: bool
+    labels: list[AccountLabel]
+    recent_payments: list[DecisionSummary]
+
+
+class BanksResponse(ConsoleModel):
+    """The bank identifiers the console offers, read from config/bank_api.yaml and sorted."""
+
+    banks: list[str]
+
+
+class ModelCards(ConsoleModel):
+    """The two Level 18 model cards, returned exactly as the saved files hold them."""
+
+    payment: dict[str, Any]
+    account: dict[str, Any]
+
+
+class ModelThresholds(ConsoleModel):
+    """The decision thresholds the decision path uses, on the raw model score."""
+
+    hold: float
+    warn: float
+    applies_to: str
+    source: str
+
+
+class ModelResponse(ConsoleModel):
+    """The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using."""
+
+    comparison: dict[str, Any]
+    calibration: dict[str, Any]
+    hidden_depth: dict[str, Any]
+    reason_codes: dict[str, Any]
+    model_cards: ModelCards
+    scoring_modes: dict[str, str]
+    thresholds: ModelThresholds
+    explanations: dict[str, Any]
+
+
+class WhatIfChange(ConsoleModel):
+    """One feature change applied by a what-if replay: the stored value and the value it was replayed with."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    #: The feature's stored value, before the change.
+    from_: Any = Field(alias="from")
+    #: The value the replay used instead.
+    to: Any
+
+
+class WhatIfRequest(ConsoleModel):
+    """The body of the what-if endpoint: the feature changes to apply and whether to disable the model."""
+
+    changes: dict[str, Any] = {}
+    model_unavailable: bool = False
+
+
+class WhatIfResult(ConsoleModel):
+    """The decision a what-if replay reports, in the same shape as a stored decision's scoring fields."""
+
+    decision: DecisionAction
+    decision_path: DecisionPath | None
+    score_raw: float | None
+    score_calibrated: float | None
+    fallback_reason: str | None
+    reason_codes: list[str] | None
+
+
+class WhatIfResponse(ConsoleModel):
+    """The answer of a what-if replay: the logged decision, the replayed decision, and the changes applied."""
+
+    what_if: Literal[True] = True
+    logged: WhatIfResult
+    replayed: WhatIfResult
+    changes_applied: dict[str, WhatIfChange]
+    model_unavailable: bool
+
+
+class ExplainContribution(ConsoleModel):
+    """One feature's contribution to a model decision's score, in margin (log-odds) units."""
+
+    feature: str
+    value: Any
+    contribution: float
+
+
+class ExplainResponse(ConsoleModel):
+    """The result of explaining one model decision with XGBoost TreeSHAP."""
+
+    available: bool
+    label: str | None = None
+    explanation_note: str | None = None
+    bias: float | None = None
+    contributions: list[ExplainContribution] | None = None
+    recomputed: float | None = None
+    stored: float | None = None
+    abs_diff: float | None = None
+    reason: str | None = None

@@ -79,6 +79,12 @@ class AppConfig(BaseSettings):
     decision_feature_logging_enabled: bool = False
     # Per-stage decision spans and feature_log.stage_times_ms (A-077). Off by default.
     decision_stage_spans_enabled: bool = False
+    # The read-only console API (/v1/console/...). Unsigned and reads every bank's data through RLS, so it must
+    # only ever run on a local machine; the Compose console profile (round 3) turns this on and binds the API to
+    # localhost. Off by default.
+    console_api_enabled: bool = False
+    # Policy decision: a local demo console; keeps a click-happy user from flooding the model server.
+    console_what_if_per_minute: int = 60
 
     # Bank HMAC request signing secrets (Level 14b). Stored securely as SecretStr
     # so they are never printed, logged, or serialized to JSON in plain text.
