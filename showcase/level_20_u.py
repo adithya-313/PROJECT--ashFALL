@@ -937,8 +937,22 @@ def _gate_commands() -> list[tuple[str, Path, list[str]]]:
     ]
 
 
-def _run_gates() -> list[dict[str, Any]]:
+def _ensure_ui_dependencies() -> bool:
+    """Installs the console's pinned dependencies when node_modules is absent (CI's showcase job has none)."""
+    if (UI_DIR / "node_modules").is_dir():
+        return False
+    command = ["cmd", "/c", "npm", "ci"] if os.name == "nt" else ["npm", "ci"]
+    done = subprocess.run(
+        command, cwd=UI_DIR, capture_output=True, text=True, timeout=GATE_TIMEOUT_SECONDS, check=False
+    )
+    if done.returncode != 0:
+        raise ValueError(f"20u-7: npm ci exited {done.returncode}: {_tail(done.stdout + done.stderr)}")
+    return True
+
+
+def _run_gates() -> tuple[list[dict[str, Any]], bool]:
     """Runs every gate, records its command and exit code, and fails on the first non-zero exit."""
+    installed = _ensure_ui_dependencies()
     results: list[dict[str, Any]] = []
     for name, directory, command in _gate_commands():
         done = subprocess.run(
@@ -954,15 +968,15 @@ def _run_gates() -> list[dict[str, Any]]:
         )
         if done.returncode != 0:
             raise ValueError(f"20u-7: the {name} gate exited {done.returncode}: {_tail(done.stdout + done.stderr)}")
-    return results
+    return results, installed
 
 
 async def _full_u7() -> CheckOutcome:
     """Runs all seven gates and records every exit code, then writes the evidence file."""
     started = _utc()
-    results = _run_gates()
+    results, installed = _run_gates()
     if _quick():
-        numbers = {"gates": results, "gate_count": len(results)}
+        numbers = {"gates": results, "gate_count": len(results), "ui_dependencies_installed": installed}
         key = f"{len(results)} gates exited 0 (quick); the laptop evidence was verified"
         _record("20u-7", PASS, key, numbers, started)
         return CheckOutcome(key, numbers)
@@ -978,6 +992,7 @@ async def _full_u7() -> CheckOutcome:
     numbers = {
         "gates": results,
         "gate_count": len(results),
+        "ui_dependencies_installed": installed,
         "total_wall_seconds": total,
         "screenshots": screenshots,
         "evidence_path": str(EVIDENCE_PATH.relative_to(REPO_ROOT)),

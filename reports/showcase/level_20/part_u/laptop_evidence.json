@@ -1,9 +1,9 @@
 {
-  "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty",
-  "run_id": "70aa060fbe5f5259",
-  "started_at": "2026-12-05T04:50:51+00:00",
-  "finished_at": "2026-12-05T05:00:10+00:00",
-  "total_wall_seconds": 558.122862,
+  "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty",
+  "run_id": "315afe97ab8810fb",
+  "started_at": "2026-12-05T05:04:09+00:00",
+  "finished_at": "2026-12-05T05:13:00+00:00",
+  "total_wall_seconds": 531.255657,
   "playwright": {
     "tests": 4,
     "passed": 4,
@@ -36,13 +36,13 @@
     ]
   },
   "screenshots": {
-    "account-long-history.png": "3e33f50410601c5746c96c5698f98f0eb496d488b09213e0df4e527caeb971f8",
+    "account-long-history.png": "dc3846709a6e4a6e53f7a59eefe5637267bd49448e0363cec43bb0cc67e85b58",
     "console-unavailable.png": "7906e523b0534a36304bb2e479e8bc3732d26698e682b71a6916ebca3292c089",
-    "live-decisions.png": "87b86b97d4b6d99d98e45cf0216f4e50d1aea437916b7a75b47b581836d3819d",
-    "proof-tab.png": "4b3b2f740f88d3b4daa5a7bda11247355eab851cd792eb6f71f4f36517400198"
+    "live-decisions.png": "584aac73b3321a0f85c5f07557d51d054b489404a95eae57aaef56814e998b8c",
+    "proof-tab.png": "ed7a4dd7b22a366ef23a1a7c5ccf74d71157faa5dea34048f5bff78ffc1e16da"
   },
   "inputs_sha256": {
-    "showcase/level_20_u.py": "83aa0f5c570782b0d9a926ca213b50a42522a06888c7164df2a4f20183ea7ad2",
+    "showcase/level_20_u.py": "e94bdb9549e2b1f7f5d0a7dbaa6c1ae1bdb6c007fae93861fc2d1fe3dca0488b",
     "ui/e2e/showcase-u.spec.ts": "94f81f1e91132ec9f75298791e1950710f426a4cbc40647d64c9761f91d70567",
     "ui/playwright.showcase.config.ts": "9dff7a7bc26150551ea8ce80df9e083a96c4e8bbc990d0c402e1125b4a3f07eb",
     "config/console_what_if_switches.yaml": "a176323129fbf4b4be68a5923b57914c942e299f677c4c4e85a6ee85d20e30ba",
@@ -54,22 +54,22 @@
   "checks": {
     "20u-1": {
       "status": "PASS",
-      "key_number": "9 decisions in the window (0 held) equal the overview; stream event 70aa060fbe5f5259-p-000001",
+      "key_number": "9 decisions in the window (0 held) equal the overview; stream event 315afe97ab8810fb-p-000001",
       "numbers": {
         "decisions_in_db": 9,
         "overview_total": 9,
         "held_in_db": 0,
         "overview_hold": 0,
         "window_seconds": 86400,
-        "stream_event_payment_id": "70aa060fbe5f5259-p-000001",
+        "stream_event_payment_id": "315afe97ab8810fb-p-000001",
         "browser_tests": 1,
         "browser_passed": 1,
         "screenshots": 4
       },
-      "started_at": "2026-12-05T04:50:51+00:00",
-      "finished_at": "2026-12-05T04:58:26+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:04:09+00:00",
+      "finished_at": "2026-12-05T05:11:20+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     },
     "20u-2": {
       "status": "PASS",
@@ -81,7 +81,7 @@
         "model_page_files_equal": 6,
         "explanations": [
           {
-            "payment_id": "70aa060fbe5f5259-p-000793",
+            "payment_id": "315afe97ab8810fb-p-000793",
             "bias": -4.2374114990234375,
             "contribution_sum": -0.8089647433907885,
             "recomputed": 0.006391487558156739,
@@ -89,7 +89,7 @@
             "abs_diff": 3.771039794840669e-8
           },
           {
-            "payment_id": "70aa060fbe5f5259-p-000791",
+            "payment_id": "315afe97ab8810fb-p-000791",
             "bias": -4.2374114990234375,
             "contribution_sum": 0.34016066888625573,
             "recomputed": 0.019893838559466477,
@@ -97,7 +97,7 @@
             "abs_diff": 1.3505297775939784e-8
           },
           {
-            "payment_id": "70aa060fbe5f5259-p-000788",
+            "payment_id": "315afe97ab8810fb-p-000788",
             "bias": -4.2374114990234375,
             "contribution_sum": -0.7164928867940148,
             "recomputed": 0.007006370890855384,
@@ -105,21 +105,21 @@
             "abs_diff": 2.371144254206814e-8
           }
         ],
-        "altered_payment_id": "70aa060fbe5f5259-p-000793",
+        "altered_payment_id": "315afe97ab8810fb-p-000793",
         "altered_feature": "first_payment_to_payee",
         "altered_available": false,
         "tolerance": 0.00001
       },
-      "started_at": "2026-12-05T04:58:26+00:00",
-      "finished_at": "2026-12-05T04:58:30+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:11:20+00:00",
+      "finished_at": "2026-12-05T05:11:24+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     },
     "20u-3": {
       "status": "PASS",
-      "key_number": "70aa060fbe5f5259-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
+      "key_number": "315afe97ab8810fb-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
       "numbers": {
-        "payment_id": "70aa060fbe5f5259-p-000793",
+        "payment_id": "315afe97ab8810fb-p-000793",
         "switch": "payee_registry_match",
         "from": false,
         "to": true,
@@ -157,10 +157,10 @@
           ]
         }
       },
-      "started_at": "2026-12-05T04:58:30+00:00",
-      "finished_at": "2026-12-05T04:58:31+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:11:24+00:00",
+      "finished_at": "2026-12-05T05:11:26+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     },
     "20u-4": {
       "status": "PASS",
@@ -178,10 +178,10 @@
         "browser_passed": 1,
         "screenshots": 4
       },
-      "started_at": "2026-12-05T04:58:31+00:00",
-      "finished_at": "2026-12-05T04:59:11+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:11:26+00:00",
+      "finished_at": "2026-12-05T05:12:03+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     },
     "20u-5": {
       "status": "PASS",
@@ -195,10 +195,10 @@
         "browser_passed": 1,
         "screenshots": 4
       },
-      "started_at": "2026-12-05T04:59:11+00:00",
-      "finished_at": "2026-12-05T04:59:25+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:12:03+00:00",
+      "finished_at": "2026-12-05T05:12:18+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     },
     "20u-6": {
       "status": "PASS",
@@ -325,14 +325,14 @@
         "browser_passed": 1,
         "screenshots": 4
       },
-      "started_at": "2026-12-05T04:59:25+00:00",
-      "finished_at": "2026-12-05T04:59:29+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:12:18+00:00",
+      "finished_at": "2026-12-05T05:12:23+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     },
     "20u-7": {
       "status": "PASS",
-      "key_number": "7 gates exited 0 in 550 s; evidence written",
+      "key_number": "7 gates exited 0 in 522 s; evidence written",
       "numbers": {
         "gates": [
           {
@@ -379,14 +379,15 @@
           }
         ],
         "gate_count": 7,
-        "total_wall_seconds": 549.522558,
+        "ui_dependencies_installed": false,
+        "total_wall_seconds": 522.318781,
         "screenshots": 4,
         "evidence_path": "reports\\showcase\\level_20\\part_u\\laptop_evidence.json"
       },
-      "started_at": "2026-12-05T04:59:29+00:00",
-      "finished_at": "2026-12-05T05:00:09+00:00",
-      "run_id": "70aa060fbe5f5259",
-      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+      "started_at": "2026-12-05T05:12:23+00:00",
+      "finished_at": "2026-12-05T05:13:00+00:00",
+      "run_id": "315afe97ab8810fb",
+      "commit": "c2cb51c29508f3d16ef63e8ecc2b6aadb62cc2fc+dirty"
     }
   }
 }
