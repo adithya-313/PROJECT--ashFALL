@@ -126,7 +126,17 @@ export async function postWhatIf(
   if (!response.ok) {
     const retryAfterHeader = response.headers.get("retry-after");
     const parsed = retryAfterHeader === null ? null : Number(retryAfterHeader);
-    throw new ApiError(response.status, Number.isFinite(parsed) ? parsed : null);
+    let message: string | null = null;
+    try {
+      const text = await response.text();
+      const body = JSON.parse(text) as { detail?: unknown; message?: unknown; error?: { message?: unknown } };
+      if (typeof body.detail === "string") message = body.detail;
+      else if (typeof body.message === "string") message = body.message;
+      else if (typeof body.error?.message === "string") message = body.error.message;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(response.status, Number.isFinite(parsed) ? parsed : null, message);
   }
   return (await response.json()) as WhatIfResponse;
 }
@@ -142,7 +152,17 @@ export async function postExplain(
     { method: "POST", signal, headers: { accept: "application/json" } },
   );
   if (!response.ok) {
-    throw new ApiError(response.status);
+    let message: string | null = null;
+    try {
+      const text = await response.text();
+      const body = JSON.parse(text) as { detail?: unknown; message?: unknown; error?: { message?: unknown } };
+      if (typeof body.detail === "string") message = body.detail;
+      else if (typeof body.message === "string") message = body.message;
+      else if (typeof body.error?.message === "string") message = body.error.message;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(response.status, null, message);
   }
   return (await response.json()) as ExplainResponse;
 }

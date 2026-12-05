@@ -13,15 +13,31 @@ import { useEndpoint } from "@/hooks/useEndpoint";
 import { fetchDecisions, fetchModel } from "@/api/engine/client";
 import type { DecisionListResponse, ModelResponse } from "@/api/engine/client";
 
+/** True when a string looks like a full SHA-256 hex digest. */
+function isSha256(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-fA-F]{64}$/.test(value);
+}
+
 /** Formats a stored value for display without inventing anything. */
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) {
     return "—";
   }
+  if (isSha256(value)) {
+    return value.slice(0, 12);
+  }
   if (typeof value === "boolean" || typeof value === "number" || typeof value === "string") {
     return String(value);
   }
   return JSON.stringify(value);
+}
+
+/** Formats a number to 4 significant digits. */
+function sig4(value: unknown): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return displayValue(value);
+  }
+  return Number(value.toPrecision(4)).toString();
 }
 
 /** Renders an arbitrary stored object as definition lists and tables. */
@@ -78,7 +94,23 @@ function JsonView({ value, label }: { value: unknown; label: string }) {
           <div key={key} className="flex gap-2">
             <dt className="text-muted">{key}</dt>
             <dd className="font-mono text-ink">
-              {typeof entry === "object" && entry !== null ? <JsonView value={entry} label={`${label}-${key}`} /> : displayValue(entry)}
+              {isSha256(entry) ? (
+                <span title={entry}>
+                  {entry.slice(0, 12)}
+                  <button
+                    type="button"
+                    className="ml-2 text-xs text-muted"
+                    onClick={() => navigator.clipboard?.writeText(entry)}
+                    title={entry}
+                  >
+                    copy
+                  </button>
+                </span>
+              ) : typeof entry === "object" && entry !== null ? (
+                <JsonView value={entry} label={`${label}-${key}`} />
+              ) : (
+                displayValue(entry)
+              )}
             </dd>
           </div>
         ))}
@@ -139,16 +171,46 @@ export function ModelPage() {
             <div className="mt-3 grid gap-4 md:grid-cols-2">
               <div>
                 <h3 className="text-xs text-muted">scoring modes</h3>
-                <JsonView value={state.data.scoring_modes} label="scoring-modes" />
+                <div className="mt-2 flex flex-wrap gap-2" data-testid="scoring-modes">
+                  {Object.entries((state.data.scoring_modes ?? {}) as Record<string, unknown>).map(([bank, mode]) => (
+                    <span key={bank} className="rounded-full border border-line bg-raised px-2 py-1 text-xs font-mono text-ink" data-testid={`mode-badge-${bank}`}>
+                      {bank}: {String(mode)}
+                    </span>
+                  ))}
+                </div>
               </div>
               <div>
                 <h3 className="text-xs text-muted">explanations</h3>
-                <JsonView value={state.data.explanations} label="explanations" />
+                <div data-testid="explanations">
+                  {(() => {
+                    const exp = (state.data.explanations ?? {}) as { enabled?: boolean; reason?: string | null };
+                    return (
+                      <p className="text-xs text-ink">
+                        {exp.enabled ? "enabled" : "disabled"}
+                        {exp.reason ? ` — ${exp.reason}` : ""}
+                      </p>
+                    );
+                  })()}
+                </div>
               </div>
             </div>
             <div className="mt-4">
               <h3 className="text-xs text-muted">thresholds (raw score)</h3>
-              <JsonView value={state.data.thresholds} label="thresholds" />
+              <dl className="space-y-1 text-xs" data-testid="thresholds">
+                {Object.entries((state.data.thresholds ?? {}) as Record<string, unknown>).map(([key, value]) => (
+                  <div key={key} className="flex gap-2">
+                    <dt className="text-muted">{key}</dt>
+                    <dd className="font-mono text-ink">
+                      {typeof value === "number" ? sig4(value) : displayValue(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {(state.data.thresholds as { source?: unknown })?.source !== undefined && (
+                <p className="mt-1 text-xs text-muted" data-testid="threshold-source">
+                  source: {String((state.data.thresholds as { source?: unknown }).source)}
+                </p>
+              )}
             </div>
           </section>
 

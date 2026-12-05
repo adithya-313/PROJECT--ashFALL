@@ -261,10 +261,14 @@ export function LivePage() {
       });
       setWhatIfResult(result);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 429) {
-        setRateLimitMessage(`Rate limited. Try again in ${error.retryAfter ?? 60} seconds.`);
+      if (error instanceof ApiError) {
+        if (error.status === 429) {
+          setRateLimitMessage(`Rate limited. Try again in ${error.retryAfter ?? 60} seconds.`);
+        } else {
+          setRateLimitMessage(error.message);
+        }
       } else {
-        setRateLimitMessage("What-if replay is unavailable right now.");
+        setRateLimitMessage(error instanceof Error ? error.message : "What-if replay is unavailable right now.");
       }
     }
   }

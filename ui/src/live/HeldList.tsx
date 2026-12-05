@@ -14,6 +14,15 @@ type HeldListProps = {
 };
 
 export function HeldList({ heldDecisions, newestTime, selectedPayment, onSelectPayment, onShowMore }: HeldListProps) {
+  if (heldDecisions.length === 0) {
+    return (
+      <section className="mt-6 rounded-panel border border-line bg-panel p-4">
+        <h2 className="font-display text-lg text-ink">Held, waiting for a person</h2>
+        <p className="mt-3 text-sm text-muted" data-testid="held-empty">No held payments in this window</p>
+      </section>
+    );
+  }
+
   return (
     <section className="mt-6 rounded-panel border border-line bg-panel p-4">
       <h2 className="font-display text-lg text-ink">Held, waiting for a person</h2>
