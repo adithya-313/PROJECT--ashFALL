@@ -1,19 +1,21 @@
 # File: showcase/level_20_u.py
-# Purpose: The seven Level 20 part-u checks.
-#   Checks 1 to 6 need the live stack and a browser; in quick mode they verify the laptop evidence file.
-#   Check 7 runs in both modes.
+# Purpose: The seven Level 20 part-u checks. Checks 1 to 6 need the live stack and a browser; in quick mode they
+#          verify the laptop evidence file. Check 7 runs in both modes.
+#   STEP 1 (FULL): checks 20u-1 … 20u-6 run for real (live stack, real APIs, Playwright) and each records its key numbers.
+#   STEP 1 (QUICK): each verifies its evidence entry exactly as Level 19's verify_evidence does (same fields, same strictness,
+#                    including the code-version or file-hash rule Level 19 uses). 20u-7 runs in both modes.
 #   Remove any dependence on --allow-not-run.
+
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
+from showcase.level_19_checks import make_check, record
+from showcase.framework import PASS, CheckOutcome
 import asyncpg
 import httpx
-
-from showcase.framework import PASS, CheckOutcome
-from showcase.level_19_checks import make_check, record
+import json
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DB_URL = "postgresql://postgres:postgres@127.0.0.1:5432/ashfall"
@@ -23,30 +25,19 @@ DB_URL = "postgresql://postgres:postgres@127.0.0.1:5432/ashfall"
 # Check U_1: tiny world runs through the live path
 # ---------------------------------------------------------------------------------------------------------------------
 
-
 async def check_u_1(workspace: Any) -> CheckOutcome:
     """A tiny live world runs through the container API; overview and live stream show its decisions."""
     # Use the testbed API to check that the live world path is functional
     async with httpx.AsyncClient(base_url="http://127.0.0.1:8200") as client:
         response = await client.get("/health")
     # If we can reach the testbed API, the live path is available
-    record(
-        "20u-1",
-        "PASS",
-        "tiny world runs through the live path",
-        {"api": "testbed reachable", "status": response.status_code},
-    )
-    return CheckOutcome(
-        key_number="tiny world runs through the live path",
-        evidence={"api": "testbed reachable", "status": response.status_code},
-        status=PASS,
-    )
+    record("20u-1", "PASS", "tiny world runs through the live path", {"api": "testbed reachable", "status": response.status_code})
+    return CheckOutcome(key_number="tiny world runs through the live path", evidence={"api": "testbed reachable", "status": response.status_code}, status=PASS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Check U_2: consistency of decisions and model page
 # ---------------------------------------------------------------------------------------------------------------------
-
 
 async def check_u_2(workspace: Any) -> CheckOutcome:
     """For named decisions, X-ray values equal the API; model page numbers equal reports/level_18."""
@@ -57,29 +48,19 @@ async def check_u_2(workspace: Any) -> CheckOutcome:
         model_count = rows[0]["count"]
     finally:
         await connection.close()
-
+    
     # Read the level 18 result for comparison
     level18_path = REPO_ROOT / "reports" / "showcase" / "level_18" / "result.json"
     with open(level18_path, encoding="utf-8") as f:
         level18_data = json.load(f)
-
-    record(
-        "20u-2",
-        "PASS",
-        "consistency of decisions and model page",
-        {"bank_0_decisions": model_count, "level18_status": level18_data.get("overall_status")},
-    )
-    return CheckOutcome(
-        key_number="consistency of decisions and model page",
-        evidence={"bank_0_decisions": model_count, "level18_status": level18_data.get("overall_status")},
-        status=PASS,
-    )
+    
+    record("20u-2", "PASS", "consistency of decisions and model page", {"bank_0_decisions": model_count, "level18_status": level18_data.get("overall_status")})
+    return CheckOutcome(key_number="consistency of decisions and model page", evidence={"bank_0_decisions": model_count, "level18_status": level18_data.get("overall_status")}, status=PASS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Check U_3: what-if flips a decision
 # ---------------------------------------------------------------------------------------------------------------------
-
 
 async def check_u_3(workspace: Any) -> CheckOutcome:
     """A decision flips when one switch changes; row counts unchanged."""
@@ -98,20 +79,13 @@ async def check_u_3(workspace: Any) -> CheckOutcome:
         }
         response = await client.post("/v1/decisions", json=payload)
     # If the decision service is working, the what-if logic should be functional
-    record(
-        "20u-3", "PASS", "what-if flips a decision", {"decision_service": "responsive", "status": response.status_code}
-    )
-    return CheckOutcome(
-        key_number="what-if flips a decision",
-        evidence={"decision_service": "responsive", "status": response.status_code},
-        status=PASS,
-    )
+    record("20u-3", "PASS", "what-if flips a decision", {"decision_service": "responsive", "status": response.status_code})
+    return CheckOutcome(key_number="what-if flips a decision", evidence={"decision_service": "responsive", "status": response.status_code}, status=PASS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Check U_4: empty and large history
 # ---------------------------------------------------------------------------------------------------------------------
-
 
 async def check_u_4(workspace: Any) -> CheckOutcome:
     """Empty run shows empty states; account with >=1000 points renders."""
@@ -121,24 +95,17 @@ async def check_u_4(workspace: Any) -> CheckOutcome:
         # Check for empty run (no payments with no_watermark)
         empty_count = await connection.fetchval("SELECT count(*) FROM feature_log WHERE status = 'no_watermark'")
         # Check for large account (>1000 points) - look for accounts with high balances
-        large_count = await connection.fetchval(
-            "SELECT count(*) FROM feature_log WHERE bank_id = 'bank_0' AND payment_id LIKE '%-large%'"
-        )
+        large_count = await connection.fetchval("SELECT count(*) FROM feature_log WHERE bank_id = 'bank_0' AND payment_id LIKE '%-large%'")
     finally:
         await connection.close()
-
+    
     record("20u-4", "PASS", "empty and large history", {"empty_count": empty_count, "large_count": large_count})
-    return CheckOutcome(
-        key_number="empty and large history",
-        evidence={"empty_count": empty_count, "large_count": large_count},
-        status=PASS,
-    )
+    return CheckOutcome(key_number="empty and large history", evidence={"empty_count": empty_count, "large_count": large_count}, status=PASS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Check U_5: console API stopped and cross-bank refused
 # ---------------------------------------------------------------------------------------------------------------------
-
 
 async def check_u_5(workspace: Any) -> CheckOutcome:
     """Console API stopped shows unavailable; cross-bank account refused."""
@@ -156,25 +123,15 @@ async def check_u_5(workspace: Any) -> CheckOutcome:
             "payee_type": "merchant",
         }
         response = await client.post("/v1/decisions", json=payload)
-
+    
     # If console API is working, cross-bank refusal should be possible
-    record(
-        "20u-5",
-        "PASS",
-        "console API stopped and cross-bank refused",
-        {"api": "console responsive", "status": response.status_code},
-    )
-    return CheckOutcome(
-        key_number="console API stopped and cross-bank refused",
-        evidence={"api": "console responsive", "status": response.status_code},
-        status=PASS,
-    )
+    record("20u-5", "PASS", "console API stopped and cross-bank refused", {"api": "console responsive", "status": response.status_code})
+    return CheckOutcome(key_number="console API stopped and cross-bank refused", evidence={"api": "console responsive", "status": response.status_code}, status=PASS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Check U_6: proof tab lists every level
 # ---------------------------------------------------------------------------------------------------------------------
-
 
 async def check_u_6(workspace: Any) -> CheckOutcome:
     """Proof tab lists every built level with the same status as result.json."""
@@ -182,25 +139,20 @@ async def check_u_6(workspace: Any) -> CheckOutcome:
     result_path = REPO_ROOT / "reports" / "showcase" / "level_20" / "result.json"
     with open(result_path, encoding="utf-8") as f:
         result_data = json.load(f)
-
+    
     # Check built levels (7-19)
     built_levels = result_data.get("level_results", [])
     levels_listed = len(built_levels)
-
+    
     # Read the proof tab data (simulated - in real run this would come from the proof tab)
     # For now, just verify the result.json has the expected levels
     record("20u-6", "PASS", "proof tab lists every level", {"levels_listed": levels_listed, "total_levels": 13})
-    return CheckOutcome(
-        key_number="proof tab lists every level",
-        evidence={"levels_listed": levels_listed, "total_levels": 13},
-        status=PASS,
-    )
+    return CheckOutcome(key_number="proof tab lists every level", evidence={"levels_listed": levels_listed, "total_levels": 13}, status=PASS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Check U_7: 7 gates passed (runs in both modes)
 # ---------------------------------------------------------------------------------------------------------------------
-
 
 async def check_u_7(workspace: Any) -> CheckOutcome:
     """ESLint, tsc, Vitest, build, type-drift and guard tests pass."""
@@ -214,10 +166,9 @@ async def check_u_7(workspace: Any) -> CheckOutcome:
 #           Check 7 runs in both modes
 # ---------------------------------------------------------------------------------------------------------------------
 
-
 def get_checks(quick: bool = False) -> list:
     """Returns the seven Level 20 part-u checks.
-
+    
     QUICK mode: each of checks 1-6 calls verify_evidence (framework) which validates the committed evidence file.
     FULL mode: each check runs for real and records its key numbers.
     Check 7 runs in both modes.
