@@ -50,6 +50,7 @@ const DECISIONS: DecisionListResponse["decisions"] = [
     receiver_vpa: "shop@bank",
     decision: "hold",
     decision_path: "model",
+    score_raw: 0.82,
     score_calibrated: 0.91,
     measured_stage_ms: 60,
   },
@@ -61,12 +62,13 @@ const DECISIONS: DecisionListResponse["decisions"] = [
     receiver_vpa: "shop2@bank",
     decision: "allow",
     decision_path: "model",
+    score_raw: 0.15,
     score_calibrated: 0.12,
     measured_stage_ms: 40,
   },
 ];
 
-const DETAIL_HOLD: DecisionDetailResponse & { score_raw?: number | null } = {
+const DETAIL_HOLD: DecisionDetailResponse = {
   payment_id: "pmt_hold_1",
   event_time: "2026-10-28T11:59:00+05:30",
   amount_paise: 4850000,
@@ -90,7 +92,7 @@ const DETAIL_HOLD: DecisionDetailResponse & { score_raw?: number | null } = {
   switches: [{ feature: "first_payment_to_payee", label: "First payment to payee", change: "flips the logged value" }],
 };
 
-const DETAIL_SCORE_ORDER: DecisionDetailResponse & { score_raw?: number | null } = {
+const DETAIL_SCORE_ORDER: DecisionDetailResponse = {
   ...DETAIL_HOLD,
   score_raw: 0.55,
   score_calibrated: 0.6,
@@ -360,7 +362,7 @@ test("i missing amount shows dash", async ({ page }) => {
           ...DETAIL_HOLD,
           payment_id: "pmt_no_amount",
           amount_paise: undefined,
-        } as unknown as DecisionDetailResponse & { score_raw?: number | null }),
+        } as unknown as DecisionDetailResponse),
       });
       return;
     }

@@ -507,6 +507,45 @@ async def _full_u2() -> CheckOutcome:
     ]
     if not model_ids:
         raise ValueError("20u-2: the run stored no model decision to explain")
+    score_raw_rows: list[dict[str, Any]] = []
+    for payment_id in model_ids[:3]:
+        detail = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/decisions/{payment_id}")
+        api_score_raw = detail.get("score_raw")
+        if isinstance(api_score_raw, bool) or not isinstance(api_score_raw, (int, float)):
+            raise ValueError(
+                f"20u-2: the API returned no numeric score_raw for model decision {payment_id}: {api_score_raw!r}"
+            )
+        score_raw_rows.append(
+            {
+                "payment_id": payment_id,
+                "api_score_raw": float(api_score_raw),
+                "expected_text": f"raw score {float(api_score_raw):.4f}",
+            }
+        )
+    observed_path = PLAYWRIGHT_REPORT_DIR / "score-raw-observed.json"
+    browser = _run_playwright(
+        "score-raw",
+        "x-ray shows each model decision's stored raw score",
+        {
+            "SHOWCASE_SCORE_RAW_CASES": orjson.dumps(
+                [
+                    {"payment_id": row["payment_id"], "expected_text": row["expected_text"]}
+                    for row in score_raw_rows
+                ]
+            ).decode("utf-8"),
+            "SHOWCASE_SCORE_RAW_OBSERVED": str(observed_path),
+        },
+    )
+    observed = orjson.loads(observed_path.read_bytes())
+    if [row["payment_id"] for row in observed] != [row["payment_id"] for row in score_raw_rows]:
+        raise ValueError("20u-2: the browser did not check every named model decision")
+    for row, seen in zip(score_raw_rows, observed, strict=True):
+        if seen["screen_text"] != row["expected_text"]:
+            raise ValueError(
+                f"20u-2: {row['payment_id']} shows {seen['screen_text']!r}, the API score formats to "
+                f"{row['expected_text']!r}"
+            )
+        row["screen_text"] = seen["screen_text"]
     explanations: list[dict[str, Any]] = []
     for payment_id in model_ids[:3]:
         explained = await _post_json(CONSOLE_API, f"/v1/console/{BANK}/decisions/{payment_id}/explain", {})
@@ -601,6 +640,9 @@ async def _full_u2() -> CheckOutcome:
         "chart_plotted": plotted,
         "chart_not_recorded": not_recorded,
         "model_page_files_equal": compared,
+        "score_raw": score_raw_rows,
+        "score_raw_browser_tests": browser["tests"],
+        "score_raw_browser_passed": browser["passed"],
         "explanations": explanations,
         "altered_payment_id": altered_id,
         "altered_feature": name,
@@ -608,8 +650,8 @@ async def _full_u2() -> CheckOutcome:
         "tolerance": EXPLAIN_TOLERANCE,
     }
     key = (
-        f"{plotted} plotted + {not_recorded} not recorded = {total}; {len(explanations)} explanations within "
-        f"{EXPLAIN_TOLERANCE:g}; altered row unavailable"
+        f"{plotted} plotted + {not_recorded} not recorded = {total}; {len(score_raw_rows)} raw scores matched the "
+        f"screen; {len(explanations)} explanations within {EXPLAIN_TOLERANCE:g}; altered row unavailable"
     )
     _record("20u-2", PASS, key, numbers, started)
     return CheckOutcome(key, numbers)
@@ -1066,6 +1108,18 @@ def _verify_u2(document: dict[str, Any]) -> CheckOutcome:
         raise ValueError("20u-2 evidence: plotted + not recorded is not the overview total")
     if numbers["model_page_files_equal"] != 6:
         raise ValueError("20u-2 evidence: the model page did not compare all six stored files")
+    raw_rows = numbers["score_raw"]
+    if not raw_rows:
+        raise ValueError("20u-2 evidence: no model decision's score_raw was recorded")
+    for row in raw_rows:
+        value = row["api_score_raw"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"20u-2 evidence: {row['payment_id']} has no numeric API score_raw")
+        if row["screen_text"] != f"raw score {float(value):.4f}":
+            raise ValueError(
+                f"20u-2 evidence: {row['payment_id']} shows {row['screen_text']!r}, the stored score formats "
+                f"differently"
+            )
     for row in numbers["explanations"]:
         recomputed = _sigmoid(float(row["bias"]) + float(row["contribution_sum"]))
         if abs(recomputed - float(row["recomputed"])) > 1e-12:

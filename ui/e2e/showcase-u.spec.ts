@@ -4,7 +4,7 @@
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SCREENSHOT_DIR = join("test-results", "showcase-u");
@@ -34,6 +34,33 @@ test("live screen shows the run's decisions", async ({ page }) => {
     throw new Error(`the live screen listed ${count} decisions, so it proves nothing`);
   }
   await saveScreenshot(page, "live-decisions");
+});
+
+test("x-ray shows each model decision's stored raw score", async ({ page }) => {
+  const casesText = process.env.SHOWCASE_SCORE_RAW_CASES;
+  const observedPath = process.env.SHOWCASE_SCORE_RAW_OBSERVED;
+  if (casesText === undefined || observedPath === undefined) {
+    throw new Error("SHOWCASE_SCORE_RAW_CASES and SHOWCASE_SCORE_RAW_OBSERVED are required");
+  }
+  const cases: Array<{ payment_id: string; expected_text: string }> = JSON.parse(casesText);
+  if (cases.length === 0) {
+    throw new Error("SHOWCASE_SCORE_RAW_CASES listed no model decision");
+  }
+  const observed: Array<{ payment_id: string; screen_text: string }> = [];
+  for (const item of cases) {
+    await page.goto(`/engine/live?bank=bank_0&payment=${encodeURIComponent(item.payment_id)}`);
+    const locator = page.getByTestId("score-raw");
+    await expect(locator).toBeVisible();
+    const text = ((await locator.textContent()) ?? "").trim();
+    observed.push({ payment_id: item.payment_id, screen_text: text });
+    await page.screenshot({ path: join(SCREENSHOT_DIR, `score-raw-${item.payment_id}.png`), fullPage: true });
+    if (text !== item.expected_text) {
+      throw new Error(
+        `${item.payment_id} shows ${JSON.stringify(text)}, the API score formats to ${JSON.stringify(item.expected_text)}`,
+      );
+    }
+  }
+  writeFileSync(observedPath, JSON.stringify(observed));
 });
 
 test("account with a long history has no horizontal overflow", async ({ page }) => {

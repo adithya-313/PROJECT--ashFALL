@@ -134,6 +134,7 @@ async def insert_decision(
     amount_paise: int = 250000,
     decision: str = "unscored",
     decision_path: str | None = "unscored",
+    score_raw: float | None = None,
     score_calibrated: float | None = None,
     reason_codes: list[str] | None = None,
     fallback_reason: str | None = None,
@@ -148,15 +149,16 @@ async def insert_decision(
         """
         INSERT INTO bank_decision_requests (
             bank_id, payment_id, request, decision, mode,
-            decision_path, score_calibrated, fallback_reason, reason_codes
+            decision_path, score_raw, score_calibrated, fallback_reason, reason_codes
         )
-        VALUES ($1, $2, $3::jsonb, $4, 'shadow', $5, $6, $7, $8::jsonb)
+        VALUES ($1, $2, $3::jsonb, $4, 'shadow', $5, $6, $7, $8, $9::jsonb)
         """,
         bank_id,
         payment_id,
         request_json,
         decision,
         decision_path,
+        score_raw,
         score_calibrated,
         fallback_reason,
         reason_codes_json,
@@ -356,6 +358,43 @@ async def test_decision_with_stage_times_returns_the_stored_values_and_their_sum
 
     listed = await get(env, "/v1/console/bank_0/decisions")
     assert listed.json()["decisions"][0]["measured_stage_ms"] == 46.75
+
+
+async def test_a_model_decision_returns_its_stored_raw_score_in_the_list_and_detail(env: dict[str, Any]) -> None:
+    """A seeded model decision reports its exact stored score_raw in both answers; a rules decision reports null."""
+    connection = env["connection"]
+    await insert_decision(
+        connection,
+        "bank_0",
+        "pmt_model_scored",
+        event_time=NEWEST,
+        decision="allow",
+        decision_path="model",
+        score_raw=0.7345,
+        score_calibrated=0.62,
+    )
+    await insert_decision(
+        connection,
+        "bank_0",
+        "pmt_rules_scored",
+        event_time=NEWEST - timedelta(minutes=1),
+        decision="warn",
+        decision_path="rules",
+        score_raw=None,
+        score_calibrated=None,
+    )
+
+    detail = await get(env, "/v1/console/bank_0/decisions/pmt_model_scored")
+    listed = await get(env, "/v1/console/bank_0/decisions?limit=10")
+    rules_detail = await get(env, "/v1/console/bank_0/decisions/pmt_rules_scored")
+
+    assert detail.status_code == 200
+    assert detail.json()["score_raw"] == 0.7345
+    by_id = {item["payment_id"]: item for item in listed.json()["decisions"]}
+    assert by_id["pmt_model_scored"]["score_raw"] == 0.7345
+    assert rules_detail.status_code == 200
+    assert rules_detail.json()["score_raw"] is None
+    assert by_id["pmt_rules_scored"]["score_raw"] is None
 
 
 async def test_decision_without_stage_times_returns_null_for_both(env: dict[str, Any]) -> None:
