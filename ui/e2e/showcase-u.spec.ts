@@ -1,0 +1,71 @@
+// File: ui/e2e/showcase-u.spec.ts
+// Purpose: The Level 20 part u browser checks. They read the real console API and Testbed API (no page.route
+// mocks), save one screenshot per check, and fail with the measured number when a screen overflows or is empty.
+
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+const SCREENSHOT_DIR = join("test-results", "showcase-u");
+mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+// Only the Level 20u full showcase starts the live stack these checks read; the console's own Playwright suite has
+// no API, so it skips this file instead of failing on empty screens.
+const SHOWCASE_STACK_RUNNING = process.env.SHOWCASE_PLAYWRIGHT_JSON !== undefined;
+
+test.beforeEach(() => {
+  test.skip(!SHOWCASE_STACK_RUNNING, "the Level 20u full showcase provides the live stack this spec reads");
+});
+
+/** Saves one full-page screenshot and returns its path. */
+async function saveScreenshot(page: Page, name: string): Promise<string> {
+  const path = join(SCREENSHOT_DIR, `${name}.png`);
+  await page.screenshot({ path, fullPage: true });
+  return path;
+}
+
+test("live screen shows the run's decisions", async ({ page }) => {
+  await page.goto("/engine/live?bank=bank_0");
+  const readyCount = page.getByTestId("ready-count");
+  await expect(readyCount).toHaveCount(1);
+  const count = Number((await readyCount.textContent()) ?? "0");
+  if (!(count > 0)) {
+    throw new Error(`the live screen listed ${count} decisions, so it proves nothing`);
+  }
+  await saveScreenshot(page, "live-decisions");
+});
+
+test("account with a long history has no horizontal overflow", async ({ page }) => {
+  const account = process.env.SHOWCASE_ACCOUNT_ID;
+  if (account === undefined || account === "") {
+    throw new Error("SHOWCASE_ACCOUNT_ID is required for the long-history account check");
+  }
+  await page.goto(`/engine/accounts/${account}?bank=bank_0`);
+  await expect(page.getByTestId("account-chart")).toBeVisible();
+  await expect(page.getByTestId("ready-count")).toHaveCount(1);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  await saveScreenshot(page, "account-long-history");
+  if (overflow > 0) {
+    throw new Error(`the account page overflows horizontally by ${overflow} px`);
+  }
+});
+
+test("proof tab lists every built level", async ({ page }) => {
+  await page.goto("/testbed/proof?bank=bank_0");
+  await expect(page.getByTestId("proof-table")).toBeVisible();
+  const rows = page.getByTestId("proof-row");
+  const count = await rows.count();
+  await saveScreenshot(page, "proof-tab");
+  if (count === 0) {
+    throw new Error("the proof tab listed no level");
+  }
+});
+
+test("console shows unavailable while the API is stopped", async ({ page }) => {
+  await page.goto("/engine/live?bank=bank_0");
+  await expect(page.getByText("Data unavailable")).toBeVisible({ timeout: 30_000 });
+  await saveScreenshot(page, "console-unavailable");
+});

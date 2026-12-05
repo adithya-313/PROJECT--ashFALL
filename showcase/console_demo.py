@@ -1,68 +1,43 @@
 # File: showcase/console_demo.py
-# Purpose: Starts the local console demo: the Level 19 live stack with console routes and stage timing on, the tiny
-#          live world run through it, and the read-only Testbed API. It prints the URLs to open and waits for
-#          Ctrl+C, then removes everything the stack created.
+# Purpose: Starts the local console demo: the Level 19 live stack with the console routes on, the tiny live world
+#          run through it, the console API on 8100 and the read-only Testbed API on 8200. It prints the URLs and the
+#          overview total, waits for Ctrl+C, then removes everything it started.
 
 """Long-running demo entry point."""
 
 from __future__ import annotations
 
 import asyncio
-import subprocess
 import sys
-from pathlib import Path
 
-from showcase import level_19_checks as l19
-from showcase.level_19_live import LiveStack
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-
-
-def _console_start(run_id: str):
-    return LiveStack.start(run_id, console=True)
+from showcase.level_19_live import compose
+from showcase.level_20_u import console_overview, start_console_stack, stop_console_stack
 
 
 async def main() -> None:
-    original_start = LiveStack.start
-    LiveStack.start = classmethod(lambda cls, run_id: _console_start(run_id))  # type: ignore[assignment]
-    testbed = None
+    """Starts the demo, prints what to open and the measured overview, and waits for Ctrl+C."""
     try:
-        state = await l19.get_live()
-        stack = state["stack"]
-        testbed = subprocess.Popen(
-            [
-                sys.executable, "-m", "uvicorn",
-                "evaluation.testbed_api.app:app",
-                "--host", "127.0.0.1", "--port", "8200",
-            ],
-            cwd=REPO_ROOT,
-        )
+        state = await start_console_stack()
         print("Console API: http://127.0.0.1:8100")
+        print("Console UI: cd ui && npm run dev  (then open http://127.0.0.1:5173/engine/live?bank=bank_0)")
         print("Testbed API: http://127.0.0.1:8200")
-        print("Console UI: cd ui && npm run dev")
-        try:
-            decisions = len(state["report"].output.result.planned_payment_ids)
-        except Exception:
-            decisions = "unknown"  # type: ignore[assignment]
-        print(f"Overview decisions: {decisions}")
-        while True:
-            await asyncio.sleep(3600)
+        print(f"Run id: {state['run_id']}")
+        overview = await console_overview()
+        print(
+            f"Overview decisions: {overview['total']} (allow {overview['allow']}, warn {overview['warn']}, "
+            f"hold {overview['hold']}, unscored {overview['unscored']})"
+        )
+        await asyncio.Event().wait()
     except KeyboardInterrupt:
         print("Stopping console demo...")
     finally:
-        LiveStack.start = original_start  # type: ignore[method-assign]
-        if testbed is not None and testbed.poll() is None:
-            testbed.terminate()
-            try:
-                testbed.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                testbed.kill()
-        stack = l19._STATE.pop("stack", None)
-        if stack is not None:
-            await stack.stop()
-        await l19.teardown()
-        print("Cleaned up: docker compose ps shows no leftover showcase services")
+        await stop_console_stack()
+        services = compose(None, "ps", "--format", "{{.Service}}").split()
+        print("Cleaned up; running compose services: " + (", ".join(services) if services else "none"))
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        sys.exit(0)
