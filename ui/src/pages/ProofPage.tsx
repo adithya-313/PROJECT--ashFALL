@@ -43,7 +43,12 @@ export function ProofPage() {
       {state.kind === "empty" && <Empty title="No showcase results stored" message="The Testbed API answered without any level result yet." />}
       {state.kind === "unavailable" && <Unavailable />}
 
-      {state.kind === "ready" && (
+      {state.kind === "ready" && (() => {
+        const hasTitle = state.data.levels.some((level) => {
+          const title = (level as { title?: string }).title;
+          return typeof title === "string" && title.trim() !== "";
+        });
+        return (
         <>
           <section className="rounded-panel border border-line bg-panel p-6">
             <div className="overflow-x-auto" data-testid="proof-table">
@@ -51,7 +56,7 @@ export function ProofPage() {
                 <thead>
                   <tr className="text-left text-muted">
                     <th className="py-1">level</th>
-                    <th className="py-1">title</th>
+                    {hasTitle && <th className="py-1">title</th>}
                     <th className="py-1">status</th>
                     <th className="py-1">finished_at</th>
                     <th className="py-1">code_version</th>
@@ -78,7 +83,7 @@ export function ProofPage() {
                         }}
                       >
                         <td className="py-1 font-mono">{levelNumber}</td>
-                        <td className="py-1">{title}</td>
+                        {hasTitle && <td className="py-1">{title}</td>}
                         <td className={`py-1 font-semibold ${statusClass(status)}`} data-testid="proof-status">
                           {status}
                         </td>
@@ -138,7 +143,8 @@ export function ProofPage() {
             {state.data.levels.length}
           </div>
         </>
-      )}
+        );
+      })()}
     </article>
   );
 }

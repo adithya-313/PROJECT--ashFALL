@@ -24,11 +24,20 @@ export function TimeSection({ detail }: TimeSectionProps) {
   return (
     <section className="rounded-panel border border-line bg-panel p-4">
       <p className="text-xs font-semibold text-label">04 WHERE THE TIME WENT</p>
-      <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-raised">
+      <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-raised" data-testid="time-track">
         {stages.map((stage) => {
-          const width = total > 0 && stage.ms != null ? (stage.ms / total) * 100 : 0;
+          const ms = stage.ms == null ? 0 : Number(stage.ms);
           const className = stage.group === "waiting_on_others" ? "h-3 bg-muted/40" : "h-3 bg-ember";
-          return <div key={stage.name} title={`${stage.name}: ${stage.ms} ms`} style={{ width: `${width}%` }} className={className} />;
+          return (
+            <div
+              key={stage.name}
+              title={`${stage.name}: ${stage.ms} ms`}
+              data-testid={`time-segment-${stage.name}`}
+              data-ms={ms}
+              className={className}
+              style={{ width: `${ms}%`, minWidth: "2px" }}
+            />
+          );
         })}
       </div>
       <ul className="mt-3 space-y-1 text-xs text-muted">

@@ -65,29 +65,51 @@ export function DecisionChart({ decisions, overview, windowSeconds, newestTime, 
     context.fillText(`limit 100 ms`, 24, limitY - 6);
     context.fillText(`${overLimit} over`, 110, limitY - 6);
 
+    // y-axis ticks on the log scale: 1, 10, 100 ms.
+    context.fillStyle = "#8b95a3";
+    context.font = "10px sans-serif";
+    context.textAlign = "right";
+    for (const tick of [1, 10, 100]) {
+      const ty = stageToY(tick, height, 110);
+      context.fillText(String(tick), 16, ty + 3);
+    }
+    context.textAlign = "left";
+
     if (overview !== null) {
       context.setLineDash([6, 4]);
-      if (overview.p50_measured_stage_ms !== null) {
-        const y = stageToY(overview.p50_measured_stage_ms, height, 110);
+      const y50 = overview.p50_measured_stage_ms !== null ? stageToY(overview.p50_measured_stage_ms, height, 110) : null;
+      const y95 = overview.p95_measured_stage_ms !== null ? stageToY(overview.p95_measured_stage_ms, height, 110) : null;
+      if (y50 !== null) {
         context.strokeStyle = "#a3acb9";
         context.beginPath();
-        context.moveTo(20, y);
-        context.lineTo(width - 20, y);
+        context.moveTo(20, y50);
+        context.lineTo(width - 20, y50);
         context.stroke();
-        context.fillStyle = "#a3acb9";
-        context.fillText("typical", width - 70, y - 6);
       }
-      if (overview.p95_measured_stage_ms !== null) {
-        const y = stageToY(overview.p95_measured_stage_ms, height, 110);
+      if (y95 !== null) {
         context.strokeStyle = "#5b9bff";
         context.beginPath();
-        context.moveTo(20, y);
-        context.lineTo(width - 20, y);
+        context.moveTo(20, y95);
+        context.lineTo(width - 20, y95);
         context.stroke();
-        context.fillStyle = "#5b9bff";
-        context.fillText("95% faster than", width - 110, y - 6);
       }
       context.setLineDash([]);
+
+      // Labels, stacked when within 14 px.
+      context.font = "12px sans-serif";
+      if (y50 !== null) {
+        context.fillStyle = "#a3acb9";
+        context.fillText("typical", width - 70, y50 - 6);
+      }
+      if (y95 !== null) {
+        context.fillStyle = "#5b9bff";
+        let labelY = y95 - 6;
+        if (y50 !== null && Math.abs(y50 - y95) < 14) {
+          // stack p95 above p50
+          labelY = (y50 < y95 ? y50 : y95) - 22;
+        }
+        context.fillText("95% faster than", width - 110, labelY);
+      }
     }
 
     for (const item of plotted) {

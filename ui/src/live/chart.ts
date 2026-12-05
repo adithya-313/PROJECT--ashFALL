@@ -10,9 +10,16 @@ export function timeToX(eventTime: string, minTime: number, maxTime: number, wid
   return ((new Date(eventTime).getTime() - minTime) / span) * (width - 40) + 20;
 }
 
-/** Maps a measured stage time to a vertical canvas coordinate. */
-export function stageToY(value: number, height: number, limit: number): number {
-  return height - 20 - (value / limit) * (height - 40);
+/** Maps a measured stage time to a vertical canvas coordinate on a log scale 0.5-200 ms. */
+export function stageToY(value: number, height: number, _limit: number): number {
+  void _limit;
+  const min = 0.5;
+  const max = 200;
+  const clamped = Math.min(max, Math.max(min, value));
+  const logMin = Math.log10(min);
+  const logMax = Math.log10(max);
+  const pos = (Math.log10(clamped) - logMin) / (logMax - logMin);
+  return height - 20 - pos * (height - 40);
 }
 
 /** Re-exports the shared dot-size helper under a chart-friendly name. */

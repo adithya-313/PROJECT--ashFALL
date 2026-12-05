@@ -105,17 +105,28 @@ export function AccountPage() {
             />
             <div className="mt-4" data-testid="no-score-lane">
               <p className="text-xs text-muted">no score: rules path or unscored</p>
-              <div className="relative mt-1 h-6">
+              <div className="relative mt-1 h-6" data-testid="lane-markers">
                 {[...readyData.sent, ...readyData.received]
                   .filter((point) => point.score_calibrated === null)
-                  .map((point) => (
-                    <span
-                      key={point.payment_id}
-                      className="absolute top-1 h-4 w-1 rounded bg-ember"
-                      style={{ left: `${positionPercent(point, readyData)}%` }}
-                      title={point.payment_id}
-                    />
-                  ))}
+                  .map((point) => {
+                    const color =
+                      point.decision === "allow"
+                        ? "bg-blue"
+                        : point.decision === "warn"
+                          ? "bg-amber"
+                          : point.decision === "hold"
+                            ? "bg-ember"
+                            : "bg-muted";
+                    return (
+                      <span
+                        key={point.payment_id}
+                        data-testid="lane-marker"
+                        className={`absolute top-1 h-4 w-1 rounded ${color}`}
+                        style={{ left: `${positionPercent(point, readyData)}%` }}
+                        title={point.payment_id}
+                      />
+                    );
+                  })}
               </div>
             </div>
             <div className="mt-4" data-testid="labels-lane">
@@ -287,6 +298,10 @@ function AccountChart({
       return height - 10 - score * (height - 20);
     };
 
+    // Plotted count: only non-null score points are drawn on the chart layer.
+    const plottedPoints = [...sent, ...received].filter((point) => point.score_calibrated !== null);
+    (canvas as HTMLCanvasElement & { dataset: DOMStringMap }).dataset.plottedCount = String(plottedPoints.length);
+
     // Axes.
     context.strokeStyle = "rgba(255,255,255,0.15)";
     context.beginPath();
@@ -295,11 +310,12 @@ function AccountChart({
     context.lineTo(width - 10, height - 10);
     context.stroke();
 
-    // Sent series.
+    // Sent series (only scored points).
+    const scoredSent = sent.filter((point) => point.score_calibrated !== null);
     context.strokeStyle = "rgba(255,255,255,0.5)";
     context.lineWidth = 1;
     context.beginPath();
-    sent.forEach((point, index) => {
+    scoredSent.forEach((point, index) => {
       const x = xFor(point);
       const y = yFor(point);
       if (index === 0) {
@@ -309,17 +325,18 @@ function AccountChart({
       }
     });
     context.stroke();
-    sent.forEach((point) => {
+    scoredSent.forEach((point) => {
       context.fillStyle = "rgba(255,255,255,0.7)";
       context.beginPath();
       context.arc(xFor(point), yFor(point), 2, 0, Math.PI * 2);
       context.fill();
     });
 
-    // Received series.
+    // Received series (only scored points).
+    const scoredReceived = received.filter((point) => point.score_calibrated !== null);
     context.strokeStyle = "rgba(92,138,255,0.9)";
     context.beginPath();
-    received.forEach((point, index) => {
+    scoredReceived.forEach((point, index) => {
       const x = xFor(point);
       const y = yFor(point);
       if (index === 0) {
@@ -329,16 +346,16 @@ function AccountChart({
       }
     });
     context.stroke();
-    received.forEach((point) => {
+    scoredReceived.forEach((point) => {
       context.fillStyle = "rgba(92,138,255,0.9)";
       context.beginPath();
       context.arc(xFor(point), yFor(point), 2, 0, Math.PI * 2);
       context.fill();
     });
 
-    // Held glow.
+    // Held glow (only scored hold points).
     [...sent, ...received]
-      .filter((point) => point.decision === "hold")
+      .filter((point) => point.decision === "hold" && point.score_calibrated !== null)
       .forEach((point) => {
         context.shadowColor = "rgba(255,138,92,0.9)";
         context.shadowBlur = 8;
@@ -351,8 +368,9 @@ function AccountChart({
   }, [sent, received]);
 
   const data = { sent, received, labels: [], recent_payments: [], account_id: "", bank_id: "", sent_truncated: false, received_truncated: false };
+  const plottedCount = [...sent, ...received].filter((point) => point.score_calibrated !== null).length;
   const heldAndSelected = [...sent, ...received].filter(
-    (point) => point.decision === "hold" || point.payment_id === selectedPaymentId,
+    (point) => point.decision === "hold" && point.score_calibrated !== null || point.payment_id === selectedPaymentId && point.score_calibrated !== null,
   );
 
   return (
@@ -360,6 +378,7 @@ function AccountChart({
       <canvas
         ref={canvasRef}
         data-testid="account-chart"
+        data-plotted-count={plottedCount}
         width={720}
         height={240}
         className="w-full rounded border border-line bg-ink/5"
