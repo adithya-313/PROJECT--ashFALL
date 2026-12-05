@@ -1,7 +1,8 @@
 // File: ui/src/pages/ModelPage.tsx
-// Purpose: The model page. It shows the saved Level 18 model files exactly as stored, plus the per-bank scoring
-// mode, explanations status, thresholds, and a button that opens a real model decision in the X-ray with the
-// model-down what-if switched on.
+// Purpose: The model page. It shows the saved Level 18 model files in readable form (comparison table, calibration
+// chart, hidden-depth bars, reason codes, model cards), plus the per-bank scoring mode, explanations status,
+// thresholds, and a button that opens a real model decision in the X-ray with the model-down what-if switched on.
+// Every value on this page comes from the saved file; nothing is invented and no raw JSON is printed.
 import { useEffect, useState } from "react";
 
 import { Empty } from "@/components/states/Empty";
@@ -12,112 +13,17 @@ import { useBank } from "@/context/BankContext";
 import { useEndpoint } from "@/hooks/useEndpoint";
 import { fetchDecisions, fetchModel } from "@/api/engine/client";
 import type { DecisionListResponse, ModelResponse } from "@/api/engine/client";
-
-/** True when a string looks like a full SHA-256 hex digest. */
-function isSha256(value: unknown): value is string {
-  return typeof value === "string" && /^[0-9a-fA-F]{64}$/.test(value);
-}
-
-/** Formats a stored value for display without inventing anything. */
-function displayValue(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "—";
-  }
-  if (isSha256(value)) {
-    return value.slice(0, 12);
-  }
-  if (typeof value === "boolean" || typeof value === "number" || typeof value === "string") {
-    return String(value);
-  }
-  return JSON.stringify(value);
-}
+import { CalibrationChart } from "@/model/CalibrationChart";
+import { ComparisonTable } from "@/model/ComparisonTable";
+import { DefinitionList } from "@/model/DefinitionList";
+import { HiddenDepthChart } from "@/model/HiddenDepthChart";
 
 /** Formats a number to 4 significant digits. */
 function sig4(value: unknown): string {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    return displayValue(value);
+    return value === null || value === undefined ? "—" : String(value);
   }
   return Number(value.toPrecision(4)).toString();
-}
-
-/** Renders an arbitrary stored object as definition lists and tables. */
-function JsonView({ value, label }: { value: unknown; label: string }) {
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return <p className="text-xs text-muted">{label}: empty</p>;
-    }
-    if (value.every((item) => typeof item === "object" && item !== null && !Array.isArray(item))) {
-      const keys = Array.from(
-        new Set(value.flatMap((item) => Object.keys(item as Record<string, unknown>))),
-      );
-      return (
-        <div className="overflow-x-auto" data-testid={`json-${label}`}>
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-left text-muted">
-                {keys.map((key) => (
-                  <th key={key} className="py-1 pr-3">
-                    {key}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {value.map((row, index) => (
-                <tr key={index} className="border-t border-line">
-                  {keys.map((key) => (
-                    <td key={key} className="py-1 pr-3 font-mono">
-                      {displayValue((row as Record<string, unknown>)[key])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    }
-    return (
-      <ul className="space-y-1 text-xs" data-testid={`json-${label}`}>
-        {value.map((item, index) => (
-          <li key={index} className="font-mono">
-            {displayValue(item)}
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (typeof value === "object" && value !== null) {
-    return (
-      <dl className="space-y-1 text-xs" data-testid={`json-${label}`}>
-        {Object.entries(value as Record<string, unknown>).map(([key, entry]) => (
-          <div key={key} className="flex gap-2">
-            <dt className="text-muted">{key}</dt>
-            <dd className="font-mono text-ink">
-              {isSha256(entry) ? (
-                <span title={entry}>
-                  {entry.slice(0, 12)}
-                  <button
-                    type="button"
-                    className="ml-2 text-xs text-muted"
-                    onClick={() => navigator.clipboard?.writeText(entry)}
-                    title={entry}
-                  >
-                    copy
-                  </button>
-                </span>
-              ) : typeof entry === "object" && entry !== null ? (
-                <JsonView value={entry} label={`${label}-${key}`} />
-              ) : (
-                displayValue(entry)
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
-  return <p className="text-xs font-mono text-ink" data-testid={`json-${label}`}>{displayValue(value)}</p>;
 }
 
 /** The model page. */
@@ -157,7 +63,7 @@ export function ModelPage() {
     modelDecisionId === null ? null : `/engine/live?bank=${encodeURIComponent(bank)}&payment=${encodeURIComponent(modelDecisionId)}&whatif=model_down`;
 
   return (
-    <article className="space-y-6">
+    <article className="space-y-6" data-testid="model-page">
       <PageHeading title="Model" description="The saved Level 18 comparison, calibration, hidden depth and reason codes, unchanged." />
 
       {state.kind === "loading" && <Loading label="model sections" />}
@@ -172,9 +78,9 @@ export function ModelPage() {
               <div>
                 <h3 className="text-xs text-muted">scoring modes</h3>
                 <div className="mt-2 flex flex-wrap gap-2" data-testid="scoring-modes">
-                  {Object.entries((state.data.scoring_modes ?? {}) as Record<string, unknown>).map(([bank, mode]) => (
-                    <span key={bank} className="rounded-full border border-line bg-raised px-2 py-1 text-xs font-mono text-ink" data-testid={`mode-badge-${bank}`}>
-                      {bank}: {String(mode)}
+                  {Object.entries((state.data.scoring_modes ?? {}) as Record<string, unknown>).map(([bankId, mode]) => (
+                    <span key={bankId} className="rounded-full border border-line bg-raised px-2 py-1 text-xs font-mono text-ink" data-testid={`mode-badge-${bankId}`}>
+                      {bankId}: {String(mode)}
                     </span>
                   ))}
                 </div>
@@ -200,9 +106,7 @@ export function ModelPage() {
                 {Object.entries((state.data.thresholds ?? {}) as Record<string, unknown>).map(([key, value]) => (
                   <div key={key} className="flex gap-2">
                     <dt className="text-muted">{key}</dt>
-                    <dd className="font-mono text-ink">
-                      {typeof value === "number" ? sig4(value) : displayValue(value)}
-                    </dd>
+                    <dd className="font-mono text-ink">{sig4(value)}</dd>
                   </div>
                 ))}
               </dl>
@@ -217,28 +121,28 @@ export function ModelPage() {
           <section className="rounded-panel border border-line bg-panel p-6">
             <h2 className="text-sm font-semibold text-ink">Comparison</h2>
             <div className="mt-3" data-testid="model-comparison">
-              <JsonView value={state.data.comparison} label="comparison" />
+              <ComparisonTable comparison={(state.data.comparison ?? {}) as Record<string, unknown>} />
             </div>
           </section>
 
           <section className="rounded-panel border border-line bg-panel p-6">
             <h2 className="text-sm font-semibold text-ink">Calibration</h2>
             <div className="mt-3" data-testid="model-calibration">
-              <JsonView value={state.data.calibration} label="calibration" />
+              <CalibrationChart calibration={(state.data.calibration ?? {}) as Record<string, unknown>} />
             </div>
           </section>
 
           <section className="rounded-panel border border-line bg-panel p-6">
             <h2 className="text-sm font-semibold text-ink">Hidden depth</h2>
             <div className="mt-3" data-testid="model-hidden-depth">
-              <JsonView value={state.data.hidden_depth} label="hidden-depth" />
+              <HiddenDepthChart hiddenDepth={(state.data.hidden_depth ?? {}) as Record<string, unknown>} />
             </div>
           </section>
 
           <section className="rounded-panel border border-line bg-panel p-6">
             <h2 className="text-sm font-semibold text-ink">Reason codes</h2>
             <div className="mt-3" data-testid="model-reason-codes">
-              <JsonView value={state.data.reason_codes} label="reason-codes" />
+              <DefinitionList value={state.data.reason_codes ?? {}} />
             </div>
           </section>
 
@@ -248,13 +152,13 @@ export function ModelPage() {
               <div>
                 <h3 className="text-xs text-muted">payment</h3>
                 <div data-testid="model-card-payment">
-                  <JsonView value={state.data.model_cards.payment} label="model-card-payment" />
+                  <DefinitionList value={state.data.model_cards.payment ?? {}} />
                 </div>
               </div>
               <div>
                 <h3 className="text-xs text-muted">account</h3>
                 <div data-testid="model-card-account">
-                  <JsonView value={state.data.model_cards.account} label="model-card-account" />
+                  <DefinitionList value={state.data.model_cards.account ?? {}} />
                 </div>
               </div>
             </div>

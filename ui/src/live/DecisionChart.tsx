@@ -10,6 +10,9 @@ import { formatAmount } from "./format";
 import { dotRadius, stageToY, timeToX } from "./chart";
 import type { LiveDecision, LiveOverview } from "./types";
 
+/** The chart's CSS height, which the p50/p95 label positions are measured in. */
+const CHART_CSS_HEIGHT = 320;
+
 type DecisionChartProps = {
   decisions: LiveDecision[];
   overview: LiveOverview | null;
@@ -95,21 +98,8 @@ export function DecisionChart({ decisions, overview, windowSeconds, newestTime, 
       }
       context.setLineDash([]);
 
-      // Labels, stacked when within 14 px.
-      context.font = "12px sans-serif";
-      if (y50 !== null) {
-        context.fillStyle = "#a3acb9";
-        context.fillText("typical", width - 70, y50 - 6);
-      }
-      if (y95 !== null) {
-        context.fillStyle = "#5b9bff";
-        let labelY = y95 - 6;
-        if (y50 !== null && Math.abs(y50 - y95) < 14) {
-          // stack p95 above p50
-          labelY = (y50 < y95 ? y50 : y95) - 22;
-        }
-        context.fillText("95% faster than", width - 110, labelY);
-      }
+      // The p50 and p95 labels are drawn as HTML over the canvas (see the render below), so their boxes are
+      // real elements that the stacking rule can keep apart.
     }
 
     for (const item of plotted) {
@@ -150,6 +140,21 @@ export function DecisionChart({ decisions, overview, windowSeconds, newestTime, 
     return null;
   }
 
+  // The labels sit on the same log scale as the lines. When the two lines are within 14 px, the p95 label
+  // stacks above the p50 label instead of overlapping it.
+  const labelHeight = 14;
+  const labelGap = 18;
+  const y50 = overview?.p50_measured_stage_ms != null ? stageToY(overview.p50_measured_stage_ms, CHART_CSS_HEIGHT, 110) : null;
+  const y95 = overview?.p95_measured_stage_ms != null ? stageToY(overview.p95_measured_stage_ms, CHART_CSS_HEIGHT, 110) : null;
+  const stacked = y50 !== null && y95 !== null && Math.abs(y50 - y95) < labelHeight;
+  const p50Top = y50 === null ? null : y50 - labelGap;
+  let p95Top: number | null = null;
+  if (y95 !== null) {
+    p95Top = stacked && y50 !== null ? Math.min(y50, y95) - labelGap - labelHeight - 4 : y95 - labelGap;
+  }
+  const p50Text = overview?.p50_measured_stage_ms == null ? null : overview.p50_measured_stage_ms.toFixed(2);
+  const p95Text = overview?.p95_measured_stage_ms == null ? null : overview.p95_measured_stage_ms.toFixed(2);
+
   return (
     <section className="rounded-panel border border-line bg-panel p-4">
       <div className="mb-2 flex items-center justify-between">
@@ -166,8 +171,26 @@ export function DecisionChart({ decisions, overview, windowSeconds, newestTime, 
           </span>
         </div>
       </div>
-      <div className="relative" style={{ width: "100%", height: 320 }}>
-        <canvas ref={canvasRef} width={900} height={320} className="h-full w-full" />
+      <div className="relative" style={{ width: "100%", height: CHART_CSS_HEIGHT }} data-testid="decision-chart">
+        <canvas ref={canvasRef} width={900} height={CHART_CSS_HEIGHT} className="h-full w-full" />
+        {p50Top !== null && p50Text !== null ? (
+          <span
+            data-testid="chart-label-p50"
+            className="pointer-events-none absolute right-2 whitespace-nowrap font-mono text-[11px] text-muted"
+            style={{ top: p50Top }}
+          >
+            typical {p50Text} ms
+          </span>
+        ) : null}
+        {p95Top !== null && p95Text !== null ? (
+          <span
+            data-testid="chart-label-p95"
+            className="pointer-events-none absolute right-2 whitespace-nowrap font-mono text-[11px]"
+            style={{ top: p95Top, color: "#5b9bff" }}
+          >
+            95% faster than {p95Text} ms
+          </span>
+        ) : null}
         {heldDots(decisions, windowSeconds, newestTime).map(({ item, x, y }) => (
           <button
             key={item.payment_id}
