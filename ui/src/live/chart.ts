@@ -12,6 +12,7 @@ export function timeToX(eventTime: string, minTime: number, maxTime: number, wid
 
 /** Maps a measured stage time to a vertical canvas coordinate on a log scale 0.5-200 ms. */
 export function stageToY(value: number, height: number, _limit: number): number {
+  void _limit;
   const min = 0.5;
   const max = 200;
   const clamped = Math.min(max, Math.max(min, value));
