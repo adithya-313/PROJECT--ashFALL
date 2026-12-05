@@ -1,0 +1,392 @@
+{
+  "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty",
+  "run_id": "70aa060fbe5f5259",
+  "started_at": "2026-12-05T04:50:51+00:00",
+  "finished_at": "2026-12-05T05:00:10+00:00",
+  "total_wall_seconds": 558.122862,
+  "playwright": {
+    "tests": 4,
+    "passed": 4,
+    "failed": 0,
+    "runs": [
+      {
+        "label": "live",
+        "tests": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "label": "account",
+        "tests": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "label": "unavailable",
+        "tests": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "label": "proof",
+        "tests": 1,
+        "passed": 1,
+        "failed": 0
+      }
+    ]
+  },
+  "screenshots": {
+    "account-long-history.png": "3e33f50410601c5746c96c5698f98f0eb496d488b09213e0df4e527caeb971f8",
+    "console-unavailable.png": "7906e523b0534a36304bb2e479e8bc3732d26698e682b71a6916ebca3292c089",
+    "live-decisions.png": "87b86b97d4b6d99d98e45cf0216f4e50d1aea437916b7a75b47b581836d3819d",
+    "proof-tab.png": "4b3b2f740f88d3b4daa5a7bda11247355eab851cd792eb6f71f4f36517400198"
+  },
+  "inputs_sha256": {
+    "showcase/level_20_u.py": "83aa0f5c570782b0d9a926ca213b50a42522a06888c7164df2a4f20183ea7ad2",
+    "ui/e2e/showcase-u.spec.ts": "94f81f1e91132ec9f75298791e1950710f426a4cbc40647d64c9761f91d70567",
+    "ui/playwright.showcase.config.ts": "9dff7a7bc26150551ea8ce80df9e083a96c4e8bbc990d0c402e1125b4a3f07eb",
+    "config/console_what_if_switches.yaml": "a176323129fbf4b4be68a5923b57914c942e299f677c4c4e85a6ee85d20e30ba",
+    "ui/src/pages/AccountPage.tsx": "9b57c7b4d56ecb7b7c05fbc48e74cf14ee685d97d2ffe79ba2ca21e50f4c0050",
+    "ui/src/pages/LivePage.tsx": "0d0b2ffc6194625108b3f44d63f2751a8aade46a6f28545fe3e7e6aa09e3d429",
+    "ui/src/pages/ProofPage.tsx": "122b1c620703d44690b7b633947849c22b5fea8acbde4c8b737038e17b0e66c1",
+    "ui/src/routes.ts": "47ff2b830701ba28c83e4ef96ea0c416bf5e55585890e5b3b711ed8b1afd0584"
+  },
+  "checks": {
+    "20u-1": {
+      "status": "PASS",
+      "key_number": "9 decisions in the window (0 held) equal the overview; stream event 70aa060fbe5f5259-p-000001",
+      "numbers": {
+        "decisions_in_db": 9,
+        "overview_total": 9,
+        "held_in_db": 0,
+        "overview_hold": 0,
+        "window_seconds": 86400,
+        "stream_event_payment_id": "70aa060fbe5f5259-p-000001",
+        "browser_tests": 1,
+        "browser_passed": 1,
+        "screenshots": 4
+      },
+      "started_at": "2026-12-05T04:50:51+00:00",
+      "finished_at": "2026-12-05T04:58:26+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    },
+    "20u-2": {
+      "status": "PASS",
+      "key_number": "9 plotted + 0 not recorded = 9; 3 explanations within 1e-05; altered row unavailable",
+      "numbers": {
+        "overview_total": 9,
+        "chart_plotted": 9,
+        "chart_not_recorded": 0,
+        "model_page_files_equal": 6,
+        "explanations": [
+          {
+            "payment_id": "70aa060fbe5f5259-p-000793",
+            "bias": -4.2374114990234375,
+            "contribution_sum": -0.8089647433907885,
+            "recomputed": 0.006391487558156739,
+            "stored": 0.0063915252685546875,
+            "abs_diff": 3.771039794840669e-8
+          },
+          {
+            "payment_id": "70aa060fbe5f5259-p-000791",
+            "bias": -4.2374114990234375,
+            "contribution_sum": 0.34016066888625573,
+            "recomputed": 0.019893838559466477,
+            "stored": 0.0198938250541687,
+            "abs_diff": 1.3505297775939784e-8
+          },
+          {
+            "payment_id": "70aa060fbe5f5259-p-000788",
+            "bias": -4.2374114990234375,
+            "contribution_sum": -0.7164928867940148,
+            "recomputed": 0.007006370890855384,
+            "stored": 0.007006347179412842,
+            "abs_diff": 2.371144254206814e-8
+          }
+        ],
+        "altered_payment_id": "70aa060fbe5f5259-p-000793",
+        "altered_feature": "first_payment_to_payee",
+        "altered_available": false,
+        "tolerance": 0.00001
+      },
+      "started_at": "2026-12-05T04:58:26+00:00",
+      "finished_at": "2026-12-05T04:58:30+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    },
+    "20u-3": {
+      "status": "PASS",
+      "key_number": "70aa060fbe5f5259-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
+      "numbers": {
+        "payment_id": "70aa060fbe5f5259-p-000793",
+        "switch": "payee_registry_match",
+        "from": false,
+        "to": true,
+        "logged": "allow",
+        "replayed": "hold",
+        "attempts": 2,
+        "counts_before": {
+          "bank_decision_requests": 795,
+          "feature_log": 392,
+          "transactions": 1574,
+          "outbox": 1574
+        },
+        "counts_after": {
+          "bank_decision_requests": 795,
+          "feature_log": 392,
+          "transactions": 1574,
+          "outbox": 1574
+        },
+        "table_count_pairs": {
+          "bank_decision_requests": [
+            795,
+            795
+          ],
+          "feature_log": [
+            392,
+            392
+          ],
+          "transactions": [
+            1574,
+            1574
+          ],
+          "outbox": [
+            1574,
+            1574
+          ]
+        }
+      },
+      "started_at": "2026-12-05T04:58:30+00:00",
+      "finished_at": "2026-12-05T04:58:31+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    },
+    "20u-4": {
+      "status": "PASS",
+      "key_number": "1233 sent points for acc_person_000018 (>= 1000), overflow 0 px, unknown account 404",
+      "numbers": {
+        "account_id": "acc_person_000018",
+        "posted_decisions": 1200,
+        "sent_points": 1233,
+        "received_points": 0,
+        "points": 1233,
+        "sent_truncated": false,
+        "unknown_account_status": 404,
+        "overflow_px": 0,
+        "browser_tests": 1,
+        "browser_passed": 1,
+        "screenshots": 4
+      },
+      "started_at": "2026-12-05T04:58:31+00:00",
+      "finished_at": "2026-12-05T04:59:11+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    },
+    "20u-5": {
+      "status": "PASS",
+      "key_number": "bank_0 -> bank_1 account acc_person_000004: 404; API stopped (ConnectError); unavailable screen shown; API back with 9 decisions",
+      "numbers": {
+        "other_bank_account": "acc_person_000004",
+        "cross_bank_status": 404,
+        "api_down_observed": "ConnectError",
+        "api_restarted_total": 9,
+        "browser_tests": 1,
+        "browser_passed": 1,
+        "screenshots": 4
+      },
+      "started_at": "2026-12-05T04:59:11+00:00",
+      "finished_at": "2026-12-05T04:59:25+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    },
+    "20u-6": {
+      "status": "PASS",
+      "key_number": "14 levels listed; 14 Proof statuses equal result.json",
+      "numbers": {
+        "proof_levels": [
+          [
+            7,
+            "PASSED"
+          ],
+          [
+            8,
+            "PASSED"
+          ],
+          [
+            9,
+            "PASSED"
+          ],
+          [
+            10,
+            "PASSED"
+          ],
+          [
+            11,
+            "PASSED"
+          ],
+          [
+            12,
+            "PASSED"
+          ],
+          [
+            13,
+            "PASSED"
+          ],
+          [
+            14,
+            "PASSED"
+          ],
+          [
+            15,
+            "PASSED"
+          ],
+          [
+            16,
+            "PASSED"
+          ],
+          [
+            17,
+            "PASSED"
+          ],
+          [
+            18,
+            "PASSED"
+          ],
+          [
+            19,
+            "PASSED"
+          ],
+          [
+            20,
+            "FAILED"
+          ]
+        ],
+        "result_json_levels": [
+          [
+            7,
+            "PASSED"
+          ],
+          [
+            8,
+            "PASSED"
+          ],
+          [
+            9,
+            "PASSED"
+          ],
+          [
+            10,
+            "PASSED"
+          ],
+          [
+            11,
+            "PASSED"
+          ],
+          [
+            12,
+            "PASSED"
+          ],
+          [
+            13,
+            "PASSED"
+          ],
+          [
+            14,
+            "PASSED"
+          ],
+          [
+            15,
+            "PASSED"
+          ],
+          [
+            16,
+            "PASSED"
+          ],
+          [
+            17,
+            "PASSED"
+          ],
+          [
+            18,
+            "PASSED"
+          ],
+          [
+            19,
+            "PASSED"
+          ],
+          [
+            20,
+            "FAILED"
+          ]
+        ],
+        "matching_levels": 14,
+        "browser_tests": 1,
+        "browser_passed": 1,
+        "screenshots": 4
+      },
+      "started_at": "2026-12-05T04:59:25+00:00",
+      "finished_at": "2026-12-05T04:59:29+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    },
+    "20u-7": {
+      "status": "PASS",
+      "key_number": "7 gates exited 0 in 550 s; evidence written",
+      "numbers": {
+        "gates": [
+          {
+            "gate": "eslint",
+            "command": "cmd /c npm run lint",
+            "cwd": "ui",
+            "exit_code": 0
+          },
+          {
+            "gate": "tsc",
+            "command": "cmd /c npm run typecheck",
+            "cwd": "ui",
+            "exit_code": 0
+          },
+          {
+            "gate": "vitest",
+            "command": "cmd /c npm run test -- --run",
+            "cwd": "ui",
+            "exit_code": 0
+          },
+          {
+            "gate": "build",
+            "command": "cmd /c npm run build",
+            "cwd": "ui",
+            "exit_code": 0
+          },
+          {
+            "gate": "types:check",
+            "command": "cmd /c npm run types:check",
+            "cwd": "ui",
+            "exit_code": 0
+          },
+          {
+            "gate": "truth guard",
+            "command": "C:\\Users\\sinne\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m pytest -q -p no:cacheprovider tests/unit/decisions/test_rules_truth_guard.py",
+            "cwd": ".",
+            "exit_code": 0
+          },
+          {
+            "gate": "import guard",
+            "command": "cmd /c npm run test -- --run test/importGuard.test.ts",
+            "cwd": "ui",
+            "exit_code": 0
+          }
+        ],
+        "gate_count": 7,
+        "total_wall_seconds": 549.522558,
+        "screenshots": 4,
+        "evidence_path": "reports\\showcase\\level_20\\part_u\\laptop_evidence.json"
+      },
+      "started_at": "2026-12-05T04:59:29+00:00",
+      "finished_at": "2026-12-05T05:00:09+00:00",
+      "run_id": "70aa060fbe5f5259",
+      "commit": "96f6350b2194ef7511e712c3cc538d8cf56c6c53+dirty"
+    }
+  }
+}
