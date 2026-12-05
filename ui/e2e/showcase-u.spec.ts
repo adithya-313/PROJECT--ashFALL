@@ -10,6 +10,14 @@ import { join } from "node:path";
 const SCREENSHOT_DIR = join("test-results", "showcase-u");
 mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
+// Only the Level 20u full showcase starts the live stack these checks read; the console's own Playwright suite has
+// no API, so it skips this file instead of failing on empty screens.
+const SHOWCASE_STACK_RUNNING = process.env.SHOWCASE_PLAYWRIGHT_JSON !== undefined;
+
+test.beforeEach(() => {
+  test.skip(!SHOWCASE_STACK_RUNNING, "the Level 20u full showcase provides the live stack this spec reads");
+});
+
 /** Saves one full-page screenshot and returns its path. */
 async function saveScreenshot(page: Page, name: string): Promise<string> {
   const path = join(SCREENSHOT_DIR, `${name}.png`);
