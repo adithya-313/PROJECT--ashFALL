@@ -320,6 +320,8 @@ export interface components {
             receiver_vpa: string | null;
             /** Score Calibrated */
             score_calibrated: number | null;
+            /** Score Raw */
+            score_raw: number | null;
             /** Sender Account Id */
             sender_account_id: string;
             /** Stage Times */
@@ -365,6 +367,8 @@ export interface components {
             receiver_vpa: string | null;
             /** Score Calibrated */
             score_calibrated: number | null;
+            /** Score Raw */
+            score_raw: number | null;
             /** Sender Account Id */
             sender_account_id: string;
         };

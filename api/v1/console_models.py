@@ -61,6 +61,8 @@ class DecisionSummary(ConsoleModel):
     decision: DecisionAction
     #: Null for a row written before the column existed (migration 0021 is nullable on purpose).
     decision_path: DecisionPath | None
+    #: The stored raw model score; null when no model scored this decision, never 0.
+    score_raw: float | None
     #: Null when no score was produced; never 0 for an unscored decision.
     score_calibrated: float | None
     #: The sum of the stored stage times, or null when this decision has no stage times.

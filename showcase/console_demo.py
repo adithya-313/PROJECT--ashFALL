@@ -23,10 +23,10 @@ from showcase.level_19_live import LiveStack, compose, running_services
 from showcase.level_20_u import (
     _STATE,
     BANK,
-    CONSOLE_API,
+    WINDOW_SECONDS,
+    _db,
     _ensure_console_api,
     _ensure_testbed_api,
-    _get_json,
     _stop_started_services,
     console_overview,
 )
@@ -66,16 +66,36 @@ async def main() -> None:
         print("Testbed API: http://127.0.0.1:8200")
         print(f"Run id: {run_id}")
         overview = await console_overview()
-        decisions = (await _get_json(CONSOLE_API, f"/v1/console/{BANK}/decisions", {"limit": 200}))["decisions"]
-        model_count = sum(1 for item in decisions if item.get("decision_path") == "model")
-        rules_count = sum(1 for item in decisions if item.get("decision_path") == "rules")
+        connection = await _db()
+        try:
+            counts = await connection.fetchrow(
+                "SELECT count(*) AS total,"
+                " count(*) FILTER (WHERE decision_path = 'model') AS model_path,"
+                " count(*) FILTER (WHERE decision_path = 'rules') AS rules_path,"
+                " count(*) FILTER (WHERE decision_path = 'unscored') AS unscored_path,"
+                " count(*) FILTER (WHERE decision = 'hold') AS held"
+                " FROM bank_decision_requests WHERE bank_id = $1",
+                BANK,
+            )
+        finally:
+            await connection.close()
+        total_count = int(counts["total"])
+        model_count = int(counts["model_path"])
+        rules_count = int(counts["rules_path"])
+        unscored_count = int(counts["unscored_path"])
+        if model_count + rules_count + unscored_count != total_count:
+            raise ValueError(
+                f"{model_count} model + {rules_count} rules + {unscored_count} unscored is not the stored "
+                f"total {total_count}"
+            )
         print(
-            f"Overview decisions: {overview['total']} (allow {overview['allow']}, warn {overview['warn']}, "
-            f"hold {overview['hold']}, unscored {overview['unscored']})"
+            f"Window decisions (last {WINDOW_SECONDS} s): {overview['total']} "
+            f"(allow {overview['allow']}, warn {overview['warn']}, hold {overview['hold']}, "
+            f"unscored {overview['unscored']})"
         )
         print(
-            f"Start-up counts: total={overview['total']} model_path={model_count} "
-            f"rules_path={rules_count} held={overview['hold']}"
+            f"Start-up counts: total={total_count} model_path={model_count} "
+            f"rules_path={rules_count} unscored={unscored_count} held={int(counts['held'])}"
         )
         await asyncio.Event().wait()
     except KeyboardInterrupt:

@@ -328,6 +328,17 @@
             ],
             "title": "Score Calibrated"
           },
+          "score_raw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Raw"
+          },
           "sender_account_id": {
             "title": "Sender Account Id",
             "type": "string"
@@ -369,6 +380,7 @@
           "receiver_vpa",
           "decision",
           "decision_path",
+          "score_raw",
           "score_calibrated",
           "measured_stage_ms",
           "mode",
@@ -494,6 +506,17 @@
             ],
             "title": "Score Calibrated"
           },
+          "score_raw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Raw"
+          },
           "sender_account_id": {
             "title": "Sender Account Id",
             "type": "string"
@@ -507,6 +530,7 @@
           "receiver_vpa",
           "decision",
           "decision_path",
+          "score_raw",
           "score_calibrated",
           "measured_stage_ms"
         ],

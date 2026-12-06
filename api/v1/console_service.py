@@ -358,6 +358,7 @@ DECISION_COLUMNS = """
     d.request->>'receiver_vpa' AS receiver_vpa,
     d.decision,
     d.decision_path,
+    d.score_raw,
     d.score_calibrated,
     d.mode,
     d.fallback_reason,
@@ -397,6 +398,7 @@ def decision_summary_from_row(row: asyncpg.Record) -> DecisionSummary:
         receiver_vpa=row["receiver_vpa"],
         decision=row["decision"],
         decision_path=row["decision_path"],
+        score_raw=row["score_raw"],
         score_calibrated=row["score_calibrated"],
         measured_stage_ms=measured_stage_ms(stage_times),
     )
@@ -421,6 +423,7 @@ def decision_detail_from_row(row: asyncpg.Record) -> DecisionDetail:
         receiver_vpa=row["receiver_vpa"],
         decision=row["decision"],
         decision_path=row["decision_path"],
+        score_raw=row["score_raw"],
         score_calibrated=row["score_calibrated"],
         measured_stage_ms=measured_stage_ms(stage_times),
         mode=row["mode"],
@@ -771,7 +774,7 @@ async def get_account_page(
     recent_rows = await connection.fetch(
         """
         SELECT payment_id, event_time, amount_paise, sender_account_id, receiver_vpa,
-               decision, decision_path, score_calibrated, mode, fallback_reason, reason_codes,
+               decision, decision_path, score_raw, score_calibrated, mode, fallback_reason, reason_codes,
                stage_times_ms
         FROM (
             SELECT d.payment_id,
@@ -781,6 +784,7 @@ async def get_account_page(
                    d.request->>'receiver_vpa' AS receiver_vpa,
                    d.decision,
                    d.decision_path,
+                   d.score_raw,
                    d.score_calibrated,
                    d.mode,
                    d.fallback_reason,
@@ -807,6 +811,7 @@ async def get_account_page(
                    d.request->>'receiver_vpa' AS receiver_vpa,
                    d.decision,
                    d.decision_path,
+                   d.score_raw,
                    d.score_calibrated,
                    d.mode,
                    d.fallback_reason,
