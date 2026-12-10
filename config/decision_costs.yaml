@@ -1,0 +1,306 @@
+# =====================================================================
+# DECISION COSTS: what each possible response to suspected fraud costs
+# =====================================================================
+#
+# What this file is
+#   Before the bank chooses a response, it must weigh two kinds of harm:
+#   the money that fraud may still take, and the harm done to an innocent
+#   customer by blocking money or an account. It also pays for a person to
+#   review a severe action. This file holds those prices and one record per
+#   legal action: how severe it is, how much of the money it keeps safe, how
+#   many days it restricts, and how long the choice lasts.
+#   config/legal_actions.yaml still owns the legal facts (scope, in force,
+#   and whether a person must approve); this file adds the costs.
+#
+# Who reads it
+#   decisions/action_config.py joins it with config/legal_actions.yaml and
+#   checks both. decisions/action_chooser.py then uses the loaded numbers.
+#   core/config_validator.py checks every labelled block below, and
+#   core/issue_register_v2.py scans every block for issue tags.
+#
+# How to read an entry
+#   Every number is a labelled block:
+#     label        why the number may be trusted. All blocks here are
+#                  "policy": our own rule, with no outside source.
+#     value        the number itself.
+#     reason       why the number has that value.
+#     derived_from where the number came from, so a later reader knows what
+#                  a change must be checked against.
+#   protected_share is the share of the money at risk that the action keeps
+#   safe. null means the action protects the exact disputed amount, capped
+#   at the balance, so no fixed share applies; hold and lien are the only
+#   two such actions, and both have an amount_only scope.
+#
+# Checked by: python -m core.config_validator config/decision_costs.yaml
+# =====================================================================
+
+# The three prices the harm calculation uses. All amounts are in paise.
+money:
+  # One rupee lost to fraud is counted as one rupee of harm, so the fraud
+  # side and the customer side are added in the same unit.
+  fraud_loss_per_rupee:
+    label: policy
+    value: 1.0
+    reason: A rupee lost to fraud is a rupee of harm; the weight of 1.0 keeps both sides of the comparison in rupees.
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+  # One day of a wrongly blocked account is charged at Rs 500.
+  restriction_day_cost_paise:
+    label: policy
+    value: 50000
+    reason: Rs 500 is the price of one full restriction-day for an innocent customer, which is what the bank must weigh against fraud loss.
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+  # One analyst approval task costs Rs 300.
+  analyst_cost_paise:
+    label: policy
+    value: 30000
+    reason: Rs 300 is the cost of one analyst hour spent approving a severe action, so the chooser does not ask for approval it cannot pay for.
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+# How much a restriction-day hurts, by the account type the bank can see.
+# The persona behind the account is hidden truth in round 1 and never used.
+segment_weights:
+  # A blocked personal account stops one person's spending.
+  person:
+    label: policy
+    value: 1.0
+    reason: A blocked personal account stops one person's spending, so one restriction-day costs one restriction-day's harm.
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+  # A blocked shop account also stops the business inflow it collects for.
+  shop:
+    label: policy
+    value: 2.0
+    reason: A blocked shop account also stops the business inflow it collects for, so the same day of restriction costs twice the harm (A2).
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+# One record per action in config/legal_actions.yaml, plus "no_action".
+# scope, in_force and the approval value are read from legal_actions.yaml;
+# they are not repeated here. severity_rank orders the actions from the
+# mildest (0) to the most severe (7); expiry_days is how long the choice
+# stands before it must be looked at again.
+actions:
+  # Doing nothing: the baseline every other action is compared with.
+  no_action:
+    severity_rank:
+      label: policy
+      value: 0
+      reason: Doing nothing is the mildest response and the baseline the other seven actions are measured against.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: 0.0
+      reason: Doing nothing keeps no money safe, so no share of the money at risk is protected.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 0
+      reason: Nothing is blocked, so no restriction-day is charged.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 7
+      reason: A decision to do nothing is looked at again after a week, because the case may change.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [payment, account]
+
+  # Warn the customer before the payment leaves.
+  pre_payment_warning:
+    severity_rank:
+      label: policy
+      value: 1
+      reason: "A warning sits just above doing nothing; it tells the customer and blocks nothing."
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: 0.10
+      reason: A warning stops an estimated one payment in ten, so one tenth of the money at risk is counted as protected.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 0
+      reason: A warning blocks no money, so no restriction-day is charged.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 1
+      reason: A warning is issued for the payment in front of it and lapses the next day.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [payment]
+
+  # Pause one payment for a short time.
+  short_payment_delay:
+    severity_rank:
+      label: policy
+      value: 2
+      reason: A short delay is harsher than a warning because the payment really waits, but it still costs no restriction-day.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: 0.20
+      reason: A short delay holds the payment long enough that an estimated two payments in ten are stopped, so one fifth of the money at risk is counted as protected.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 0.04
+      reason: A short delay holds one payment for about an hour, and 0.04 of a day (about 58 minutes) is the day-share charged as harm.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 1
+      reason: The delay covers the payment in front of it and lapses the next day.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [payment]
+
+  # Hold the amount the victim reported, and no more.
+  hold_reported_amount:
+    severity_rank:
+      label: policy
+      value: 3
+      reason: A hold keeps money away from the customer, so it sits above the payment-path actions and below the account-wide ones.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: null
+      not_found: true
+      reason: A hold keeps the reported amount itself, capped at the balance, so no fixed share applies; the share is the protected amount over the balance.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 30
+      reason: A held amount stays blocked until the police process ends, so a full 30-day restriction is charged to the customer.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 30
+      reason: The hold is reviewed after 30 days, which is the block length the project books for it.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [account]
+
+  # Lien the disputed amount only.
+  lien_on_disputed_amount:
+    severity_rank:
+      label: policy
+      value: 4
+      reason: A lien blocks only the disputed money while the rest stays usable, so it is harsher than a hold of the same amount only because a wrong lien releases slowly.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: null
+      not_found: true
+      reason: A lien keeps the disputed amount itself, capped at the balance, so no fixed share applies; the share is the protected amount over the balance.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 30
+      reason: A wrong lien releases slowly (N4) because the customer must approach the bank or a court, so the full 30 days is charged even when the money is freed sooner.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 30
+      reason: The lien is reviewed after 30 days, which is the block length the project books for it.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [account]
+
+  # Suspend digital banking channels.
+  suspend_digital_services:
+    severity_rank:
+      label: policy
+      value: 5
+      reason: Suspending digital services shuts the channel fraud usually uses, so it sits above the amount-scoped actions.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: 0.60
+      reason: Suspending digital channels still leaves branch withdrawals open, so six tenths of the money is counted as protected.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 14
+      reason: A two-week suspension is long enough to slow a mule down and short enough to be reviewed while the case is fresh.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 14
+      reason: The suspension lapses with the same two-week block, so it is reviewed before it is renewed.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [account]
+
+  # Draft RBI rule: hold debits for up to 60 days. Not in force today.
+  temporary_debit_hold_rbi_draft:
+    severity_rank:
+      label: policy
+      value: 6
+      reason: A 60-day debit hold blocks the account for two months, so it is ranked above every shorter action.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: 1.0
+      reason: A debit hold keeps the whole balance from leaving, so the whole amount at risk is counted as protected.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 60
+      reason: The draft allows a hold of up to 60 days, so the longest possible block is charged as harm.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 60
+      reason: The choice must expire at the legal maximum of 60 days in legal_actions.yaml, and the loader checks that these two numbers stay equal.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [account]
+
+  # Freeze the whole account. The most harmful action.
+  full_account_freeze:
+    severity_rank:
+      label: policy
+      value: 7
+      reason: A freeze blocks everything on the account, so it is the last resort and the highest rank.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    protected_share:
+      label: policy
+      value: 1.0
+      reason: A freeze leaves nothing able to leave the account, so the whole amount at risk is counted as protected.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    restriction_days:
+      label: policy
+      value: 30
+      reason: A freeze is reviewed after 30 days, and the whole period counts as harm to an innocent customer.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    expiry_days:
+      label: policy
+      value: 30
+      reason: The freeze lapses after 30 days unless a fresh decision renews it.
+      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+    case_kinds: [account]
+
+# Minimum counts and probabilities an action needs before it may be used.
+preconditions:
+  # "Reported multiple times" is read as two complaints.
+  min_complaints_for_suspend:
+    label: policy
+    value: 2
+    reason: The procedure's trigger "reported multiple times" needs more than one report, so two complaints are required.
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+  # A freeze needs two complaints as well.
+  min_complaints_for_freeze:
+    label: policy
+    value: 2
+    reason: A freeze is a last resort, so it needs the same repetition of reports that a suspension needs.
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+  # A freeze also needs strong evidence that the account is a mule.
+  min_mule_probability_for_freeze:
+    label: policy
+    value: 0.9
+    reason: "A freeze is allowed only as a last resort, so the model must put at least nine chances in ten on the account being a mule."
+    derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+
+# Actions that create an analyst approval task instead of acting at once.
+approval_task_actions: [temporary_debit_hold_rbi_draft, full_account_freeze]
+
+# A shop account (bank-visible account_type only) may receive at most an
+# amount-scoped action (A2).
+shop_allowed_scopes: [amount_only]
