@@ -117,6 +117,12 @@ def test_committed_files_load_and_join() -> None:
     assert costs.min_mule_probability_for_freeze == 0.9
     assert costs.approval_task_actions == ("temporary_debit_hold_rbi_draft", "full_account_freeze")
     assert costs.shop_allowed_scopes == ("amount_only",)
+    assert costs.shop_exempt_actions == ("pre_payment_warning", "short_payment_delay")
+    assert costs.payment_actions_on_account_cases_need_no_complaints is True
+
+    # Ruling A' made a warning small but not free.
+    assert costs.actions["pre_payment_warning"].restriction_days == 0.01
+    assert costs.actions["short_payment_delay"].restriction_days == 0.04
 
 
 def test_action_set_must_match_legal_actions(tmp_path: Path) -> None:
@@ -218,6 +224,29 @@ def test_shop_allowed_scopes_must_name_known_scopes(tmp_path: Path) -> None:
 
     assert "shop_allowed_scopes" in str(error_info.value)
     assert "branch_only" in str(error_info.value)
+
+
+def test_shop_exempt_actions_must_name_known_actions(tmp_path: Path) -> None:
+    """A shop exemption list that names an unknown action is refused."""
+    broken_data = _costs_data()
+    broken_data["shop_exempt_actions"] = ["pre_payment_warning", "made_up_action"]
+
+    with pytest.raises(ValueError) as error_info:
+        _load_broken_costs(broken_data, tmp_path)
+
+    assert "shop_exempt_actions" in str(error_info.value)
+    assert "made_up_action" in str(error_info.value)
+
+
+def test_payment_action_flag_must_be_true_or_false(tmp_path: Path) -> None:
+    """A number in the account payment-action flag is refused, because 1 is not the word true."""
+    broken_data = _costs_data()
+    broken_data["payment_actions_on_account_cases_need_no_complaints"]["value"] = 1
+
+    with pytest.raises(ValueError) as error_info:
+        _load_broken_costs(broken_data, tmp_path)
+
+    assert "payment_actions_on_account_cases_need_no_complaints" in str(error_info.value)
 
 
 def test_rbi_draft_expiry_must_equal_its_legal_maximum(tmp_path: Path) -> None:

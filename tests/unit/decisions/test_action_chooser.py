@@ -9,7 +9,7 @@ What these tests check
 
     a) A worked example where a lien wins, with every harm part checked by hand.
     b) A shop account with weak evidence gets "no_action", and the channel actions carry the A2 reason.
-    c) A strong mule with no complaint cannot get a lien, and the mildest met action wins.
+    c) A strong mule with no complaint cannot get a lien, and the short delay wins the payment-level fallback.
     d) A strong mule with three complaints gets a freeze, including the analyst cost.
     e) Two complaints stack into one lien amount.
     f) A shop account never gets a channel-wide or account-wide action.
@@ -17,6 +17,10 @@ What these tests check
     h) The draft RBI hold is never usable, because it is not in force.
     i) Every choice carries all eight candidates, reasons, and a later expiry.
     j) Invalid cases are refused at construction.
+    k) A shop payment case gets the short delay, and the warning costs a little more.
+    l) A weak mule with three complaints cannot freeze.
+    m) Police screening limits the hold but not the lien.
+    n) An account case with a complaint refuses the payment-level warning and delay.
 
 How to run
     py -3.12 -m pytest tests/unit/decisions/test_action_chooser.py -q -p no:cacheprovider
@@ -128,6 +132,8 @@ def test_shop_account_with_weak_evidence_gets_no_action() -> None:
     (b) The "Mohan" case: a shop, p=0.02, balance 300,000, no complaints.
 
     No action by hand: 0.02 * 300,000 = 6,000 paise of fraud harm, no restriction, no analyst cost.
+    Warning by hand: fraud 0.02 * 270,000 = 5,400; genuine 0.98 * 0.01 * 50,000 * 2.0 = 980 -> 6,380.
+    Delay by hand: fraud 0.02 * 240,000 = 4,800; genuine 0.98 * 0.04 * 50,000 * 2.0 = 3,920 -> 8,720.
     """
     case = _account_case("account", "shop", 0.02, 300_000, None, ())
 
@@ -135,6 +141,14 @@ def test_shop_account_with_weak_evidence_gets_no_action() -> None:
 
     assert choice.chosen_action == "no_action"
     assert choice.expected_harm_paise == 6_000
+
+    warning = _candidate(choice, "pre_payment_warning")
+    assert warning.precondition_met is True
+    assert warning.expected_harm_paise == 6_380
+
+    delay = _candidate(choice, "short_payment_delay")
+    assert delay.precondition_met is True
+    assert delay.expected_harm_paise == 8_720
 
     suspend = _candidate(choice, "suspend_digital_services")
     assert suspend.precondition_met is False
@@ -149,10 +163,12 @@ def test_strong_mule_without_a_complaint_cannot_lien() -> None:
     """
     (c) p=0.95, person, balance 1,000,000, an account case, no complaints.
 
-    Met candidates by hand, person weight 1.0. Only "no_action" is allowed here: the payment-path actions
-    apply only to payment cases, the hold needs a police-screened notice, the lien needs a complaint, the
-    suspension and freeze need two complaints, and the draft RBI hold is not in force. So:
-      no_action   fraud 0.95 * 1,000,000 = 950,000; restriction 0   -> 950,000
+    With no complaint the payment-level fallback is allowed: the hold needs a police-screened notice, the
+    lien needs a complaint, the suspension and freeze need two complaints, and the draft RBI hold is not in
+    force. By hand, person weight 1.0 and a channel-wide restriction:
+      warning  fraud 0.95 * 900,000 = 855,000; genuine 0.05 * 0.01 * 50,000 = 25   -> 855,025
+      delay    fraud 0.95 * 800,000 = 760,000; genuine 0.05 * 0.04 * 50,000 = 100  -> 760,100
+    So the short delay wins.
     """
     case = _account_case("account", "person", 0.95, 1_000_000, None, ())
 
@@ -162,13 +178,18 @@ def test_strong_mule_without_a_complaint_cannot_lien() -> None:
     assert lien.precondition_met is False
     assert lien.unmet_reason == "no complaint: a lien needs a disputed amount"
 
-    assert _candidate(choice, "no_action").expected_harm_paise == 950_000
-    assert _candidate(choice, "pre_payment_warning").precondition_met is False
-    assert _candidate(choice, "short_payment_delay").precondition_met is False
+    warning = _candidate(choice, "pre_payment_warning")
+    assert warning.precondition_met is True
+    assert warning.expected_harm_paise == 855_025
+
+    delay = _candidate(choice, "short_payment_delay")
+    assert delay.precondition_met is True
+    assert delay.expected_harm_paise == 760_100
+
     assert _candidate(choice, "hold_reported_amount").precondition_met is False
 
-    assert choice.chosen_action == "no_action"
-    assert choice.expected_harm_paise == 950_000
+    assert choice.chosen_action == "short_payment_delay"
+    assert choice.expected_harm_paise == 760_100
 
 
 def test_strong_mule_with_three_complaints_is_frozen() -> None:
@@ -229,19 +250,26 @@ def test_shop_never_gets_a_channel_or_account_action() -> None:
 
 def test_exact_tie_goes_to_the_milder_action() -> None:
     """
-    (g) p=0.0, a payment of 500,000 and no complaints: doing nothing and warning both cost 0 paise, because
-    no fraud is expected and neither action restricts anything. The delay costs 2000 paise of genuine harm.
+    (g) p=0.5, a payment of 5,000 on a person account with a balance of 300,000 and no complaints: doing
+    nothing and the warning both cost 2,500 paise, so the milder action must win and say why.
+
+    By hand:
+        no_action            fraud 0.5 * 5,000 = 2,500; genuine 0                     -> 2,500
+        pre_payment_warning  protected 500; fraud 0.5 * 4,500 = 2,250;
+                             genuine 0.5 * 0.01 * 50,000 * 1.0 * 1.0 = 250       -> 2,500  (exact tie)
+        short_payment_delay  protected 1,000; fraud 0.5 * 4,000 = 2,000;
+                             genuine 0.5 * 0.04 * 50,000 = 1,000                  -> 3,000
     """
-    case = _account_case("payment", "person", 0.0, 0, 500_000, ())
+    case = _account_case("payment", "person", 0.5, 300_000, 5_000, ())
 
     choice = choose_action(case, COSTS)
 
-    assert _candidate(choice, "no_action").expected_harm_paise == 0
-    assert _candidate(choice, "pre_payment_warning").expected_harm_paise == 0
-    assert _candidate(choice, "short_payment_delay").expected_harm_paise == 2_000
+    assert _candidate(choice, "no_action").expected_harm_paise == 2_500
+    assert _candidate(choice, "pre_payment_warning").expected_harm_paise == 2_500
+    assert _candidate(choice, "short_payment_delay").expected_harm_paise == 3_000
 
     assert choice.chosen_action == "no_action"
-    assert choice.expected_harm_paise == 0
+    assert choice.expected_harm_paise == 2_500
     assert "won a tie as the milder action" in choice.reasons
 
 
@@ -290,6 +318,82 @@ def test_invalid_cases_are_refused() -> None:
     duplicated = (ComplaintRef("c1", 100_000, False), ComplaintRef("c1", 50_000, False))
     with pytest.raises(ValueError, match="complaint_id"):
         _account_case("account", "person", 0.5, 1_000_000, None, duplicated)
+
+
+def test_shop_payment_case_gets_a_short_delay() -> None:
+    """
+    (k) A shop payment case, p=0.5, payment 100,000, balance 300,000, no complaints.
+
+    delay   fraud 0.5 * 80,000 = 40,000; genuine 0.5 * 0.04 * 50,000 * 2.0 = 2,000 -> 42,000.
+    warning fraud 0.5 * 90,000 = 45,000; genuine 0.5 * 0.01 * 50,000 * 2.0 = 500   -> 45,500.
+    """
+    case = _account_case("payment", "shop", 0.5, 300_000, 100_000, ())
+
+    choice = choose_action(case, COSTS)
+
+    delay = _candidate(choice, "short_payment_delay")
+    assert delay.precondition_met is True
+    assert delay.expected_harm_paise == 42_000
+
+    warning = _candidate(choice, "pre_payment_warning")
+    assert warning.precondition_met is True
+    assert warning.expected_harm_paise == 45_500
+
+    assert choice.chosen_action == "short_payment_delay"
+    assert choice.expected_harm_paise == 42_000
+
+
+def test_weak_mule_with_three_complaints_cannot_freeze() -> None:
+    """(l) p=0.89 with three complaints: a freeze needs 0.9 mule probability, so it is not available."""
+    complaints = (
+        ComplaintRef("c1", 100_000, False),
+        ComplaintRef("c2", 150_000, False),
+        ComplaintRef("c3", 50_000, False),
+    )
+    case = _account_case("account", "person", 0.89, 1_000_000, None, complaints)
+
+    choice = choose_action(case, COSTS)
+
+    freeze = _candidate(choice, "full_account_freeze")
+    assert freeze.precondition_met is False
+    assert freeze.unmet_reason == "needs mule probability 0.9, has 0.89"
+    assert choice.chosen_action != "full_account_freeze"
+
+
+def test_police_screening_limits_the_hold_but_not_the_lien() -> None:
+    """
+    (m) Balance 1,000,000, p=0.5: c1 200,000 is police-screened and c2 300,000 is not.
+
+    The hold protects only the screened amount, 200,000. The lien protects every disputed amount, 500,000.
+    """
+    complaints = (ComplaintRef("c1", 200_000, True), ComplaintRef("c2", 300_000, False))
+    case = _account_case("account", "person", 0.5, 1_000_000, None, complaints)
+
+    choice = choose_action(case, COSTS)
+
+    assert _candidate(choice, "hold_reported_amount").protected_paise == 200_000
+    assert _candidate(choice, "lien_on_disputed_amount").protected_paise == 500_000
+
+
+def test_account_case_with_a_complaint_refuses_payment_level_actions() -> None:
+    """
+    (n) Account case, person, p=0.7, balance 2,000,000, one complaint.
+
+    A complaint makes an amount-scoped lien or hold lawful, so the whole-balance warning and delay are not
+    allowed. The reason names the real complaint count.
+    """
+    case = _account_case("account", "person", 0.7, 2_000_000, None, (ComplaintRef("c1", 500_000, False),))
+
+    choice = choose_action(case, COSTS)
+
+    reason = "account case has 1 complaint(s): use the amount-scoped action, not a payment-level one"
+    warning = _candidate(choice, "pre_payment_warning")
+    assert warning.precondition_met is False
+    assert warning.unmet_reason == reason
+
+    delay = _candidate(choice, "short_payment_delay")
+    assert delay.precondition_met is False
+    assert delay.unmet_reason == reason
 
 
 def test_precondition_names_the_numbers_it_counts() -> None:
