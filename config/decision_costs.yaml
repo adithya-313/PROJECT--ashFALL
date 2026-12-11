@@ -105,7 +105,9 @@ actions:
       derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
     case_kinds: [payment, account]
 
-  # Warn the customer before the payment leaves.
+  # Warn the customer before the payment leaves. On an account case the bank
+  # can only warn about the account's outgoing payments, and the money at
+  # risk is then the whole balance (architect ruling 2026-12-10).
   pre_payment_warning:
     severity_rank:
       label: policy
@@ -119,17 +121,19 @@ actions:
       derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
     restriction_days:
       label: policy
-      value: 0
-      reason: A warning blocks no money, so no restriction-day is charged.
-      derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
+      value: 0.01
+      reason: A warning is not free. It adds per-payment friction for a genuine customer, about 15 minutes of a restriction-day (0.01 of a day), so that small amount is charged as harm.
+      derived_from: "Level 21 architect ruling A' 2026-12-10; re-tune only on validation worlds"
     expiry_days:
       label: policy
       value: 1
-      reason: A warning is issued for the payment in front of it and lapses the next day.
+      reason: A warning is issued for the payment in front of it, or for the account's outgoing payments on an account case, and lapses the next day.
       derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
-    case_kinds: [payment]
+    case_kinds: [payment, account]
 
-  # Pause one payment for a short time.
+  # Pause one payment for a short time. On an account case the bank can only
+  # delay the account's outgoing payments, and the money at risk is then the
+  # whole balance (architect ruling 2026-12-10).
   short_payment_delay:
     severity_rank:
       label: policy
@@ -149,9 +153,9 @@ actions:
     expiry_days:
       label: policy
       value: 1
-      reason: The delay covers the payment in front of it and lapses the next day.
+      reason: The delay covers the payment in front of it, or the account's outgoing payments on an account case, and lapses the next day.
       derived_from: "Level 21 architect ruling 2026-12-10; re-tune only on validation worlds"
-    case_kinds: [payment]
+    case_kinds: [payment, account]
 
   # Hold the amount the victim reported, and no more.
   hold_reported_amount:
@@ -304,3 +308,16 @@ approval_task_actions: [temporary_debit_hold_rbi_draft, full_account_freeze]
 # A shop account (bank-visible account_type only) may receive at most an
 # amount-scoped action (A2).
 shop_allowed_scopes: [amount_only]
+
+# Actions the A2 shop limit does not apply to (policy, architect ruling
+# 2026-12-10): a warning or a short delay restricts nothing, and A2 limits
+# restrictions, not advice or a short wait.
+shop_exempt_actions: [pre_payment_warning, short_payment_delay]
+
+# Whether a payment-level warning or delay may answer an account case that has
+# at least one complaint (policy, architect ruling A' 2026-12-10).
+payment_actions_on_account_cases_need_no_complaints:
+  label: policy
+  value: true
+  reason: "A complaint makes an amount-scoped lien or hold lawful; a whole-balance warning/delay must not undercut it. Payment-level actions are the fallback only when no complaint exists."
+  derived_from: "Level 21 architect ruling A' 2026-12-10; re-tune only on validation worlds"

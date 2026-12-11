@@ -122,6 +122,10 @@ class DecisionCosts:
         min_mule_probability_for_freeze: Model probability an account needs before it may be frozen.
         approval_task_actions: Actions that create an analyst approval task instead of acting at once.
         shop_allowed_scopes: The most a shop account may receive, as a set of allowed scopes.
+        shop_exempt_actions: Actions the A2 shop scope limit does not apply to, because they restrict
+            nothing on the customer's use of money.
+        payment_actions_on_account_cases_need_no_complaints: True when a payment-level warning or delay may
+            answer an account case only if that case has no complaints.
 
     Constraints:
         Frozen: the chooser may read it and must never change it.
@@ -137,6 +141,8 @@ class DecisionCosts:
     min_mule_probability_for_freeze: float
     approval_task_actions: tuple[str, ...]
     shop_allowed_scopes: tuple[str, ...]
+    shop_exempt_actions: tuple[str, ...]
+    payment_actions_on_account_cases_need_no_complaints: bool
 
 
 def _read_mapping(path: Path, file_name: str) -> dict[str, Any]:
@@ -265,6 +271,29 @@ def _whole_number_from_block(blocks: dict[str, Any], key: str, file_name: str) -
     value = _labelled_value(blocks, key, file_name)
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"{file_name}: '{key}' must be a whole number, got {value!r}")
+    return value
+
+
+def _flag_from_block(blocks: dict[str, Any], key: str, file_name: str) -> bool:
+    """
+    Purpose:
+        Reads one labelled block whose value must be true or false, such as an on/off policy flag. A number
+        is refused, because 1 and 0 are not the same statement as true and false.
+
+    Inputs:
+        blocks: The dictionary that should hold the labelled block.
+        key: The key of the labelled block.
+        file_name: The name used in error messages.
+
+    Returns:
+        The value as a bool.
+
+    Side effects / errors:
+        Raises ValueError naming the key when the value is not true or false.
+    """
+    value = _labelled_value(blocks, key, file_name)
+    if not isinstance(value, bool):
+        raise ValueError(f"{file_name}: '{key}' must be true or false, got {value!r}")
     return value
 
 
@@ -620,6 +649,30 @@ def _check_approval_and_scope_lists(
             raise ValueError(f"config/decision_costs.yaml: shop_allowed_scopes names unknown scope '{scope_name}'")
 
 
+def _check_shop_exempt_actions(shop_exempt_actions: tuple[str, ...], action_names: list[str]) -> None:
+    """
+    Purpose:
+        Checks that every action exempt from the A2 shop limit is a known action. An unknown name would exempt
+        nothing and would hide a typo, so it is refused.
+
+    Inputs:
+        shop_exempt_actions: Actions the A2 shop scope limit does not apply to.
+        action_names: Every known action name.
+
+    Returns:
+        Nothing.
+
+    Side effects / errors:
+        Raises ValueError naming the unknown action.
+    """
+    known_actions = set(action_names)
+    for action_name in shop_exempt_actions:
+        if action_name not in known_actions:
+            raise ValueError(
+                f"config/decision_costs.yaml: shop_exempt_actions names unknown action '{action_name}'"
+            )
+
+
 def _check_rbi_draft_expiry(actions: dict[str, ActionPolicy], legal_actions_block: dict[str, Any]) -> None:
     """
     Purpose:
@@ -678,8 +731,9 @@ def load_decision_costs(
            "none", in force True and approval False, because it is not a legal power and needs no approval.
         5. Validates: the action sets match, ranks are unique and run from 0, shares are in range or null
            only for hold and lien, days are not negative, the freeze probability is a probability, segment
-           weights are positive, the two limiting lists name known actions and scopes, and the RBI draft
-           expiry equals its legal maximum duration.
+           weights are positive, the limiting lists name known actions and scopes, the A2 exemption list names
+           known actions, the account payment-action flag is true or false, and the RBI draft expiry equals
+           its legal maximum duration.
         6. Builds the frozen records.
 
     Returns:
@@ -760,6 +814,10 @@ def load_decision_costs(
 
     approval_task_actions = _read_name_list(raw_costs, "approval_task_actions", costs_file)
     shop_allowed_scopes = _read_name_list(raw_costs, "shop_allowed_scopes", costs_file)
+    shop_exempt_actions = _read_name_list(raw_costs, "shop_exempt_actions", costs_file)
+    payment_actions_on_account_cases_need_no_complaints = _flag_from_block(
+        raw_costs, "payment_actions_on_account_cases_need_no_complaints", costs_file
+    )
 
     action_names = list(action_policies.keys())
     legal_action_names = list(legal_actions.keys())
@@ -775,6 +833,7 @@ def load_decision_costs(
     _check_segment_weights(segment_weights)
     legal_scopes = {legal_action.scope for legal_action in legal_actions.values()}
     _check_approval_and_scope_lists(approval_task_actions, shop_allowed_scopes, action_names, legal_scopes)
+    _check_shop_exempt_actions(shop_exempt_actions, action_names)
     _check_rbi_draft_expiry(action_policies, legal_actions_block)
 
     return DecisionCosts(
@@ -788,4 +847,6 @@ def load_decision_costs(
         min_mule_probability_for_freeze=min_mule_probability_for_freeze,
         approval_task_actions=approval_task_actions,
         shop_allowed_scopes=shop_allowed_scopes,
+        shop_exempt_actions=shop_exempt_actions,
+        payment_actions_on_account_cases_need_no_complaints=payment_actions_on_account_cases_need_no_complaints,
     )

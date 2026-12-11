@@ -46,6 +46,9 @@ CHANNEL_ONLY_SCOPE: str = "channel_only"
 WHOLE_ACCOUNT_SCOPE: str = "whole_account"
 
 NO_ACTION_NAME: str = "no_action"
+PRE_PAYMENT_WARNING_NAME: str = "pre_payment_warning"
+SHORT_PAYMENT_DELAY_NAME: str = "short_payment_delay"
+PAYMENT_PATH_ACTIONS: tuple[str, ...] = (PRE_PAYMENT_WARNING_NAME, SHORT_PAYMENT_DELAY_NAME)
 HOLD_ACTION_NAME: str = "hold_reported_amount"
 LIEN_ACTION_NAME: str = "lien_on_disputed_amount"
 SUSPEND_ACTION_NAME: str = "suspend_digital_services"
@@ -235,12 +238,16 @@ def check_precondition(case: ActionCase, policy: ActionPolicy, costs: DecisionCo
     Key logic:
         1. The case kind must be one the action applies to.
         2. The action must be in force; the draft RBI hold is not, so it always stops here.
-        3. A shop account may receive only an amount-scoped action; "no_action" is exempt because it touches
-           nothing.
-        4. A hold of the reported amount needs a police-screened complaint notice.
-        5. A lien needs at least one complaint, because a lien needs a disputed amount.
-        6. A suspension needs the configured minimum number of complaints.
-        7. A freeze needs that minimum of complaints and the configured minimum mule probability.
+        3. An account case with at least one complaint may not receive a payment-level warning or delay when
+           the policy flag says so. A complaint makes an amount-scoped lien or hold lawful, and a whole-balance
+           warning or delay must not undercut it.
+        4. A shop account may receive only an amount-scoped action. "no_action" is exempt because it touches
+           nothing, and so are the actions in shop_exempt_actions, because a warning or a short delay restricts
+           nothing (A2 limits restrictions).
+        5. A hold of the reported amount needs a police-screened complaint notice.
+        6. A lien needs at least one complaint, because a lien needs a disputed amount.
+        7. A suspension needs the configured minimum number of complaints.
+        8. A freeze needs that minimum of complaints and the configured minimum mule probability.
         Otherwise the action is allowed.
 
     Returns:
@@ -260,12 +267,28 @@ def check_precondition(case: ActionCase, policy: ActionPolicy, costs: DecisionCo
     if not policy.in_force:
         return False, "not in force (RBI draft)"
 
+    complaint_count = len(case.complaints)
+
+    if (
+        case.case_kind == ACCOUNT_KIND
+        and policy.name in PAYMENT_PATH_ACTIONS
+        and costs.payment_actions_on_account_cases_need_no_complaints
+        and complaint_count > 0
+    ):
+        return (
+            False,
+            f"account case has {complaint_count} complaint(s): use the amount-scoped action, "
+            "not a payment-level one",
+        )
+
     is_shop = case.account_type == "shop"
-    shop_scope_blocked = is_shop and policy.name != NO_ACTION_NAME
+    shop_scope_blocked = (
+        is_shop
+        and policy.name != NO_ACTION_NAME
+        and policy.name not in costs.shop_exempt_actions
+    )
     if shop_scope_blocked and policy.scope not in costs.shop_allowed_scopes:
         return False, "A2: a shop is limited to amount-scoped actions"
-
-    complaint_count = len(case.complaints)
 
     if policy.name == HOLD_ACTION_NAME:
         screened_count = 0
