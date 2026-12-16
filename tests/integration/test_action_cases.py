@@ -7,7 +7,7 @@ What these tests check (real Postgres schema with all migrations, fakeredis for 
        payment and a prior-day raw score gives a person account case with that complaint and the calibrated
        probability from calibrate_account_score.
     2. A police_bulk label marks the complaint police_screened True.
-    3. Labels arriving after decided_at, not_fraud labels and registry labels are ignored.
+    3. Labels arriving at or after decided_at, not_fraud labels and registry labels are ignored.
     4. A score snapshot at the same instant as decided_at is not prior: the case skips "no_prior_day_score".
     5. A current account maps to shop; a missing account_opened skips "no_account_type"; no balance row
        skips "no_balance".
@@ -32,8 +32,10 @@ import pytest
 
 from decisions.account_calibration import calibrate_account_score, load_account_calibrator
 from decisions.action_cases import CaseSkipped, build_account_case, build_payment_case
-from decisions.action_chooser import ActionCase
-from decisions.action_config import DecisionCosts, load_decision_costs
+from decisions.action_chooser import ActionCase, choose_action
+from decisions.action_config import DEFAULT_COSTS_PATH, DecisionCosts, load_decision_costs
+from decisions.action_runner import decide_and_store
+from decisions.action_store import costs_file_sha256, load_stored_decision
 from features.payee_risk_store import write_payee_risk
 
 pytestmark = pytest.mark.anyio
@@ -50,6 +52,7 @@ PRIOR_SNAPSHOT = DECIDED_AT - timedelta(days=1)
 RAW_SCORE = 0.7
 
 COSTS: DecisionCosts = load_decision_costs()
+COSTS_SHA256: str = costs_file_sha256(DEFAULT_COSTS_PATH)
 
 
 def _model_card_sha256() -> str:
@@ -288,6 +291,15 @@ async def test_ignored_labels_are_not_complaints(isolated_schema) -> None:
     )
     await _insert_label(
         connection,
+        "label-same-instant",
+        ACCOUNT_ID,
+        "complaint",
+        "fraud",
+        ["pay-3"],
+        DECIDED_AT,
+    )
+    await _insert_label(
+        connection,
         "label-not-fraud",
         ACCOUNT_ID,
         "complaint",
@@ -429,3 +441,61 @@ async def test_payment_case_from_scored_request_and_unscored_skip(isolated_schem
     assert isinstance(unscored_result, CaseSkipped)
     assert unscored_result.case_id == "pay:pay-unscored"
     assert unscored_result.reason == "unscored_payment"
+
+
+async def test_decide_and_store_saves_the_chosen_action_and_is_idempotent(isolated_schema) -> None:
+    """
+    Test 1's account case run through decide_and_store stores a decision whose chosen action equals
+    choose_action on the same case. Running it a second time returns the same decision id and keeps the
+    row counts of all four action-chooser tables. A CaseSkipped passes straight through with no write.
+    """
+    connection, _ = isolated_schema
+    await _insert_account_opened(connection, ACCOUNT_ID, "savings", DECIDED_AT - timedelta(days=30), "evt-open-1")
+    await _insert_transaction(
+        connection, ACCOUNT_ID, "credit", "pay-1", 500_000, 2_000_000, DECIDED_AT - timedelta(hours=1)
+    )
+    await _insert_label(
+        connection,
+        "label-1",
+        ACCOUNT_ID,
+        "complaint",
+        "fraud",
+        ["pay-1"],
+        DECIDED_AT - timedelta(hours=1),
+    )
+    redis_client = _redis_with_score(ACCOUNT_ID, PRIOR_SNAPSHOT, RAW_SCORE)
+    case = await build_account_case(
+        connection, redis_client, CALIBRATOR, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
+    )
+    assert isinstance(case, ActionCase)
+    expected_choice = choose_action(case, COSTS)
+
+    decision_id = await decide_and_store(
+        connection, redis_client, CALIBRATOR, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, case
+    )
+
+    assert isinstance(decision_id, int)
+    stored = await load_stored_decision(connection, RUN_ID, BANK_ID, case.case_id)
+    assert stored.decision_id == decision_id
+    assert stored.chosen_action == expected_choice.chosen_action
+    assert stored.expected_harm_paise == expected_choice.expected_harm_paise
+
+    async def _table_counts() -> dict[str, int]:
+        """Row counts of the four action-chooser tables."""
+        counts: dict[str, int] = {}
+        for table in ("decisions", "actions", "approval_tasks", "appeals"):
+            counts[table] = await connection.fetchval(f"SELECT count(*) FROM {table}")
+        return counts
+
+    counts_before = await _table_counts()
+    second_id = await decide_and_store(connection, redis_client, CALIBRATOR, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, case)
+
+    assert second_id == decision_id
+    assert await _table_counts() == counts_before
+
+    skipped = CaseSkipped(case_id="acct:skipped", reason="no_balance")
+    skipped_result = await decide_and_store(
+        connection, redis_client, CALIBRATOR, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, skipped
+    )
+    assert skipped_result is skipped
+    assert await _table_counts() == counts_before
