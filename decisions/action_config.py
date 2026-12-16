@@ -116,6 +116,8 @@ class DecisionCosts:
         restriction_day_cost_paise: Cost of one full restriction-day for an innocent customer, in paise.
         analyst_cost_paise: Cost of one analyst approval task, in paise.
         segment_weights: Harm multiplier per account type the bank can see ("person", "shop").
+        bank_account_type_segments: Maps the bank's account product type ("savings", "current") to a
+            segment_weights key ("person", "shop").
         actions: Every action by name, including "no_action".
         min_complaints_for_suspend: Complaints an account needs before its digital services may be suspended.
         min_complaints_for_freeze: Complaints an account needs before it may be frozen.
@@ -135,6 +137,7 @@ class DecisionCosts:
     restriction_day_cost_paise: int
     analyst_cost_paise: int
     segment_weights: dict[str, float]
+    bank_account_type_segments: dict[str, str]
     actions: dict[str, ActionPolicy]
     min_complaints_for_suspend: int
     min_complaints_for_freeze: int
@@ -589,6 +592,40 @@ def _check_precondition_numbers(
         )
 
 
+def _check_bank_account_type_segments(
+    bank_account_type_segments: dict[str, str],
+    segment_weights: dict[str, float],
+) -> None:
+    """
+    Purpose:
+        Checks that the account product type mapping is non-empty and maps every product type to a known
+        segment weight. An unknown target would leave the chooser without a harm weight.
+
+    Inputs:
+        bank_account_type_segments: Mapping from bank account type to segment name.
+        segment_weights: Harm multiplier per segment name.
+
+    Returns:
+        Nothing.
+
+    Side effects / errors:
+        Raises ValueError naming bank_account_type_segments and the unknown segment.
+    """
+    if not bank_account_type_segments:
+        raise ValueError("config/decision_costs.yaml: bank_account_type_segments must not be empty")
+    for account_type, segment_name in bank_account_type_segments.items():
+        if not account_type.strip() or not segment_name.strip():
+            raise ValueError(
+                "config/decision_costs.yaml: bank_account_type_segments must hold non-empty account type "
+                "and segment names"
+            )
+        if segment_name not in segment_weights:
+            raise ValueError(
+                f"config/decision_costs.yaml: bank_account_type_segments.{account_type} is '{segment_name}', "
+                "which is not a segment_weights key"
+            )
+
+
 def _check_segment_weights(segment_weights: dict[str, float]) -> None:
     """
     Purpose:
@@ -766,6 +803,18 @@ def load_decision_costs(
     for segment_name in raw_segment_weights:
         segment_weights[segment_name] = _number_from_block(raw_segment_weights, segment_name, costs_file)
 
+    raw_bank_account_type_segments = _labelled_value(raw_costs, "bank_account_type_segments", costs_file)
+    if not isinstance(raw_bank_account_type_segments, dict):
+        raise ValueError(f"{costs_file}: 'bank_account_type_segments' must be a mapping")
+    bank_account_type_segments: dict[str, str] = {}
+    for raw_account_type, raw_segment_name in raw_bank_account_type_segments.items():
+        if not isinstance(raw_account_type, str) or not isinstance(raw_segment_name, str):
+            raise ValueError(
+                f"{costs_file}: 'bank_account_type_segments' must map strings to strings, "
+                f"got {raw_account_type!r}: {raw_segment_name!r}"
+            )
+        bank_account_type_segments[raw_account_type] = raw_segment_name
+
     raw_actions = _require_mapping(raw_costs, "actions", costs_file)
     action_policies: dict[str, ActionPolicy] = {}
     for action_name, action_blocks in raw_actions.items():
@@ -831,6 +880,7 @@ def load_decision_costs(
         min_mule_probability_for_freeze,
     )
     _check_segment_weights(segment_weights)
+    _check_bank_account_type_segments(bank_account_type_segments, segment_weights)
     legal_scopes = {legal_action.scope for legal_action in legal_actions.values()}
     _check_approval_and_scope_lists(approval_task_actions, shop_allowed_scopes, action_names, legal_scopes)
     _check_shop_exempt_actions(shop_exempt_actions, action_names)
@@ -841,6 +891,7 @@ def load_decision_costs(
         restriction_day_cost_paise=restriction_day_cost_paise,
         analyst_cost_paise=analyst_cost_paise,
         segment_weights=segment_weights,
+        bank_account_type_segments=bank_account_type_segments,
         actions=action_policies,
         min_complaints_for_suspend=min_complaints_for_suspend,
         min_complaints_for_freeze=min_complaints_for_freeze,

@@ -87,6 +87,7 @@ def test_committed_files_load_and_join() -> None:
     assert costs.restriction_day_cost_paise == 50000
     assert costs.analyst_cost_paise == 30000
     assert costs.segment_weights == {"person": 1.0, "shop": 2.0}
+    assert costs.bank_account_type_segments == {"savings": "person", "current": "shop"}
 
     # The legal facts must come from legal_actions.yaml, not from the cost file.
     freeze = costs.actions["full_account_freeze"]
@@ -200,6 +201,18 @@ def test_segment_weight_must_be_above_zero(tmp_path: Path) -> None:
         _load_broken_costs(broken_data, tmp_path)
 
     assert "segment_weights" in str(error_info.value)
+
+
+def test_bank_account_type_segments_must_name_segment_weight_keys(tmp_path: Path) -> None:
+    """An account type mapped to a segment with no harm weight is refused."""
+    broken_data = _costs_data()
+    broken_data["bank_account_type_segments"]["value"]["current"] = "business"
+
+    with pytest.raises(ValueError) as error_info:
+        _load_broken_costs(broken_data, tmp_path)
+
+    assert "bank_account_type_segments" in str(error_info.value)
+    assert "business" in str(error_info.value)
 
 
 def test_approval_task_actions_must_name_known_actions(tmp_path: Path) -> None:
