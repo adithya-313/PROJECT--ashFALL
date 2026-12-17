@@ -295,6 +295,11 @@ NEW_CODE_FILES: list[str] = [
     "tests/unit/world/test_bank_feed.py",
     "world/bank_connectors.py",
     "tests/unit/world/test_bank_connectors.py",
+    # Level 21b action webhooks and action replay modules and test suites.
+    "decisions/action_webhooks.py",
+    "tests/unit/decisions/test_action_webhooks.py",
+    "world/action_replay.py",
+    "tests/unit/world/test_action_replay.py",
 ]
 
 NEW_FUNCTIONS_IN_OLD_FILES: list[tuple[str, str]] = [
