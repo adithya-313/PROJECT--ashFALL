@@ -68,6 +68,7 @@ class StoredAction:
     Fields:
         id: The actions row id.
         action: The winning action name the row belongs to.
+        account_id: The account the action applies to.
         complaint_id: The complaint this row protects, or None for an action not tied to a complaint.
         encumbrance_id: The encumbrance name ("lien_<id>" or "hold_<id>"), or None.
         amount_paise: The money this row protects, in whole paise. Zero is a real value for a capped-out complaint.
@@ -79,6 +80,7 @@ class StoredAction:
 
     id: int
     action: str
+    account_id: str
     complaint_id: str | None
     encumbrance_id: str | None
     amount_paise: int
@@ -609,7 +611,8 @@ async def load_stored_decision(
 
     action_rows = await connection.fetch(
         """
-        SELECT id, action, complaint_id, encumbrance_id, amount_paise, status, starts_at, expires_at, released_at
+        SELECT id, action, account_id, complaint_id, encumbrance_id, amount_paise, status, starts_at, expires_at,
+               released_at
         FROM actions
         WHERE decision_id = $1
         ORDER BY id
@@ -620,6 +623,7 @@ async def load_stored_decision(
         StoredAction(
             id=action_row["id"],
             action=action_row["action"],
+            account_id=action_row["account_id"],
             complaint_id=action_row["complaint_id"],
             encumbrance_id=action_row["encumbrance_id"],
             amount_paise=action_row["amount_paise"],

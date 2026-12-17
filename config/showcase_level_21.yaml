@@ -1,0 +1,49 @@
+# =====================================================================
+# SHOWCASE LEVEL 21 (part b): the numbers the Level 21 showcase checks use.
+# Every value is a showcase setting, not a model or decision number: the action costs, persona weights and
+# thresholds are read from their own files (config/decision_costs.yaml, config/evaluation.yaml) and never copied
+# here.
+# =====================================================================
+
+showcase_level_21:
+  tradeoff_file:
+    value: "reports/level_21/tradeoff.json"
+    label: policy
+    reason: "The committed SIMULATED trade-off result check 21-5 verifies, prints as a table and links to its chart."
+    derived_from: "Level 21b Round 2 brief, check 21-5"
+
+  tradeoff_chart:
+    value: "reports/level_21/tradeoff.png"
+    label: policy
+    reason: "The committed chart of the trade-off curve that check 21-5 links."
+    derived_from: "Level 21b Round 2 brief, check 21-5"
+
+  quick_world:
+    value: {seed: 101, n_people: 20, n_shops: 6, n_days: 51, range_name: "training"}
+    label: policy
+    reason: "The small world check 21-6 runs through run_action_replay so the two live lien encumbrances appear in encumbrance_log; 51 days is the shortest horizon the world generator accepts."
+    derived_from: "the Level 19 showcase quick world"
+
+  webhook_bank:
+    value: "bank_0"
+    label: policy
+    reason: "The bank whose signing secret signs the action webhooks in checks 21-4 and 21-6."
+    derived_from: "the Level 20 showcase check 3 signing setup"
+
+  webhook_secret:
+    value: "showcase_level_21_webhook_secret_32_chars!"
+    label: policy
+    reason: "A temporary signing secret used only inside the showcase checks and restored afterwards; it is not a real credential."
+    derived_from: "the bank_0 test secret in tests/unit/decisions/test_action_webhooks.py"
+
+  points_per_policy:
+    value: 6
+    label: policy
+    reason: "Check 21-5 requires six points in each curve: six least_harm k values and six freeze_only thresholds."
+    derived_from: "Level 21b Round 2 brief, check 21-5"
+
+  expected_worlds_available:
+    value: 120
+    label: policy
+    reason: "The number of test worlds across the two test datasets; tradeoff.json records worlds_available 120."
+    derived_from: "architect ruling A3 (2026-12-17)"

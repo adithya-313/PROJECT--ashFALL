@@ -295,6 +295,17 @@ NEW_CODE_FILES: list[str] = [
     "tests/unit/world/test_bank_feed.py",
     "world/bank_connectors.py",
     "tests/unit/world/test_bank_connectors.py",
+    # Level 21b action webhooks and action replay modules and test suites.
+    "decisions/action_webhooks.py",
+    "tests/unit/decisions/test_action_webhooks.py",
+    "world/action_replay.py",
+    "tests/unit/world/test_action_replay.py",
+    # Level 21b Round 2 trade-off simulation, its test suite, and the Level 21 showcase module and checks.
+    "evaluation/level21_tradeoff.py",
+    "tests/unit/evaluation/test_level21_tradeoff.py",
+    "scripts/level21_tradeoff_chart.py",
+    "showcase/level_21.py",
+    "showcase/level_21_checks.py",
 ]
 
 NEW_FUNCTIONS_IN_OLD_FILES: list[tuple[str, str]] = [

@@ -35,6 +35,7 @@ __all__ = [
     "check_precondition",
     "choose_action",
     "compute_candidate",
+    "restricted_share",
 ]
 
 PAYMENT_KIND: str = "payment"
@@ -384,7 +385,7 @@ def _protected_amount(case: ActionCase, policy: ActionPolicy, at_risk_paise: int
     return round(share * at_risk_paise)
 
 
-def _restricted_share(policy: ActionPolicy, protected_paise: int, at_risk_paise: int) -> float:
+def restricted_share(policy: ActionPolicy, protected_paise: int, at_risk_paise: int) -> float:
     """
     Purpose:
         Returns the share of the account or channel that the action really restricts. An amount-scoped action
@@ -440,7 +441,7 @@ def compute_candidate(case: ActionCase, policy: ActionPolicy, costs: DecisionCos
         was usable and why not.
 
     Side effects / errors:
-        Raises ValueError from check_precondition, _protected_amount or _restricted_share when the inputs break
+        Raises ValueError from check_precondition, _protected_amount or restricted_share when the inputs break
         a rule.
 
     Constraints:
@@ -454,7 +455,7 @@ def compute_candidate(case: ActionCase, policy: ActionPolicy, costs: DecisionCos
 
     fraud_harm_paise = round(case.mule_probability * (at_risk_paise - protected_paise) * costs.fraud_loss_per_rupee)
 
-    share_restricted = _restricted_share(policy, protected_paise, at_risk_paise)
+    share_restricted = restricted_share(policy, protected_paise, at_risk_paise)
     innocent_share = 1.0 - case.mule_probability
     segment_weight = costs.segment_weights[case.account_type]
     genuine_harm_paise = round(
