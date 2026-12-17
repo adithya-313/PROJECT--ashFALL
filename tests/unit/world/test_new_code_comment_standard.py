@@ -300,6 +300,11 @@ NEW_CODE_FILES: list[str] = [
     "tests/unit/decisions/test_action_webhooks.py",
     "world/action_replay.py",
     "tests/unit/world/test_action_replay.py",
+    # Level 21b Round 2 trade-off simulation, its test suite, and the Level 21 showcase module and checks.
+    "evaluation/level21_tradeoff.py",
+    "tests/unit/evaluation/test_level21_tradeoff.py",
+    "showcase/level_21.py",
+    "showcase/level_21_checks.py",
 ]
 
 NEW_FUNCTIONS_IN_OLD_FILES: list[tuple[str, str]] = [
