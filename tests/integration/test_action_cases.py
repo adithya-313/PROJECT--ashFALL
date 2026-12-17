@@ -20,6 +20,7 @@ How to run
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from datetime import datetime, timedelta, timezone
@@ -36,13 +37,10 @@ from decisions.action_chooser import ActionCase, choose_action
 from decisions.action_config import DEFAULT_COSTS_PATH, DecisionCosts, load_decision_costs
 from decisions.action_runner import decide_and_store
 from decisions.action_store import costs_file_sha256, load_stored_decision
+from decisions.payment_calibration import APPLICATION_RULE, Calibrator
 from features.payee_risk_store import write_payee_risk
 
 pytestmark = pytest.mark.anyio
-
-PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
-MODEL_CARD_PATH: Path = PROJECT_ROOT / "reports" / "level_18" / "model_cards" / "mule_account_xgb.json"
-CALIBRATOR_PATH: Path = PROJECT_ROOT / "models" / "mule_account" / "account_isotonic.json"
 
 RUN_ID = "run-r3"
 BANK_ID = "bank_1"
@@ -55,14 +53,20 @@ COSTS: DecisionCosts = load_decision_costs()
 COSTS_SHA256: str = costs_file_sha256(DEFAULT_COSTS_PATH)
 
 
-def _model_card_sha256() -> str:
-    """Reads the account calibrator sha256 from the model card instead of retyping it."""
-    card = json.loads(MODEL_CARD_PATH.read_text(encoding="utf-8"))
-    sha: str = card["data"]["calibration"]["calibrator"]["sha256"]
-    return sha
-
-
-CALIBRATOR = load_account_calibrator(CALIBRATOR_PATH, _model_card_sha256())
+@pytest.fixture()
+def tiny_calibrator(tmp_path: Path) -> Calibrator:
+    """Writes the tiny three-point calibrator JSON to a temp file and loads it with its own sha256."""
+    payload = {
+        "x_thresholds": [0.0, 0.5, 1.0],
+        "y_thresholds": [0.01, 0.2, 0.9],
+        "y_min": 0.0,
+        "y_max": 1.0,
+        "application": APPLICATION_RULE,
+    }
+    path = tmp_path / "tiny_account_calibrator.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    return load_account_calibrator(path, sha256)
 
 
 def _redis_with_score(account_id: str, snapshot_time: datetime, raw_score: float) -> Any:
@@ -187,7 +191,7 @@ async def _insert_decision_request(
 
 
 async def test_account_case_gives_a_person_with_the_complaint_and_calibrated_probability(
-    isolated_schema,
+    isolated_schema, tiny_calibrator: Calibrator
 ) -> None:
     """
     A savings account with balance 2,000,000, one complaint label for a 500,000 credit payment and a
@@ -211,7 +215,7 @@ async def test_account_case_gives_a_person_with_the_complaint_and_calibrated_pro
     redis_client = _redis_with_score(ACCOUNT_ID, PRIOR_SNAPSHOT, RAW_SCORE)
 
     result = await build_account_case(
-        connection, redis_client, CALIBRATOR, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
+        connection, redis_client, tiny_calibrator, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
     )
 
     assert isinstance(result, ActionCase)
@@ -223,7 +227,7 @@ async def test_account_case_gives_a_person_with_the_complaint_and_calibrated_pro
     assert result.balance_paise == 2_000_000
     assert result.payment_amount_paise is None
     assert result.decided_at_minute == math.floor(DECIDED_AT.timestamp() / 60)
-    assert result.mule_probability == calibrate_account_score(CALIBRATOR, RAW_SCORE)
+    assert result.mule_probability == calibrate_account_score(tiny_calibrator, RAW_SCORE)
     assert result.mule_probability != RAW_SCORE
     assert len(result.complaints) == 1
     complaint = result.complaints[0]
@@ -232,7 +236,9 @@ async def test_account_case_gives_a_person_with_the_complaint_and_calibrated_pro
     assert complaint.police_screened is False
 
 
-async def test_police_bulk_label_marks_the_complaint_police_screened(isolated_schema) -> None:
+async def test_police_bulk_label_marks_the_complaint_police_screened(
+    isolated_schema, tiny_calibrator: Calibrator
+) -> None:
     """A police_bulk fraud label becomes one police_screened ComplaintRef with its disputed sum."""
     connection, _ = isolated_schema
     await _insert_account_opened(connection, ACCOUNT_ID, "savings", DECIDED_AT - timedelta(days=30), "evt-open-1")
@@ -251,7 +257,7 @@ async def test_police_bulk_label_marks_the_complaint_police_screened(isolated_sc
     redis_client = _redis_with_score(ACCOUNT_ID, PRIOR_SNAPSHOT, RAW_SCORE)
 
     result = await build_account_case(
-        connection, redis_client, CALIBRATOR, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
+        connection, redis_client, tiny_calibrator, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
     )
 
     assert isinstance(result, ActionCase)
@@ -261,7 +267,7 @@ async def test_police_bulk_label_marks_the_complaint_police_screened(isolated_sc
     assert result.complaints[0].disputed_paise == 300_000
 
 
-async def test_ignored_labels_are_not_complaints(isolated_schema) -> None:
+async def test_ignored_labels_are_not_complaints(isolated_schema, tiny_calibrator: Calibrator) -> None:
     """
     A label arriving after decided_at, a not_fraud label and a registry label are all ignored; only the
     one valid complaint label becomes a ComplaintRef.
@@ -319,14 +325,16 @@ async def test_ignored_labels_are_not_complaints(isolated_schema) -> None:
     redis_client = _redis_with_score(ACCOUNT_ID, PRIOR_SNAPSHOT, RAW_SCORE)
 
     result = await build_account_case(
-        connection, redis_client, CALIBRATOR, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
+        connection, redis_client, tiny_calibrator, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
     )
 
     assert isinstance(result, ActionCase)
     assert [complaint.complaint_id for complaint in result.complaints] == [valid_label_id]
 
 
-async def test_score_at_the_same_instant_as_decided_at_is_not_prior(isolated_schema) -> None:
+async def test_score_at_the_same_instant_as_decided_at_is_not_prior(
+    isolated_schema, tiny_calibrator: Calibrator
+) -> None:
     """A score snapshot written at decided_at itself is refused: the case skips no_prior_day_score."""
     connection, _ = isolated_schema
     await _insert_account_opened(connection, ACCOUNT_ID, "savings", DECIDED_AT - timedelta(days=30), "evt-open-1")
@@ -336,7 +344,7 @@ async def test_score_at_the_same_instant_as_decided_at_is_not_prior(isolated_sch
     redis_client = _redis_with_score(ACCOUNT_ID, DECIDED_AT, RAW_SCORE)
 
     result = await build_account_case(
-        connection, redis_client, CALIBRATOR, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
+        connection, redis_client, tiny_calibrator, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
     )
 
     assert isinstance(result, CaseSkipped)
@@ -344,7 +352,9 @@ async def test_score_at_the_same_instant_as_decided_at_is_not_prior(isolated_sch
     assert result.reason == "no_prior_day_score"
 
 
-async def test_current_account_is_shop_and_missing_type_or_balance_skips(isolated_schema) -> None:
+async def test_current_account_is_shop_and_missing_type_or_balance_skips(
+    isolated_schema, tiny_calibrator: Calibrator
+) -> None:
     """
     A current account maps to shop. An account with no account_opened event skips no_account_type. An
     account whose only transaction has a NULL balance skips no_balance.
@@ -359,7 +369,7 @@ async def test_current_account_is_shop_and_missing_type_or_balance_skips(isolate
     shop_result = await build_account_case(
         connection,
         _redis_with_score(shop_account, PRIOR_SNAPSHOT, RAW_SCORE),
-        CALIBRATOR,
+        tiny_calibrator,
         COSTS,
         RUN_ID,
         BANK_ID,
@@ -376,7 +386,7 @@ async def test_current_account_is_shop_and_missing_type_or_balance_skips(isolate
     no_type_result = await build_account_case(
         connection,
         _redis_with_score(no_type_account, PRIOR_SNAPSHOT, RAW_SCORE),
-        CALIBRATOR,
+        tiny_calibrator,
         COSTS,
         RUN_ID,
         BANK_ID,
@@ -397,7 +407,7 @@ async def test_current_account_is_shop_and_missing_type_or_balance_skips(isolate
     no_balance_result = await build_account_case(
         connection,
         _redis_with_score(no_balance_account, PRIOR_SNAPSHOT, RAW_SCORE),
-        CALIBRATOR,
+        tiny_calibrator,
         COSTS,
         RUN_ID,
         BANK_ID,
@@ -443,7 +453,9 @@ async def test_payment_case_from_scored_request_and_unscored_skip(isolated_schem
     assert unscored_result.reason == "unscored_payment"
 
 
-async def test_decide_and_store_saves_the_chosen_action_and_is_idempotent(isolated_schema) -> None:
+async def test_decide_and_store_saves_the_chosen_action_and_is_idempotent(
+    isolated_schema, tiny_calibrator: Calibrator
+) -> None:
     """
     Test 1's account case run through decide_and_store stores a decision whose chosen action equals
     choose_action on the same case. Running it a second time returns the same decision id and keeps the
@@ -465,13 +477,13 @@ async def test_decide_and_store_saves_the_chosen_action_and_is_idempotent(isolat
     )
     redis_client = _redis_with_score(ACCOUNT_ID, PRIOR_SNAPSHOT, RAW_SCORE)
     case = await build_account_case(
-        connection, redis_client, CALIBRATOR, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
+        connection, redis_client, tiny_calibrator, COSTS, RUN_ID, BANK_ID, ACCOUNT_ID, DECIDED_AT
     )
     assert isinstance(case, ActionCase)
     expected_choice = choose_action(case, COSTS)
 
     decision_id = await decide_and_store(
-        connection, redis_client, CALIBRATOR, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, case
+        connection, redis_client, tiny_calibrator, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, case
     )
 
     assert isinstance(decision_id, int)
@@ -488,14 +500,16 @@ async def test_decide_and_store_saves_the_chosen_action_and_is_idempotent(isolat
         return counts
 
     counts_before = await _table_counts()
-    second_id = await decide_and_store(connection, redis_client, CALIBRATOR, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, case)
+    second_id = await decide_and_store(
+        connection, redis_client, tiny_calibrator, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, case
+    )
 
     assert second_id == decision_id
     assert await _table_counts() == counts_before
 
     skipped = CaseSkipped(case_id="acct:skipped", reason="no_balance")
     skipped_result = await decide_and_store(
-        connection, redis_client, CALIBRATOR, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, skipped
+        connection, redis_client, tiny_calibrator, COSTS, COSTS_SHA256, RUN_ID, BANK_ID, skipped
     )
     assert skipped_result is skipped
     assert await _table_counts() == counts_before
