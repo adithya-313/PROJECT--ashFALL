@@ -321,3 +321,13 @@ payment_actions_on_account_cases_need_no_complaints:
   value: true
   reason: "A complaint makes an amount-scoped lien or hold lawful; a whole-balance warning/delay must not undercut it. Payment-level actions are the fallback only when no complaint exists."
   derived_from: "Level 21 architect ruling A' 2026-12-10; re-tune only on validation worlds"
+
+# How the bank-visible product type of an account maps to the chooser's
+# segment name. The bank reads account_type from its account_opened event.
+bank_account_type_segments:
+  label: policy
+  value:
+    savings: person
+    current: shop
+  reason: "The bank sees savings and current accounts; the chooser's harm weights are named person and shop, so savings maps to person and current maps to shop (R9)."
+  derived_from: "Level 21a architect ruling R9 2026-12-16"
