@@ -186,6 +186,7 @@ async def test_worked_example_saves_active_lien_and_candidate_snapshot(isolated_
     stored_action = stored.actions[0]
     assert stored_action.id == row["id"]
     assert stored_action.action == "lien_on_disputed_amount"
+    assert stored_action.account_id == case.account_id
     assert stored_action.complaint_id == "c1"
     assert stored_action.encumbrance_id == "lien_c1"
     assert stored_action.amount_paise == 500_000
