@@ -303,6 +303,7 @@ NEW_CODE_FILES: list[str] = [
     # Level 21b Round 2 trade-off simulation, its test suite, and the Level 21 showcase module and checks.
     "evaluation/level21_tradeoff.py",
     "tests/unit/evaluation/test_level21_tradeoff.py",
+    "scripts/level21_tradeoff_chart.py",
     "showcase/level_21.py",
     "showcase/level_21_checks.py",
 ]

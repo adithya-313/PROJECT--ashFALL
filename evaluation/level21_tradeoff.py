@@ -6,8 +6,8 @@
 WHAT: Runs one least-harm or freeze-only policy point over the daily snapshots of the test worlds and returns
 one PolicyOutcome: money protected on true illicit accounts, weighted genuine restriction-days, counts of the
 chosen actions, accounts touched, and liens placed on genuine shop accounts. Also provides the command line
-that runs all twelve policy points on the test datasets, writes reports/level_21/tradeoff.json and draws the
-trade-off chart.
+that runs all twelve policy points on the test datasets and writes reports/level_21/tradeoff.json. The chart is
+drawn separately by scripts/level21_tradeoff_chart.py so this module never imports matplotlib.
 
 WHY: Level 21b must show the trade-off the chooser makes: a freeze catches fraud but restricts innocent people
 for a long time. The least-harm chooser is compared with what a freeze-only bank does (freeze when an account
@@ -37,7 +37,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pyarrow.parquet as pq
 
@@ -80,12 +79,20 @@ MULE_ROLES: frozenset[str] = frozenset({"mule", "collector", "cash_out"})
 GENUINE_ROLES: frozenset[str] = frozenset({"genuine", "victim"})
 ALL_ROLES: frozenset[str] = MULE_ROLES | GENUINE_ROLES
 MIN_COMPLAINTS_FOR_FREEZE_BASELINE: int = 2
-PAISE_PER_CRORE_RUPEES: int = 1_000_000_000
+RESTRICTIVE_ACTION_NAMES: frozenset[str] = frozenset(
+    {
+        "hold_reported_amount",
+        "lien_on_disputed_amount",
+        "suspend_digital_services",
+        "temporary_debit_hold_rbi_draft",
+        "full_account_freeze",
+    }
+)
+WARN_OR_DELAY_ACTION_NAMES: frozenset[str] = frozenset({"pre_payment_warning", "short_payment_delay"})
 
 SCORE_BATCH_ROWS: int = 20_000
 FREEZE_ONLY_LABEL: str = (
-    "baseline: what a freeze-only bank does; t<0.9 breaks ashFALL's last-resort rule and is shown only for "
-    "comparison"
+    "baseline: what a freeze-only bank does; t<0.9 breaks ashFALL's last-resort rule and is shown only for comparison"
 )
 
 AccountKey = tuple[str, str]
@@ -103,8 +110,10 @@ __all__ = [
     "PersonaLookup",
     "Policy",
     "PolicyOutcome",
+    "RESTRICTIVE_ACTION_NAMES",
     "RoleLookup",
     "SnapshotRow",
+    "WARN_OR_DELAY_ACTION_NAMES",
     "load_persona_weights",
     "load_test_manifest",
     "load_world_amounts",
@@ -207,13 +216,20 @@ class PolicyOutcome:
 
     Fields:
         param: The policy point's parameter (k for least_harm, t for freeze_only).
-        money_protected_paise: Sum of protected_paise on decisions whose truth role was mule, collector or
-            cash_out at that snapshot.
+        money_protected_paise: Sum over illicit accounts (truth role mule/collector/cash_out at decision time)
+            of the maximum protected_paise of any single decision on that account while illicit; never a sum
+            over days.
         genuine_restriction_days: Sum over genuine/victim decisions of restriction_days x restricted_share x
             persona weight; wrong liens' 30 days count here (N4).
         decisions_by_action: Number of decided account-days for every chosen action, including no_action.
         accounts_touched: Number of distinct accounts with at least one action other than no_action.
         genuine_shop_liens: Number of lien decisions placed on a shop account whose truth role was genuine/victim.
+        illicit_accounts_total: Number of distinct accounts with at least one decision while its truth role was
+            mule/collector/cash_out.
+        illicit_accounts_actioned: Number of distinct illicit accounts given any action other than no_action.
+        genuine_accounts_actioned_restrictive: Number of distinct genuine/victim accounts given a restrictive
+            action (hold, lien, suspend, debit hold or freeze).
+        genuine_accounts_warned_or_delayed: Number of distinct genuine/victim accounts given a warning or a delay.
     """
 
     param: float
@@ -222,6 +238,10 @@ class PolicyOutcome:
     decisions_by_action: dict[str, int]
     accounts_touched: int
     genuine_shop_liens: int
+    illicit_accounts_total: int
+    illicit_accounts_actioned: int
+    genuine_accounts_actioned_restrictive: int
+    genuine_accounts_warned_or_delayed: int
 
     def to_json(self) -> dict[str, Any]:
         """Returns the point in the shape reports/level_21/tradeoff.json stores."""
@@ -232,6 +252,10 @@ class PolicyOutcome:
             "decisions_by_action": dict(sorted(self.decisions_by_action.items())),
             "accounts_touched": self.accounts_touched,
             "genuine_shop_liens": self.genuine_shop_liens,
+            "illicit_accounts_total": self.illicit_accounts_total,
+            "illicit_accounts_actioned": self.illicit_accounts_actioned,
+            "genuine_accounts_actioned_restrictive": self.genuine_accounts_actioned_restrictive,
+            "genuine_accounts_warned_or_delayed": self.genuine_accounts_warned_or_delayed,
         }
 
 
@@ -401,9 +425,11 @@ def simulate_policy(
         2. Build an account ActionCase from the snapshot and the complaints that arrived strictly before it.
         3. Decide with least_harm(k) through the real chooser, or with the freeze_only(t) baseline.
         4. Count the chosen action and record a new active until time for any action other than no_action.
-        5. Add protected_paise to money_protected_paise when the truth role is mule/collector/cash_out.
+        5. On a mule/collector/cash_out account keep the maximum protected_paise of any one decision for that
+           account (never a sum over days), and count the account as actioned if any action is not no_action.
         6. On genuine/victim accounts add restriction_days x restricted_share x persona weight to
-           genuine_restriction_days, and count a lien on a shop as a genuine_shop_liens.
+           genuine_restriction_days, count a lien on a shop as a genuine_shop_liens, and count the account in
+           the restrictive or warned-or-delayed set.
 
     Returns:
         A PolicyOutcome for this policy point.
@@ -420,7 +446,11 @@ def simulate_policy(
     active_until: dict[AccountKey, datetime] = {}
     decisions_by_action: dict[str, int] = {}
     accounts_with_action: set[AccountKey] = set()
-    money_protected_paise = 0
+    illicit_max_protected: dict[AccountKey, int] = {}
+    illicit_accounts_total: set[AccountKey] = set()
+    illicit_accounts_actioned: set[AccountKey] = set()
+    genuine_restrictive: set[AccountKey] = set()
+    genuine_warned_or_delayed: set[AccountKey] = set()
     genuine_restriction_days = 0.0
     genuine_shop_liens = 0
 
@@ -455,8 +485,19 @@ def simulate_policy(
             if truth_role not in ALL_ROLES:
                 raise ValueError(f"unknown truth role {truth_role!r} for account {account_id!r} in world {world_id!r}")
             if truth_role in MULE_ROLES:
-                money_protected_paise += protected_paise
+                illicit_accounts_total.add(key)
+                if chosen_action != NO_ACTION_NAME:
+                    illicit_accounts_actioned.add(key)
+                previous = illicit_max_protected.get(key, 0)
+                if protected_paise > previous:
+                    illicit_max_protected[key] = protected_paise
+                else:
+                    illicit_max_protected.setdefault(key, 0)
             elif truth_role in GENUINE_ROLES:
+                if chosen_action in RESTRICTIVE_ACTION_NAMES:
+                    genuine_restrictive.add(key)
+                elif chosen_action in WARN_OR_DELAY_ACTION_NAMES:
+                    genuine_warned_or_delayed.add(key)
                 action_policy = costs.actions[chosen_action]
                 share = restricted_share(action_policy, protected_paise, row.balance_paise)
                 persona = personas(world_id, account_id)
@@ -467,11 +508,15 @@ def simulate_policy(
 
     return PolicyOutcome(
         param=policy.param,
-        money_protected_paise=money_protected_paise,
+        money_protected_paise=sum(illicit_max_protected.values()),
         genuine_restriction_days=genuine_restriction_days,
         decisions_by_action=decisions_by_action,
         accounts_touched=len(accounts_with_action),
         genuine_shop_liens=genuine_shop_liens,
+        illicit_accounts_total=len(illicit_accounts_total),
+        illicit_accounts_actioned=len(illicit_accounts_actioned),
+        genuine_accounts_actioned_restrictive=len(genuine_restrictive),
+        genuine_accounts_warned_or_delayed=len(genuine_warned_or_delayed),
     )
 
 
@@ -688,9 +733,7 @@ def _load_snapshot_rows(
                 raise ValueError(f"snapshot row has no timezone-aware snapshot_time: {snapshot_time!r}")
             bank_product = record["account_type"]
             if bank_product not in segments:
-                raise ValueError(
-                    f"snapshot account_type {bank_product!r} has no segment in bank_account_type_segments"
-                )
+                raise ValueError(f"snapshot account_type {bank_product!r} has no segment in bank_account_type_segments")
             balance_paise = record["current_balance_paise"]
             if balance_paise is None:
                 skipped_missing_balance += 1
@@ -752,62 +795,20 @@ def _truth_roles_and_personas(
     return role_lookup, persona_lookup
 
 
-def _write_chart(
-    outcomes: Mapping[str, list[PolicyOutcome]],
-    chart_path: Path,
-    worlds_used: int,
-    worlds_available: int,
-) -> None:
-    """
-    Purpose:
-        Draws the trade-off chart: money protected (Rs crore) against weighted genuine restriction-days, one
-        line per policy, each point labelled by its parameter.
-
-    Inputs:
-        outcomes: least_harm and freeze_only lists of PolicyOutcome, in parameter order.
-        chart_path: Where to write the PNG.
-        worlds_used: Number of test worlds in the simulation.
-        worlds_available: Number of test worlds available.
-
-    Side effects:
-        Writes the PNG file. Creates its parent folder when needed.
-    """
-    chart_path.parent.mkdir(parents=True, exist_ok=True)
-    plt.switch_backend("Agg")
-    figure, axis = plt.subplots(figsize=(8.0, 5.5))
-    for policy_name, label in ((LEAST_HARM, "least_harm(k)"), (FREEZE_ONLY, "freeze_only(t)")):
-        points = sorted(outcomes[policy_name], key=lambda outcome: outcome.param)
-        xs = [point.genuine_restriction_days for point in points]
-        ys = [point.money_protected_paise / PAISE_PER_CRORE_RUPEES for point in points]
-        axis.plot(xs, ys, marker="o", label=label)
-        for x_value, y_value, point in zip(xs, ys, points, strict=True):
-            axis.annotate(f"{point.param:g}", (x_value, y_value), textcoords="offset points", xytext=(4, 4), fontsize=8)
-    axis.set_xlabel("weighted genuine restriction-days")
-    axis.set_ylabel("money protected (Rs crore)")
-    axis.set_title(f"Least-harm vs freeze-only trade-off (SIMULATED, {worlds_used} of {worlds_available} test worlds)")
-    axis.legend()
-    axis.grid(True, alpha=0.3)
-    figure.tight_layout()
-    figure.savefig(chart_path, dpi=150)
-    plt.close(figure)
-
-
 def run_tradeoff(
     dataset_dirs: Sequence[Path],
     truth_root: Path,
     out_path: Path,
-    chart_path: Path,
     amounts_dir: Path = DEFAULT_AMOUNTS_DIR,
 ) -> dict[str, Any]:
     """
     Purpose:
-        Runs all twelve policy points over the given test datasets and writes the JSON result and chart.
+        Runs all twelve policy points over the given test datasets and writes the JSON result.
 
     Inputs:
         dataset_dirs: Test dataset folders; any manifest whose split is not "test" is refused.
         truth_root: Root folder holding one hidden-truth folder per run_id.
         out_path: Where to write the JSON result.
-        chart_path: Where to write the PNG chart.
         amounts_dir: Folder holding runs/level21/amounts/<world_id>.parquet with payment amounts.
 
     Key logic:
@@ -817,13 +818,13 @@ def run_tradeoff(
            snapshot, group rows by account, and build truth role and persona lookups.
         4. Run simulate_policy once for each of the six least_harm k values and six freeze_only thresholds.
         5. Write the JSON document (SIMULATED, split test, datasets, hashes, policies, notes, worlds used and
-           available, world ids) and draw the chart.
+           available, world ids). The chart is drawn by scripts/level21_tradeoff_chart.py.
 
     Returns:
         The JSON document that was written.
 
     Side effects:
-        Reads dataset files and truth, writes out_path and chart_path.
+        Reads dataset files and truth, writes out_path.
     """
     costs = load_decision_costs()
     calibrator_sha256 = _calibrator_sha256_from_model_card()
@@ -938,10 +939,18 @@ def run_tradeoff(
             "SIMULATED on test worlds only; no threshold or cost was tuned on these worlds.",
             f"freeze_only: {FREEZE_ONLY_LABEL}.",
             "Pending-approval actions count as restrictions (worst case).",
-            "money_protected_paise sums protected_paise on decisions whose truth role is mule/collector/cash_out.",
+            "money_protected_paise sums, once per illicit account (truth role mule/collector/cash_out at "
+            "decision time), the maximum protected_paise of any single decision on that account while illicit; "
+            "it never sums over days.",
             "genuine_restriction_days sums restriction_days x restricted_share x persona weight on decisions "
             "whose truth role is genuine/victim; a wrong lien's 30 waiting days count here (N4).",
             "accounts_touched counts accounts with at least one action other than no_action.",
+            "illicit_accounts_total counts accounts with at least one decision while the truth role is "
+            "mule/collector/cash_out.",
+            "illicit_accounts_actioned counts illicit accounts given any action other than no_action.",
+            "genuine_accounts_actioned_restrictive counts genuine/victim accounts given a restrictive action "
+            "(hold, lien, suspend, debit hold or freeze).",
+            "genuine_accounts_warned_or_delayed counts genuine/victim accounts given a warning or a delay.",
             "decisions_by_action counts every decided account-day, including no_action.",
             "A decision with any action other than no_action blocks a re-decision while decided_at + expiry_days "
             "is after the snapshot time.",
@@ -952,8 +961,6 @@ def run_tradeoff(
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    outcomes_by_policy = {LEAST_HARM: least_harm_outcomes, FREEZE_ONLY: freeze_only_outcomes}
-    _write_chart(outcomes_by_policy, chart_path, worlds_used, worlds_available)
     return document
 
 
@@ -966,13 +973,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: Argument list, or None to read sys.argv.
 
     Returns:
-        0 when the JSON and chart were written.
+        0 when the JSON was written.
     """
     parser = argparse.ArgumentParser(description="SIMULATED least-harm vs freeze-only trade-off on test worlds")
     parser.add_argument("--datasets", nargs="+", required=True, help="test dataset folders to simulate")
     parser.add_argument("--truth-root", required=True, help="root folder holding one hidden-truth folder per run_id")
     parser.add_argument("--out", required=True, help="where to write tradeoff.json")
-    parser.add_argument("--chart", required=True, help="where to write tradeoff.png")
     parser.add_argument(
         "--amounts-dir",
         default=str(DEFAULT_AMOUNTS_DIR),
@@ -983,13 +989,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         [Path(item) for item in args.datasets],
         Path(args.truth_root),
         Path(args.out),
-        Path(args.chart),
         Path(args.amounts_dir),
     )
-    print(
-        f"wrote {args.out} and {args.chart}: SIMULATED on {document['worlds_used']} of "
-        f"{document['worlds_available']} test worlds"
-    )
+    print(f"wrote {args.out}: SIMULATED on {document['worlds_used']} of {document['worlds_available']} test worlds")
     return 0
 
 

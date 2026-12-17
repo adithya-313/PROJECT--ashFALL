@@ -12,6 +12,10 @@ What these tests check
     d) A dataset manifest whose split is not "test" is refused.
     e) A label arriving exactly at snapshot_time is ignored, so the outcome equals the no-label outcome.
     f) A fraud complaint naming a payment with no disputed amount raises ValueError, never zero.
+    g) (f) One mule delayed on five days counts protected money once (max 20,000, not 100,000).
+    h) (g) Two mules protected 20,000 and 50,000 count 70,000 together.
+    i) (h) A genuine account frozen counts restrictive; a genuine account only warned counts warned, not
+       restrictive.
 
 How to run
     py -3.12 -m pytest tests/unit/evaluation/test_level21_tradeoff.py -q -p no:cacheprovider
@@ -242,6 +246,73 @@ def test_missing_disputed_payment_raises_instead_of_zero() -> None:
     labels = {ACCOUNT_KEY: [_fraud_label("c1", DAY_ZERO - timedelta(days=1), "missing-payment")]}
 
     with pytest.raises(ValueError, match="no disputed amount"):
-        simulate_policy(
-            rows, labels, {}, _roles("genuine"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0)
-        )
+        simulate_policy(rows, labels, {}, _roles("genuine"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0))
+
+
+def test_one_mule_delayed_five_days_counts_protected_money_once() -> None:
+    """
+    (f) One mule account, balance 100,000 paise, short_payment_delay (20% protected = 20,000) on five
+    consecutive days: money_protected_paise is the maximum single-decision amount, 20,000, not 100,000.
+    """
+    rows = {ACCOUNT_KEY: [_row(DAY_ZERO + timedelta(days=offset), 0.95, 100_000, "person") for offset in range(5)]}
+
+    outcome = simulate_policy(rows, {}, {}, _roles("mule"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0))
+
+    assert outcome.decisions_by_action == {"short_payment_delay": 5}
+    assert outcome.money_protected_paise == 20_000
+    assert outcome.illicit_accounts_total == 1
+    assert outcome.illicit_accounts_actioned == 1
+
+
+def test_two_mules_count_their_max_protected_money_together() -> None:
+    """(g) Two mule accounts protected 20,000 and 50,000 paise count 70,000 paise together."""
+    rows = {
+        ("world-1", "acct-1"): [_row(DAY_ZERO, 0.95, 100_000, "person")],
+        ("world-1", "acct-2"): [_row(DAY_ZERO, 0.95, 250_000, "person")],
+    }
+
+    outcome = simulate_policy(rows, {}, {}, _roles("mule"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0))
+
+    assert outcome.money_protected_paise == 70_000
+    assert outcome.illicit_accounts_total == 2
+    assert outcome.illicit_accounts_actioned == 2
+
+
+def test_genuine_accounts_count_restrictive_and_warned_separately() -> None:
+    """
+    (h) A genuine account frozen counts as restrictive; a genuine shop only warned counts as warned or
+    delayed and not restrictive.
+
+    Freeze case: person, p=0.97, balance 5,000,000, three complaints, genuine role -> full_account_freeze.
+    Warning case: shop, p=0.05, balance 300,000, no complaints, genuine role -> pre_payment_warning.
+    """
+    freeze_key = ("world-1", "acct-frozen")
+    freeze_rows = {freeze_key: [_row(DAY_ZERO, 0.97, 5_000_000, "person")]}
+    freeze_labels = {
+        freeze_key: [
+            _fraud_label("c1", DAY_ZERO - timedelta(days=1), "pay-1"),
+            _fraud_label("c2", DAY_ZERO - timedelta(days=1), "pay-2"),
+            _fraud_label("c3", DAY_ZERO - timedelta(days=1), "pay-3"),
+        ]
+    }
+    freeze_disputed = {"c1": 100_000, "c2": 150_000, "c3": 50_000}
+
+    frozen = simulate_policy(
+        freeze_rows,
+        freeze_labels,
+        freeze_disputed,
+        _roles("genuine"),
+        _personas("unknown"),
+        COSTS,
+        Policy(LEAST_HARM, 1.0),
+    )
+    assert frozen.decisions_by_action == {"full_account_freeze": 1}
+    assert frozen.genuine_accounts_actioned_restrictive == 1
+    assert frozen.genuine_accounts_warned_or_delayed == 0
+
+    warn_key = ("world-1", "acct-warned")
+    warn_rows = {warn_key: [_row(DAY_ZERO, 0.05, 300_000, "shop")]}
+    warned = simulate_policy(warn_rows, {}, {}, _roles("genuine"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0))
+    assert warned.decisions_by_action == {"pre_payment_warning": 1}
+    assert warned.genuine_accounts_warned_or_delayed == 1
+    assert warned.genuine_accounts_actioned_restrictive == 0
