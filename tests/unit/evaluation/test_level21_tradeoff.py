@@ -95,7 +95,7 @@ def test_mule_with_two_complaints_is_protected_and_freeze_baseline_freezes() -> 
             _fraud_label("c2", DAY_ZERO - timedelta(days=1), "pay-2"),
         ]
     }
-    disputed = {"pay-1": 100_000, "pay-2": 100_000}
+    disputed = {"c1": 100_000, "c2": 100_000}
 
     least_harm = simulate_policy(
         rows, labels, disputed, _roles("mule"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0)
@@ -125,7 +125,7 @@ def test_genuine_shop_one_complaint_is_amount_scoped_and_weighted_by_persona() -
     """
     rows = {ACCOUNT_KEY: [_row(DAY_ZERO, 0.9, 1_000_000, "shop")]}
     labels = {ACCOUNT_KEY: [_fraud_label("c1", DAY_ZERO - timedelta(days=1), "pay-1")]}
-    disputed = {"pay-1": 500_000}
+    disputed = {"c1": 500_000}
 
     retiree = simulate_policy(
         rows, labels, disputed, _roles("genuine"), _personas("retiree"), COSTS, Policy(LEAST_HARM, 1.0)
@@ -155,7 +155,7 @@ def test_active_action_blocks_next_day_and_allows_after_expiry() -> None:
             _fraud_label("c2", DAY_ZERO - timedelta(days=1), "pay-2"),
         ]
     }
-    disputed = {"pay-1": 100_000, "pay-2": 100_000}
+    disputed = {"c1": 100_000, "c2": 100_000}
     rows = {
         ACCOUNT_KEY: [
             _row(DAY_ZERO, 0.95, 1_000_000, "person"),
@@ -213,7 +213,7 @@ def test_label_arriving_exactly_at_snapshot_time_is_ignored() -> None:
     """
     rows = {ACCOUNT_KEY: [_row(DAY_ZERO, 0.9, 1_000_000, "person")]}
     exact_label = {ACCOUNT_KEY: [_fraud_label("c1", DAY_ZERO, "pay-1")]}
-    disputed = {"pay-1": 500_000}
+    disputed = {"c1": 500_000}
 
     with_label = simulate_policy(
         rows, exact_label, disputed, _roles("genuine"), _personas("unknown"), COSTS, Policy(LEAST_HARM, 1.0)

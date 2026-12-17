@@ -271,8 +271,8 @@ def _complaints_for_day(
         ComplaintRef records in label order. A label that arrives exactly at snapshot_time is ignored.
 
     Side effects / errors:
-        Raises ValueError when a fraud complaint label names a payment id that is missing from the disputed
-        amounts mapping, so a missing amount is never treated as zero.
+        Raises ValueError when a fraud complaint label is missing from the disputed amounts mapping, so a
+        missing amount is never treated as zero.
     """
     complaints: list[ComplaintRef] = []
     for label in labels:
@@ -280,17 +280,12 @@ def _complaints_for_day(
             continue
         if label.arrival_time >= snapshot_time:
             continue
-        disputed_paise = 0
-        for payment_id in label.payment_ids:
-            if payment_id not in disputed_by_label:
-                raise ValueError(
-                    f"label {label.label_id!r} names payment {payment_id!r} that has no disputed amount"
-                )
-            disputed_paise += disputed_by_label[payment_id]
+        if label.label_id not in disputed_by_label:
+            raise ValueError(f"label {label.label_id!r} has no disputed amount")
         complaints.append(
             ComplaintRef(
                 complaint_id=label.label_id,
-                disputed_paise=disputed_paise,
+                disputed_paise=disputed_by_label[label.label_id],
                 police_screened=label.source == POLICE_SOURCE,
             )
         )
