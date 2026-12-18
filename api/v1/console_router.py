@@ -27,6 +27,10 @@ from api.v1 import console_explain
 from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
 from api.v1.console_models import (
     AccountResponse,
+    ActionDetail,
+    ActionList,
+    ActionStatus,
+    ApprovalList,
     BanksResponse,
     DecisionDetail,
     DecisionList,
@@ -38,9 +42,12 @@ from api.v1.console_models import (
 )
 from api.v1.console_service import (
     get_account_page,
+    get_action_detail,
     get_decision,
     get_model_page,
     get_overview,
+    list_actions,
+    list_approvals,
     list_decisions,
     require_known_bank,
 )
@@ -140,6 +147,62 @@ async def read_decision(bank_id: str, payment_id: str, request: Request) -> Deci
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await get_decision(scoped, bank_id, payment_id, request)
+
+
+@router.get("/{bank_id}/actions", response_model=ActionList)
+async def read_actions(
+    bank_id: str,
+    request: Request,
+    status: ActionStatus | None = Query(
+        None,
+        description="Return only actions with this stored status.",
+    ),
+    limit: int = Query(50, ge=1, le=200, description="How many action rows this page returns at most."),
+) -> ActionList:
+    """
+    Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the
+    decision's expected harm, the times in IST and whether an appeal is open.
+
+    Bounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status
+    filter keeps one of the five stored action statuses. Unknown bank -> 404.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await list_actions(scoped, bank_id, status, limit)
+
+
+@router.get("/{bank_id}/actions/{action_id}", response_model=ActionDetail)
+async def read_action_detail(bank_id: str, action_id: int, request: Request) -> ActionDetail:
+    """
+    Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its
+    appeals and its approval task (null when the action needs no analyst).
+
+    Everything is copied from the stored rows; nothing is recomputed. An action this bank did not write, or one
+    that does not exist, is a 404 action_not_found; an unknown bank is a 404 too.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await get_action_detail(scoped, bank_id, action_id)
+
+
+@router.get("/{bank_id}/approvals", response_model=ApprovalList)
+async def read_approvals(bank_id: str, request: Request) -> ApprovalList:
+    """
+    Returns the bank's open approval tasks oldest first, each with its action summary, the case's mule
+    probability and complaint count, and the lowest-harm usable alternative to the chosen action (null when
+    there is none).
+
+    Unknown bank -> 404.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await list_approvals(scoped, bank_id)
 
 
 @router.get("/{bank_id}/accounts/{account_id}", response_model=AccountResponse)
