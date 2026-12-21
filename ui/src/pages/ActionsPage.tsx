@@ -17,8 +17,8 @@ import {
   type ActionDetailResponse,
   type ActionListResponse,
 } from "@/api/engine/client";
-import { formatIstDateTime, formatRelative, formatRupees } from "@/lib/format";
-import { actionLabel, statusLabel } from "@/lib/actions";
+import { formatIstDateTime, formatRupees } from "@/lib/format";
+import { actionLabel, countExpiringSoon, expiryLabel, statusLabel } from "@/lib/actions";
 
 const TABS = ["candidates", "reasons", "appeal"] as const;
 type Tab = (typeof TABS)[number];
@@ -55,12 +55,7 @@ export function ActionsPage() {
   const activeCount = items.filter((item) => item.status === "active").length;
   const needsApprovalCount = items.filter((item) => item.status === "pending_approval").length;
   const appealsOpenCount = items.filter((item) => item.has_open_appeal).length;
-  const now = Date.now();
-  const expireSoonCount = items.filter((item) => {
-    if (item.status !== "active") return false;
-    const expires = Date.parse(item.expires_at);
-    return Number.isFinite(expires) && expires - now <= 24 * 60 * 60 * 1000 && expires >= now;
-  }).length;
+  const expireSoonCount = countExpiringSoon(items);
 
   const selected = items.find((item) => item.action_id === selectedId) ?? null;
 
@@ -117,12 +112,12 @@ export function ActionsPage() {
           <div className="max-h-[28rem] overflow-auto" data-testid="action-table-box">
             <table className="w-full table-fixed text-sm" data-testid="action-table">
               <colgroup>
-                <col className="w-[14%]" />
-                <col className="w-[22%]" />
-                <col className="w-[14%]" />
                 <col className="w-[16%]" />
-                <col className="w-[14%]" />
+                <col className="w-[15%]" />
+                <col className="w-[16%]" />
+                <col className="w-[16%]" />
                 <col className="w-[20%]" />
+                <col className="w-[17%]" />
               </colgroup>
               <thead className="sticky top-0 bg-panel">
                 <tr className="text-left text-muted">
@@ -146,21 +141,27 @@ export function ActionsPage() {
                       setSearchParams(next, { replace: true });
                     }}
                   >
-                    <td className="py-2 font-mono text-xs">{item.account_id}</td>
-                    <td className="py-2">{actionLabel(item.action)}</td>
-                    <td className="py-2">{formatRupees(item.amount_paise)}</td>
+                    <td className="py-2 pr-2 align-top font-mono text-xs">
+                      <div className="truncate" title={item.account_id}>
+                        {item.account_id}
+                      </div>
+                    </td>
+                    <td className="whitespace-normal break-words py-2 pr-2 align-top">{actionLabel(item.action)}</td>
+                    <td className="py-2 pr-2 align-top">{formatRupees(item.amount_paise)}</td>
                     <td
-                      className="py-2 text-ember"
+                      className="py-2 pr-2 align-top text-ember"
                       data-testid={item.action_id === selectedId ? "selected-expected-harm" : undefined}
                       data-value={item.action_id === selectedId ? item.expected_harm_paise : undefined}
                     >
                       {formatRupees(item.expected_harm_paise)}
                     </td>
-                    <td className="py-2">
-                      <span className={`rounded-full px-2 py-1 text-xs ${statusClass(item.status)}`}>{statusLabel(item.status)}</span>
+                    <td className="py-2 pr-2 align-top">
+                      <span className={`inline-block whitespace-nowrap rounded-full px-1 py-1 text-[11px] ${statusClass(item.status)}`}>
+                        {statusLabel(item.status)}
+                      </span>
                     </td>
-                    <td className="py-2 text-xs" data-testid="expires-cell">
-                      {formatRelative(item.expires_at, new Date())}
+                    <td className="py-2 pr-2 align-top text-xs" data-testid="expires-cell">
+                      {expiryLabel(item)}
                     </td>
                   </tr>
                 ))}
@@ -248,7 +249,7 @@ function ActionDetailPanel({
         <>
           <div className="space-y-1" data-testid="action-detail-header">
             <p className="text-xs text-muted">
-              {detail.account_id} · {formatIstDateTime(detail.decided_at)} · expires {formatRelative(detail.expires_at, new Date())}
+              {detail.account_id} · {formatIstDateTime(detail.decided_at)} · expires {expiryLabel(detail)}
             </p>
             <p className="text-lg font-semibold text-ink">
               {actionLabel(detail.action)} on {formatRupees(detail.amount_paise)}

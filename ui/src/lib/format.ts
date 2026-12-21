@@ -47,23 +47,23 @@ export function formatIstDateTime(iso: string): string {
 }
 
 /**
- * Formats the time between now and an expiry as a short relative phrase.
+ * Formats an ISO timestamp as a readable date in Indian Standard Time.
  *
- * @param expires The expiry timestamp, as an ISO string or a Date.
- * @param now The current time, as an ISO string or a Date.
- * @returns For example "in 29 d", "in 6 h" or "released 2 d ago".
+ * @param iso The ISO 8601 timestamp to format.
+ * @returns For example "9 Oct 2026".
  */
-export function formatRelative(expires: string | Date, now: string | Date): string {
-  const expiryDate = expires instanceof Date ? expires : new Date(expires);
-  const nowDate = now instanceof Date ? now : new Date(now);
-  const diffMs = expiryDate.getTime() - nowDate.getTime();
-  if (diffMs >= 0) {
-    const hours = Math.ceil(diffMs / (60 * 60 * 1000));
-    if (hours >= 24) {
-      return `in ${Math.floor(diffMs / (24 * 60 * 60 * 1000))} d`;
-    }
-    return `in ${Math.max(1, hours)} h`;
-  }
-  const days = Math.floor(-diffMs / (24 * 60 * 60 * 1000));
-  return `released ${Math.max(1, days)} d ago`;
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+export function formatIstDate(iso: string): string {
+  const date = new Date(iso);
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  const monthIndex = Number(part("month")) - 1;
+  return `${Number(part("day"))} ${MONTH_NAMES[monthIndex] ?? part("month")} ${part("year")}`;
 }

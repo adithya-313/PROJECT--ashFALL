@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import { groupLiensByDecision, segmentWidths } from "./actions";
-import { actionLabel, statusLabel } from "./actions";
+import { actionLabel, actionLengthDays, countExpiringSoon, expiryLabel, statusLabel } from "./actions";
 
 describe("groupLiensByDecision", () => {
   it("returns an empty list for no actions", () => {
@@ -31,6 +31,58 @@ describe("segmentWidths", () => {
     expect(widths.reduce((sum, width) => sum + width, 0)).toBe(100);
   });
 });
+describe("expiryLabel", () => {
+  it("shows the expiry date and a 30-day length for an active action", () => {
+    expect(
+      expiryLabel({
+        status: "active",
+        decided_at: "2026-09-09T06:30:00Z",
+        expires_at: "2026-10-09T06:30:00Z",
+        released_at: null,
+      }),
+    ).toBe("9 Oct 2026 · 30-day");
+  });
+
+  it("shows a 1-day length", () => {
+    expect(actionLengthDays("2026-09-09T06:30:00Z", "2026-09-10T06:30:00Z")).toBe(1);
+    expect(
+      expiryLabel({
+        status: "active",
+        decided_at: "2026-09-09T06:30:00Z",
+        expires_at: "2026-09-10T06:30:00Z",
+        released_at: null,
+      }),
+    ).toBe("10 Sep 2026 · 1-day");
+  });
+
+  it("shows the released date for a released row", () => {
+    expect(
+      expiryLabel({
+        status: "released",
+        decided_at: "2026-09-01T06:30:00Z",
+        expires_at: "2026-10-01T06:30:00Z",
+        released_at: "2026-09-18T06:30:00Z",
+      }),
+    ).toBe("released 18 Sep 2026");
+  });
+});
+
+describe("countExpiringSoon", () => {
+  it("counts active actions within 24 h after the newest decided_at only", () => {
+    const rows = [
+      { status: "active", decided_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-01T12:00:00Z", released_at: null },
+      { status: "active", decided_at: "2026-09-30T00:00:00Z", expires_at: "2026-10-02T00:00:00Z", released_at: null },
+      { status: "active", decided_at: "2026-09-29T00:00:00Z", expires_at: "2026-10-02T01:00:00Z", released_at: null },
+      { status: "released", decided_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-01T06:00:00Z", released_at: "2026-10-01T07:00:00Z" },
+    ];
+    expect(countExpiringSoon(rows)).toBe(2);
+  });
+
+  it("returns zero when the list is empty", () => {
+    expect(countExpiringSoon([])).toBe(0);
+  });
+});
+
 describe("actionLabel", () => {
   it("maps every action key to its mockup label", () => {
     expect(actionLabel("no_action")).toBe("No action");

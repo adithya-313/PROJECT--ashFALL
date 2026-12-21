@@ -70,11 +70,14 @@ test("approvals screen shows open approval tasks", async ({ page }) => {
 test("stacked liens show two segments with different complaints", async ({ page }) => {
   await page.goto("/engine/approvals?bank=bank_0");
   const segments = page.getByTestId("bar-segment");
+  await expect(page.getByTestId("liens-content")).toHaveAttribute("data-detail-ready", "true", { timeout: 30_000 });
   const count = await segments.count();
   if (count < 2) {
     throw new Error(`expected at least two lien segments, found ${count}`);
   }
-  await expect(page.getByTestId("liens-panel")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("lien-table")).toBeVisible();
+  await expect(page.getByTestId("lien-table").locator("th", { hasText: "Disputed" })).toHaveCount(0);
+  await expect(page.getByTestId("bar-legend").locator("li")).toHaveCount(count);
   const lienPanel = page.getByTestId("liens-panel");
   const path = join(SCREENSHOT_DIR, "stacked-liens.png");
   await lienPanel.screenshot({ path });

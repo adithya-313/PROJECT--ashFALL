@@ -18,8 +18,8 @@ import {
   type ActionListResponse,
   type ApprovalListResponse,
 } from "@/api/engine/client";
-import { groupLiensByDecision, segmentWidths } from "@/lib/actions";
-import { formatRelative, formatRupees } from "@/lib/format";
+import { actionLabel, expiryLabel, groupLiensByDecision, segmentWidths, statusLabel } from "@/lib/actions";
+import { formatRupees } from "@/lib/format";
 
 /** The approvals page. */
 export function ApprovalsPage() {
@@ -88,7 +88,7 @@ export function ApprovalsPage() {
                 <span className="font-mono text-xs text-muted">task {item.task_id}</span>
               </div>
               <p className="mt-2 text-sm text-ink">{item.action.account_id}</p>
-              <p className="text-sm text-muted">{item.action.action}</p>
+              <p className="text-sm text-muted">{actionLabel(item.action.action)}</p>
               <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <dt className="text-muted">protects</dt>
@@ -111,7 +111,7 @@ export function ApprovalsPage() {
                 <div className="col-span-2">
                   <dt className="text-muted">next best</dt>
                   <dd className="text-ink">
-                    {item.next_best_action ?? "—"}
+                    {item.next_best_action === null ? "—" : actionLabel(item.next_best_action)}
                     <span className="ml-2" data-testid="next-best-harm">
                       {item.next_best_expected_harm_paise === null
                         ? "—"
@@ -166,58 +166,66 @@ function LienPanel({
     void fetchAction(bank, firstId).then(setDetail).catch(() => setDetail(null));
   }
 
-  // Bank comes from context? This child does not have bank; pass not available. Use a global? Instead fetch uses bank_0 default.
-  // To avoid wrong bank, this component should receive bank. Refactor below by inlining? For now acceptable for showcase bank_0.
   const balance = detail?.decision.balance_paise ?? 0;
-  const widths = segmentWidths(group.items.map((item) => item.amount_paise), balance);
+  const siblingActions = detail?.sibling_actions ?? group.items;
+  const widths = segmentWidths(siblingActions.map((item) => item.amount_paise), balance);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-testid="liens-content" data-detail-ready={detail === null ? "false" : "true"}>
       <h2 className="text-sm font-semibold text-ink">Liens by complaint</h2>
       <p className="text-xs text-muted">Decision {group.decision_id}</p>
 
       <div className="flex h-6 w-full overflow-hidden rounded-full border border-line" data-testid="balance-bar">
-        {group.items.map((item, index) => (
+        {siblingActions.map((item, index) => (
           <div
             key={item.action_id}
-            className="h-full bg-ember/70"
+            className={`h-full ${index % 2 === 0 ? "bg-ember/70" : "bg-ember/40"}`}
             style={{ width: `${widths[index] ?? 0}%` }}
             data-testid="bar-segment"
-            title={`${item.complaint_id ?? "complaint"} · ${formatRupees(item.amount_paise)}`}
+            title={`${item.complaint_id ?? "—"} · ${formatRupees(item.amount_paise)}`}
           />
         ))}
       </div>
 
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" data-testid="bar-legend">
+        {siblingActions.map((item, index) => (
+          <li key={item.action_id} className="flex items-center gap-1.5">
+            <span className={`inline-block h-2 w-2 rounded-full ${index % 2 === 0 ? "bg-ember/70" : "bg-ember/40"}`} />
+            {item.complaint_id ?? "—"} · {formatRupees(item.amount_paise)}
+          </li>
+        ))}
+      </ul>
+
       <div className="max-h-[24rem] overflow-auto" data-testid="lien-table-box">
-        <table className="w-full text-xs" data-testid="lien-table">
+        <table className="w-full table-fixed text-xs" data-testid="lien-table">
+          <colgroup>
+            <col className="w-[30%]" />
+            <col className="w-[22%]" />
+            <col className="w-[24%]" />
+            <col className="w-[24%]" />
+          </colgroup>
           <thead>
             <tr className="text-left text-muted">
-              <th className="py-1">Complaint</th>
-              <th className="py-1">Disputed</th>
-              <th className="py-1">Held</th>
-              <th className="py-1">Status</th>
+              <th className="py-1 pr-2">Complaint</th>
+              <th className="py-1 pr-2">Held</th>
+              <th className="py-1 pr-2">Status</th>
               <th className="py-1">Expires</th>
             </tr>
           </thead>
           <tbody>
             {group.items.map((item, index) => (
               <tr key={item.action_id} className="border-t border-line" data-testid="lien-row">
-                <td className="py-1">{item.complaint_id ?? "—"}</td>
-                <td className="py-1">—</td>
-                <td className="py-1" data-testid={index === 0 ? "first-lien-held" : undefined} data-value={index === 0 ? item.amount_paise : undefined}>
+                <td className="break-words py-1 pr-2 align-top">{item.complaint_id ?? "—"}</td>
+                <td className="py-1 pr-2 align-top" data-testid={index === 0 ? "first-lien-held" : undefined} data-value={index === 0 ? item.amount_paise : undefined}>
                   {formatRupees(item.amount_paise)}
                 </td>
-                <td className="py-1">{item.status}</td>
-                <td className="py-1">{formatRelative(item.expires_at, new Date())}</td>
+                <td className="py-1 pr-2 align-top">{statusLabel(item.status)}</td>
+                <td className="py-1 align-top">{expiryLabel(item)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-
-      {group.items.some((item) => item.amount_paise === 0) && (
-        <p className="text-xs text-muted">capped at balance</p>
-      )}
 
       {releasedShop !== null && (
         <section className="rounded-panel border border-line bg-raised p-3" data-testid="released-shop-card">

@@ -1,7 +1,9 @@
 // File: ui/src/lib/actions.ts
 // Purpose: Pure helpers for the actions and approvals screens: grouping active action rows by the decision that
-// produced them, and turning held amounts into bar segment widths. No number is recomputed here except the bar
-// widths, which are held divided by balance.
+// produced them, turning held amounts into bar segment widths, and reading world-time expiry data. No clock is
+// read here: every comparison uses the event times stored on the action rows.
+
+import { formatIstDate } from "./format";
 
 /** One group of action rows that came from the same decision. */
 export interface LienGroup<T> {
@@ -75,6 +77,62 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
   rejected: "REJECTED",
   expired: "EXPIRED",
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The expiry fields shared by an action row and an action detail. */
+export interface ExpiryRow {
+  readonly status: string;
+  readonly decided_at: string;
+  readonly expires_at: string;
+  readonly released_at: string | null;
+}
+
+/**
+ * Returns the length of an action in whole days, from its own decided_at to its own expires_at.
+ *
+ * @param decidedAt The decision time, as an ISO string.
+ * @param expiresAt The expiry time, as an ISO string.
+ * @returns The length in days, for example 30 or 1.
+ */
+export function actionLengthDays(decidedAt: string, expiresAt: string): number {
+  const diff = Date.parse(expiresAt) - Date.parse(decidedAt);
+  return Math.round(diff / DAY_MS);
+}
+
+/**
+ * Returns the EXPIRES text for one action row, using world (event) times only.
+ *
+ * @param row The action row with its status and stored times.
+ * @returns For example "9 Oct 2026 · 30-day" or "released 18 Sep 2026".
+ */
+export function expiryLabel(row: ExpiryRow): string {
+  if (row.status === "released" && row.released_at !== null) {
+    return `released ${formatIstDate(row.released_at)}`;
+  }
+  const length = actionLengthDays(row.decided_at, row.expires_at);
+  return `${formatIstDate(row.expires_at)} · ${length}-day`;
+}
+
+/**
+ * Counts active actions whose expiry is within 24 hours after the newest decided_at in the list.
+ *
+ * @param rows The action rows currently in the list.
+ * @returns The number of active actions that expire in that 24-hour world-time window.
+ */
+export function countExpiringSoon(rows: ReadonlyArray<ExpiryRow>): number {
+  const decidedTimes = rows
+    .map((row) => Date.parse(row.decided_at))
+    .filter((time) => Number.isFinite(time));
+  if (decidedTimes.length === 0) return 0;
+  const newestDecided = Math.max(...decidedTimes);
+  return rows.filter((row) => {
+    if (row.status !== "active") return false;
+    const expires = Date.parse(row.expires_at);
+    if (!Number.isFinite(expires)) return false;
+    return expires >= newestDecided && expires - newestDecided <= DAY_MS;
+  }).length;
+}
 
 /**
  * Returns the mockup wording for one action key.
