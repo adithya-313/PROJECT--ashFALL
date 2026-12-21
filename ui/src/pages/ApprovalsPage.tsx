@@ -19,7 +19,7 @@ import {
   type ApprovalListResponse,
 } from "@/api/engine/client";
 import { groupLiensByDecision, segmentWidths } from "@/lib/actions";
-import { formatRupees } from "@/lib/format";
+import { formatRelative, formatRupees } from "@/lib/format";
 
 /** The approvals page. */
 export function ApprovalsPage() {
@@ -112,15 +112,12 @@ export function ApprovalsPage() {
                   <dt className="text-muted">next best</dt>
                   <dd className="text-ink">
                     {item.next_best_action ?? "—"}
-                    {item.next_best_expected_harm_paise === null
-                      ? ""
-                      : ` (${formatRupees(item.next_best_expected_harm_paise)})`}
+                    <span className="ml-2" data-testid="next-best-harm">
+                      {item.next_best_expected_harm_paise === null
+                        ? "—"
+                        : formatRupees(item.next_best_expected_harm_paise)}
+                    </span>
                   </dd>
-                  <span className="ml-2" data-testid="next-best-harm">
-                    {item.next_best_expected_harm_paise === null
-                      ? "—"
-                      : formatRupees(item.next_best_expected_harm_paise)}
-                  </span>
                 </div>
               </dl>
               <div className="mt-4 flex gap-2">
@@ -186,6 +183,7 @@ function LienPanel({
             className="h-full bg-ember/70"
             style={{ width: `${widths[index] ?? 0}%` }}
             data-testid="bar-segment"
+            title={`${item.complaint_id ?? "complaint"} · ${formatRupees(item.amount_paise)}`}
           />
         ))}
       </div>
@@ -195,6 +193,7 @@ function LienPanel({
           <thead>
             <tr className="text-left text-muted">
               <th className="py-1">Complaint</th>
+              <th className="py-1">Disputed</th>
               <th className="py-1">Held</th>
               <th className="py-1">Status</th>
               <th className="py-1">Expires</th>
@@ -204,16 +203,21 @@ function LienPanel({
             {group.items.map((item, index) => (
               <tr key={item.action_id} className="border-t border-line" data-testid="lien-row">
                 <td className="py-1">{item.complaint_id ?? "—"}</td>
+                <td className="py-1">—</td>
                 <td className="py-1" data-testid={index === 0 ? "first-lien-held" : undefined} data-value={index === 0 ? item.amount_paise : undefined}>
                   {formatRupees(item.amount_paise)}
                 </td>
                 <td className="py-1">{item.status}</td>
-                <td className="py-1">{item.expires_at}</td>
+                <td className="py-1">{formatRelative(item.expires_at, new Date())}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {group.items.some((item) => item.amount_paise === 0) && (
+        <p className="text-xs text-muted">capped at balance</p>
+      )}
 
       {releasedShop !== null && (
         <section className="rounded-panel border border-line bg-raised p-3" data-testid="released-shop-card">

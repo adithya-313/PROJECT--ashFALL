@@ -57,3 +57,51 @@ export function lienSegmentWidths(
 ): number[] {
   return segmentWidths(heldPaise, balancePaise);
 }
+const ACTION_LABELS: Readonly<Record<string, string>> = {
+  no_action: "No action",
+  pre_payment_warning: "Pre-payment warning",
+  short_payment_delay: "Short payment delay",
+  hold_reported_amount: "Hold reported amount",
+  lien_on_disputed_amount: "Lien on disputed amount",
+  suspend_digital_services: "Suspend digital services",
+  temporary_debit_hold_rbi_draft: "Temporary debit hold (RBI draft)",
+  full_account_freeze: "Full account freeze",
+};
+
+const STATUS_LABELS: Readonly<Record<string, string>> = {
+  active: "ACTIVE",
+  pending_approval: "NEEDS APPROVAL",
+  released: "RELEASED",
+  rejected: "REJECTED",
+  expired: "EXPIRED",
+};
+
+/**
+ * Returns the mockup wording for one action key.
+ *
+ * @param action The action key from the console API.
+ * @returns The plain-English label, for example "Lien on disputed amount".
+ * @throws Error when the key is not one of the known actions.
+ */
+export function actionLabel(action: string): string {
+  const label = ACTION_LABELS[action];
+  if (label === undefined) {
+    throw new Error(`unknown action key: ${action}`);
+  }
+  return label;
+}
+
+/**
+ * Returns the mockup wording for one action status.
+ *
+ * @param status The status key from the console API.
+ * @returns The uppercase label, for example "NEEDS APPROVAL".
+ * @throws Error when the key is not one of the known statuses.
+ */
+export function statusLabel(status: string): string {
+  const label = STATUS_LABELS[status];
+  if (label === undefined) {
+    throw new Error(`unknown status key: ${status}`);
+  }
+  return label;
+}

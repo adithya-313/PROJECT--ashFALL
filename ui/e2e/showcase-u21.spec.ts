@@ -45,6 +45,14 @@ test("actions screen shows the seeded cases", async ({ page }) => {
   if (!(count > 0)) {
     throw new Error(`the actions screen listed ${count} rows`);
   }
+  const rows = page.getByTestId("action-row");
+  const rowCount = await rows.count();
+  for (let i = 0; i < rowCount; i += 1) {
+    await expect(rows.nth(i).getByTestId("expires-cell")).toBeVisible();
+  }
+  await page.getByRole("tab", { name: "Reasons" }).click();
+  await expect(page.getByTestId("reasons-list")).toBeVisible();
+  await expect(page.getByTestId("reasons-list").locator("li")).not.toHaveCount(0);
   await saveScreenshot(page, "actions-seeded");
 });
 
@@ -66,7 +74,7 @@ test("stacked liens show two segments with different complaints", async ({ page 
   if (count < 2) {
     throw new Error(`expected at least two lien segments, found ${count}`);
   }
-  await expect(page.getByTestId("first-lien-held")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("lien-row").first()).toBeVisible({ timeout: 30_000 });
   await saveScreenshot(page, "stacked-liens");
 });
 

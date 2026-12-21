@@ -26,3 +26,44 @@ export function formatRupees(paise: number): string {
 export function formatMilliseconds(milliseconds: number): string {
   return `${milliseconds.toFixed(1)} ms`;
 }
+
+/**
+ * Formats an ISO timestamp as a readable date and time in Indian Standard Time.
+ *
+ * @param iso The ISO 8601 timestamp to format.
+ * @returns For example "10 Sep 2026, 17:30 IST".
+ */
+export function formatIstDateTime(iso: string): string {
+  const date = new Date(iso);
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date) + " IST";
+}
+
+/**
+ * Formats the time between now and an expiry as a short relative phrase.
+ *
+ * @param expires The expiry timestamp, as an ISO string or a Date.
+ * @param now The current time, as an ISO string or a Date.
+ * @returns For example "in 29 d", "in 6 h" or "released 2 d ago".
+ */
+export function formatRelative(expires: string | Date, now: string | Date): string {
+  const expiryDate = expires instanceof Date ? expires : new Date(expires);
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const diffMs = expiryDate.getTime() - nowDate.getTime();
+  if (diffMs >= 0) {
+    const hours = Math.ceil(diffMs / (60 * 60 * 1000));
+    if (hours >= 24) {
+      return `in ${Math.floor(diffMs / (24 * 60 * 60 * 1000))} d`;
+    }
+    return `in ${Math.max(1, hours)} h`;
+  }
+  const days = Math.floor(-diffMs / (24 * 60 * 60 * 1000));
+  return `released ${Math.max(1, days)} d ago`;
+}

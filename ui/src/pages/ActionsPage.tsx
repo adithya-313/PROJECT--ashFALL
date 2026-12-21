@@ -17,16 +17,16 @@ import {
   type ActionDetailResponse,
   type ActionListResponse,
 } from "@/api/engine/client";
-import { formatRupees } from "@/lib/format";
+import { formatIstDateTime, formatRelative, formatRupees } from "@/lib/format";
+import { actionLabel, statusLabel } from "@/lib/actions";
 
 const TABS = ["candidates", "reasons", "appeal"] as const;
 type Tab = (typeof TABS)[number];
 
 function statusClass(status: string): string {
-  if (status === "active") return "bg-ember/10 text-ember";
-  if (status === "pending_approval") return "bg-amber/10 text-amber";
-  if (status === "released") return "bg-blue/10 text-blue";
-  return "bg-raised text-muted";
+  if (status === "active") return "border border-blue text-[#9CC2FF]";
+  if (status === "pending_approval") return "border border-amber text-amber";
+  return "border border-line text-muted";
 }
 
 /** The actions page. */
@@ -115,7 +115,15 @@ export function ActionsPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_560px]">
         <section className="rounded-panel border border-line bg-panel p-4">
           <div className="max-h-[28rem] overflow-auto" data-testid="action-table-box">
-            <table className="w-full text-sm" data-testid="action-table">
+            <table className="w-full table-fixed text-sm" data-testid="action-table">
+              <colgroup>
+                <col className="w-[14%]" />
+                <col className="w-[22%]" />
+                <col className="w-[14%]" />
+                <col className="w-[16%]" />
+                <col className="w-[14%]" />
+                <col className="w-[20%]" />
+              </colgroup>
               <thead className="sticky top-0 bg-panel">
                 <tr className="text-left text-muted">
                   <th className="py-2">Account</th>
@@ -139,19 +147,21 @@ export function ActionsPage() {
                     }}
                   >
                     <td className="py-2 font-mono text-xs">{item.account_id}</td>
-                    <td className="py-2">{item.action}</td>
+                    <td className="py-2">{actionLabel(item.action)}</td>
                     <td className="py-2">{formatRupees(item.amount_paise)}</td>
                     <td
-                      className="py-2"
+                      className="py-2 text-ember"
                       data-testid={item.action_id === selectedId ? "selected-expected-harm" : undefined}
                       data-value={item.action_id === selectedId ? item.expected_harm_paise : undefined}
                     >
                       {formatRupees(item.expected_harm_paise)}
                     </td>
                     <td className="py-2">
-                      <span className={`rounded-full px-2 py-1 text-xs ${statusClass(item.status)}`}>{item.status}</span>
+                      <span className={`rounded-full px-2 py-1 text-xs ${statusClass(item.status)}`}>{statusLabel(item.status)}</span>
                     </td>
-                    <td className="py-2 text-xs">{item.expires_at}</td>
+                    <td className="py-2 text-xs" data-testid="expires-cell">
+                      {formatRelative(item.expires_at, new Date())}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -236,33 +246,54 @@ function ActionDetailPanel({
         <p className="text-sm text-muted">Loading action detail…</p>
       ) : (
         <>
+          <div className="space-y-1" data-testid="action-detail-header">
+            <p className="text-xs text-muted">
+              {detail.account_id} · {formatIstDateTime(detail.decided_at)} · expires {formatRelative(detail.expires_at, new Date())}
+            </p>
+            <p className="text-lg font-semibold text-ink">
+              {actionLabel(detail.action)} on {formatRupees(detail.amount_paise)}
+              <span className="ml-2 text-sm font-normal text-muted">of a {formatRupees(detail.decision.balance_paise)} balance</span>
+            </p>
+            <p className="text-xs text-muted">
+              mule chance {(detail.decision.mule_probability * 100).toFixed(1)}% · {detail.decision.complaint_ids.length} complaints · {detail.account_type}
+            </p>
+          </div>
+
           {tab === "candidates" && (
             <div className="overflow-auto" data-testid="candidates-table-box">
               <table className="w-full text-xs" data-testid="candidates-table">
                 <thead>
                   <tr className="text-left text-muted">
                     <th className="py-1">Action</th>
-                    <th className="py-1">Expected harm</th>
-                    <th className="py-1">Precondition</th>
-                    <th className="py-1">Unmet reason</th>
+                    <th className="py-1">Legally allowed?</th>
+                    <th className="py-1">Protects</th>
+                    <th className="py-1">Harm</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(detail.decision?.candidates ?? []).map((candidate) => {
                     const chosen = candidate.action === detail?.decision?.chosen_action;
                     const unmet = !candidate.precondition_met;
+                    const allowed = chosen
+                      ? "yes · chosen, lowest harm"
+                      : candidate.precondition_met
+                        ? "yes"
+                        : `no · ${candidate.unmet_reason ?? "unmet"}`;
                     return (
                       <tr
                         key={candidate.action}
                         data-testid="candidate-row"
                         className={`border-t border-line ${chosen ? "bg-ember/10" : ""} ${unmet ? "text-muted opacity-60" : ""}`}
                       >
-                        <td className="py-1">{candidate.action}</td>
-                        <td className="py-1" data-testid={chosen ? "chosen-candidate-harm" : undefined}>
+                        <td className="py-1">{actionLabel(candidate.action)}</td>
+                        <td className="py-1">{allowed}</td>
+                        <td className="py-1">{formatRupees(candidate.protected_paise)}</td>
+                        <td
+                          className={`py-1 ${chosen ? "text-ember font-semibold" : ""}`}
+                          data-testid={chosen ? "chosen-candidate-harm" : undefined}
+                        >
                           {formatRupees(candidate.expected_harm_paise)}
                         </td>
-                        <td className="py-1">{candidate.precondition_met ? "met" : "unmet"}</td>
-                        <td className="py-1">{candidate.unmet_reason ?? "—"}</td>
                       </tr>
                     );
                   })}
@@ -290,7 +321,7 @@ function ActionDetailPanel({
                     <li key={appeal.appeal_id} className="rounded-panel border border-line bg-raised p-3">
                       <p className="font-mono text-xs text-muted">appeal {appeal.appeal_id} · {appeal.status}</p>
                       <p className="mt-1 text-ink">{appeal.reason}</p>
-                      <p className="mt-1 text-xs text-muted">opened {appeal.opened_at}</p>
+                      <p className="mt-1 text-xs text-muted">opened {formatIstDateTime(appeal.opened_at)}</p>
                     </li>
                   ))}
                 </ul>

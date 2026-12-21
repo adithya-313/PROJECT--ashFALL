@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import os
@@ -221,9 +222,12 @@ async def _live() -> dict[str, Any]:
     await _ensure_testbed_api()
 
     # Seed the five constructed cases so the console has real action rows.
+    # Each case runs on its own account so the actions screen shows five distinct accounts.
     connection = await _db()
     try:
-        for _name, case, _expected_action, _expected_harm in l21.constructed_cases():
+        for index, (_name, case, _expected_action, _expected_harm) in enumerate(l21.constructed_cases()):
+            if _name != "Mohan":
+                case = dataclasses.replace(case, account_id=f"acc_person_{index + 2:06d}")
             choice = choose_action(case, l21.COSTS)
             await save_action_choice(connection, "run-l21u-showcase", case, choice, l21.DECIDED_AT, l21.COSTS_SHA256)
     finally:
@@ -365,6 +369,10 @@ async def _full_u1() -> CheckOutcome:
     actions = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/actions", {"limit": 200})
     if len(actions["items"]) < 5:
         raise ValueError(f"expected at least 5 action rows, got {len(actions['items'])}")
+    for directory in (SCREENSHOT_DIR, PLAYWRIGHT_SCREENSHOT_DIR):
+        if directory.is_dir():
+            for path in directory.glob("*.png"):
+                path.unlink()
     _ensure_ui_build()
     browser = _run_playwright("actions", "actions screen shows the seeded cases", {})
     screenshots = _hash_screenshots()

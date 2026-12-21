@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatMilliseconds, formatRupees } from "@/lib/format";
+import { formatRelative } from "@/lib/format";
 
 describe("formatRupees", () => {
   it("groups rupees the Indian way and keeps two decimals", () => {
@@ -27,5 +28,20 @@ describe("formatMilliseconds", () => {
 
   it("always shows the decimal, even for a whole number", () => {
     expect(formatMilliseconds(2)).toBe("2.0 ms");
+  });
+});
+
+
+describe("formatRelative", () => {
+  it("shows days for a future expiry at least one day away", () => {
+    expect(formatRelative("2026-09-20T12:00:00Z", "2026-09-10T12:00:00Z")).toBe("in 10 d");
+  });
+
+  it("shows hours for a future expiry under one day", () => {
+    expect(formatRelative("2026-09-10T18:00:00Z", "2026-09-10T12:00:00Z")).toBe("in 6 h");
+  });
+
+  it("shows a released phrase for a past expiry", () => {
+    expect(formatRelative("2026-09-08T12:00:00Z", "2026-09-10T12:00:00Z")).toBe("released 2 d ago");
   });
 });
