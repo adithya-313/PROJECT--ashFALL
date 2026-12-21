@@ -48,6 +48,22 @@ export const ROUTES: readonly AppRoute[] = [
     api: "engine",
   },
   {
+    id: "engine-actions",
+    path: "/engine/actions",
+    label: "Actions",
+    description: "The bank's action rows, appeals and approval tasks.",
+    keywords: ["actions", "appeals", "approvals", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-approvals",
+    path: "/engine/approvals",
+    label: "Approvals",
+    description: "Open approval tasks and liens by complaint.",
+    keywords: ["approvals", "liens", "complaints", "engine"],
+    api: "engine",
+  },
+  {
     id: "testbed-experiment",
     path: "/testbed/experiment",
     label: "Experiment",
