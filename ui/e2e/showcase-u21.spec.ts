@@ -74,8 +74,10 @@ test("stacked liens show two segments with different complaints", async ({ page 
   if (count < 2) {
     throw new Error(`expected at least two lien segments, found ${count}`);
   }
-  await expect(page.getByTestId("lien-row").first()).toBeVisible({ timeout: 30_000 });
-  await saveScreenshot(page, "stacked-liens");
+  await expect(page.getByTestId("liens-panel")).toBeVisible({ timeout: 30_000 });
+  const lienPanel = page.getByTestId("liens-panel");
+  const path = join(SCREENSHOT_DIR, "stacked-liens.png");
+  await lienPanel.screenshot({ path });
 });
 
 test("actions and approvals values match the API", async ({ page }) => {
