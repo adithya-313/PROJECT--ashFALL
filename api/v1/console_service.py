@@ -1128,7 +1128,10 @@ def next_best_candidate(candidates: list[Candidate], chosen_action: str) -> Cand
         The usable candidate other than the chosen action with the lowest expected_harm_paise, or None when the
         stored list has no such candidate.
     """
-    usable = [candidate for candidate in candidates if candidate.precondition_met and candidate.action != chosen_action]
+    usable: list[Candidate] = []
+    for candidate in candidates:
+        if candidate.precondition_met and candidate.action != chosen_action:
+            usable.append(candidate)
     if not usable:
         return None
     return min(usable, key=lambda candidate: candidate.expected_harm_paise)

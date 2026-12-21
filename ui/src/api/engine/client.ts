@@ -32,6 +32,21 @@ export type DecisionDetailResponse = JsonBody<
 /** One bank's overview. */
 export type OverviewResponse = JsonBody<paths["/v1/console/{bank_id}/overview"]["get"]["responses"][200]>;
 
+/** A page of actions returned by GET /v1/console/{bank_id}/actions. */
+export type ActionListResponse = JsonBody<
+  paths["/v1/console/{bank_id}/actions"]["get"]["responses"][200]
+>;
+
+/** One action's detail returned by GET /v1/console/{bank_id}/actions/{action_id}. */
+export type ActionDetailResponse = JsonBody<
+  paths["/v1/console/{bank_id}/actions/{action_id}"]["get"]["responses"][200]
+>;
+
+/** The open approval tasks returned by GET /v1/console/{bank_id}/approvals. */
+export type ApprovalListResponse = JsonBody<
+  paths["/v1/console/{bank_id}/approvals"]["get"]["responses"][200]
+>;
+
 /** A what-if response. */
 export type WhatIfResponse = JsonBody<
   paths["/v1/console/{bank_id}/decisions/{payment_id}/what-if"]["post"]["responses"][200]
@@ -175,6 +190,46 @@ export function fetchAccount(
 ): Promise<AccountResponse> {
   return getJson<AccountResponse>(
     `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/accounts/${encodeURIComponent(accountId)}`,
+    signal,
+  );
+}
+
+/** Reads one bank's action rows, newest decided first. */
+export function fetchActions(
+  bankId: string,
+  options?: { status?: string; limit?: number },
+  signal?: AbortSignal,
+): Promise<ActionListResponse> {
+  const params = new URLSearchParams();
+  if (options?.status !== undefined) {
+    params.set("status", options.status);
+  }
+  if (options?.limit !== undefined) {
+    params.set("limit", String(options.limit));
+  }
+  const query = params.toString();
+  return getJson<ActionListResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/actions${query === "" ? "" : `?${query}`}`,
+    signal,
+  );
+}
+
+/** Reads one action row with its stored decision snapshot. */
+export function fetchAction(
+  bankId: string,
+  actionId: number,
+  signal?: AbortSignal,
+): Promise<ActionDetailResponse> {
+  return getJson<ActionDetailResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/actions/${encodeURIComponent(String(actionId))}`,
+    signal,
+  );
+}
+
+/** Reads one bank's open approval tasks, oldest first. */
+export function fetchApprovals(bankId: string, signal?: AbortSignal): Promise<ApprovalListResponse> {
+  return getJson<ApprovalListResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/approvals`,
     signal,
   );
 }
