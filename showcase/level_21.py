@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from showcase import level_21_checks as c
+from showcase import level_21_u as u
 from showcase.framework import CheckDefinition
 from showcase.isolation import get_showcase_database_url
 from showcase.preconditions import check_database
@@ -130,4 +131,9 @@ def get_checks(quick: bool) -> list[CheckDefinition]:
             "decisions/action_store.py, world/action_replay.py, decisions/action_chooser.py, "
             "config/decision_costs.yaml",
         ),
+        CheckDefinition("21u-1 normal", "normal", "Seeded cases visible on /engine/actions with reasons tab and expiry.", u.check_u_1, "Missing rows.", "showcase/level_21_u.py", part="u"),
+        CheckDefinition("21u-2 consistency", "consistency", "Named values equal the API response.", u.check_u_2, "Mismatch.", "showcase/level_21_u.py", part="u"),
+        CheckDefinition("21u-3 edge", "edge", "Stacked liens two segments; freeze approval only; empty and large state.", u.check_u_3, "Mismatch.", "showcase/level_21_u.py", part="u"),
+        CheckDefinition("21u-4 negative", "negative", "API stopped shows Unavailable.", u.check_u_4, "Leak.", "showcase/level_21_u.py", part="u"),
+        CheckDefinition("21u-5 gates", "normal", "Gates pass.", u.check_u_5, "Gate failure.", "showcase/level_21_u.py", part="u"),
     ]

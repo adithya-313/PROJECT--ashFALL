@@ -104,7 +104,7 @@ export function ApprovalsPage() {
                 </div>
                 <div>
                   <dt className="text-muted">expected harm</dt>
-                  <dd className="text-ink" data-testid="task-expected-harm">
+                  <dd className="text-ink" data-testid="task-expected-harm" data-value={item.action.expected_harm_paise}>
                     {formatRupees(item.action.expected_harm_paise)}
                   </dd>
                 </div>
@@ -116,7 +116,7 @@ export function ApprovalsPage() {
                       ? ""
                       : ` (${formatRupees(item.next_best_expected_harm_paise)})`}
                   </dd>
-                  <dd className="hidden" data-testid="next-best-harm">
+                  <dd className="hidden" data-testid="next-best-harm" data-value={item.next_best_expected_harm_paise ?? ""}>
                     {item.next_best_expected_harm_paise === null
                       ? "—"
                       : formatRupees(item.next_best_expected_harm_paise)}
@@ -204,7 +204,7 @@ function LienPanel({
             {group.items.map((item, index) => (
               <tr key={item.action_id} className="border-t border-line" data-testid="lien-row">
                 <td className="py-1">{item.complaint_id ?? "—"}</td>
-                <td className="py-1" data-testid={index === 0 ? "first-lien-held" : undefined}>
+                <td className="py-1" data-testid={index === 0 ? "first-lien-held" : undefined} data-value={index === 0 ? item.amount_paise : undefined}>
                   {formatRupees(item.amount_paise)}
                 </td>
                 <td className="py-1">{item.status}</td>

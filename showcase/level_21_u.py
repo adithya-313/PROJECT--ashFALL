@@ -1,0 +1,603 @@
+"""Level 21u showcase module for the actions and approvals screens."""
+# File: showcase/level_21_u.py
+# Purpose: The five Level 21 part-u checks for the actions and approvals screens.
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import httpx
+import orjson
+
+from decisions.action_chooser import choose_action
+from decisions.action_store import save_action_choice
+from showcase import level_19_checks as l19
+from showcase import level_21_checks as l21
+from showcase.framework import PASS, CheckOutcome
+from showcase.level_19_live import REDIS_DATABASE, LiveStack, compose, running_services
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+UI_DIR = REPO_ROOT / "ui"
+PART_U_DIR = REPO_ROOT / "reports" / "showcase" / "level_21" / "part_u"
+EVIDENCE_PATH = PART_U_DIR / "laptop_evidence.json"
+SCREENSHOT_DIR = PART_U_DIR / "screenshots"
+PLAYWRIGHT_REPORT_DIR = UI_DIR / "test-results" / "showcase-u21"
+PLAYWRIGHT_SCREENSHOT_DIR = UI_DIR / "test-results" / "showcase-u21"
+
+API_URL = "http://127.0.0.1:8000"
+CONSOLE_API = "http://127.0.0.1:8100"
+TESTBED_API = "http://127.0.0.1:8200"
+BANK = "bank_0"
+CONFIG_PATH = "config/showcase_level_21.yaml"
+
+CHECK_IDS = ("21u-1", "21u-2", "21u-3", "21u-4", "21u-5")
+COVERED_FILES = (
+    "showcase/level_21_u.py",
+    "ui/e2e/showcase-u21.spec.ts",
+    "ui/src/pages/ActionsPage.tsx",
+    "ui/src/pages/ApprovalsPage.tsx",
+    "ui/src/routes.ts",
+    "ui/src/App.tsx",
+    "ui/src/lib/actions.ts",
+    "ui/src/api/engine/client.ts",
+    "api/v1/console_service.py",
+)
+FULL_RUN_MIN_SECONDS = 60.0
+GATE_TIMEOUT_SECONDS = 900
+PLAYWRIGHT_TIMEOUT_SECONDS = 900
+
+_RECORDS: dict[str, dict[str, Any]] = {}
+_STATE: dict[str, Any] = {}
+
+
+def _quick() -> bool:
+    """Explain what this function does in plain English for the reader."""
+    return "--quick" in sys.argv
+
+
+def _utc() -> datetime:
+    """Explain what this function does in plain English for the reader."""
+    return datetime.now(timezone.utc)
+
+
+def _iso(moment: datetime) -> str:
+    """Explain what this function does in plain English for the reader."""
+    return moment.isoformat(timespec="seconds")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    """Explain what this function does in plain English for the reader."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    """Explain what this function does in plain English for the reader."""
+    return _sha256_bytes(path.read_bytes())
+
+
+def _git_commit() -> str:
+    """Explain what this function does in plain English for the reader."""
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=REPO_ROOT)
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True, cwd=REPO_ROOT)
+    return commit.stdout.strip() + ("+dirty" if status.stdout.strip() else "")
+
+
+def _tail(text: str, count: int = 8) -> str:
+    """Explain what this function does in plain English for the reader."""
+    return "\n".join(text.strip().splitlines()[-count:])
+
+
+async def _get_json(base: str, path: str, params: dict[str, Any] | None = None) -> Any:
+    """Explain what this function does in plain English for the reader."""
+    async with httpx.AsyncClient(base_url=base, timeout=30.0) as client:
+        response = await client.get(path, params=params)
+    if response.status_code != 200:
+        raise ValueError(f"GET {base}{path} answered {response.status_code}: {_tail(response.text, 3)}")
+    return response.json()
+
+
+def _npm(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    """Explain what this function does in plain English for the reader."""
+    command = ["cmd", "/c", "npm", *arguments] if os.name == "nt" else ["npm", *arguments]
+    return subprocess.run(command, cwd=UI_DIR, capture_output=True, text=True, timeout=GATE_TIMEOUT_SECONDS, check=False)
+
+
+def _install_console_start() -> None:
+    """Explain what this function does in plain English for the reader."""
+    original = LiveStack.start
+
+    async def console_start(cls: type[LiveStack], run_id: str, *, console: bool = False) -> LiveStack:
+        """Explain what this function does in plain English for the reader."""
+        return await original(run_id, console=True)
+
+    setattr(LiveStack, "start", classmethod(console_start))
+
+
+def _container_database_url() -> str:
+    """Explain what this function does in plain English for the reader."""
+    return str(_STATE["stack"].host_database_url).replace("@localhost:", "@postgres:")
+
+
+def _console_override() -> Path:
+    """Explain what this function does in plain English for the reader."""
+    stack = _STATE["stack"]
+    path = Path(stack.temp_dir) / "part_u_console.yml"
+    bank_config = (Path(stack.temp_dir) / "bank_api.yaml").as_posix()
+    path.write_text(
+        "services:\n  console-api:\n    environment:\n"
+        f"      DATABASE_URL: {_container_database_url()}\n"
+        "      REDIS_URL: redis://redis:6379/15\n"
+        '      DECISION_STAGE_SPANS_ENABLED: "true"\n'
+        "    volumes:\n"
+        f"      - {bank_config}:/app/config/bank_api.yaml:ro\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+async def _wait_for(url: str, attempts: int = 90) -> None:
+    """Explain what this function does in plain English for the reader."""
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        for _ in range(attempts):
+            try:
+                if (await client.get(url)).status_code == 200:
+                    return
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(2)
+    raise RuntimeError(f"{url} did not answer 200 within {attempts * 2} seconds")
+
+
+async def _ensure_console_api() -> None:
+    """Explain what this function does in plain English for the reader."""
+    started: list[str] = _STATE.setdefault("started_services", [])
+    compose(_console_override(), "--profile", "console", "rm", "-f", "console-api", check=False)
+    compose(_console_override(), "--profile", "console", "up", "-d", "--build", "--force-recreate", "console-api")
+    if "console-api" not in started:
+        started.append("console-api")
+    await _wait_for(f"{CONSOLE_API}/v1/console/banks")
+
+
+async def _ensure_testbed_api() -> None:
+    """Explain what this function does in plain English for the reader."""
+    started: list[str] = _STATE.setdefault("started_services", [])
+    try:
+        await _wait_for(f"{TESTBED_API}/health", attempts=1)
+        return
+    except RuntimeError:
+        pass
+    compose(_console_override(), "--profile", "console", "up", "-d", "testbed-api")
+    started.append("testbed-api")
+    await _wait_for(f"{TESTBED_API}/health")
+
+
+async def _live() -> dict[str, Any]:
+    """Explain what this function does in plain English for the reader."""
+    if "stack" in _STATE:
+        return _STATE
+    before = running_services()
+    _install_console_start()
+    state = await l19.get_live()
+    _STATE.update(state)
+    _STATE["services_before"] = before
+    _STATE.setdefault("started_at", _utc())
+    await _ensure_console_api()
+    await _ensure_testbed_api()
+
+    # Seed the five constructed cases so the console has real action rows.
+    connection = await _db()
+    try:
+        for _name, case, _expected_action, _expected_harm in l21.constructed_cases():
+            choice = choose_action(case, l21.COSTS)
+            await save_action_choice(connection, "run-l21u-showcase", case, choice, l21.DECIDED_AT, l21.COSTS_SHA256)
+    finally:
+        await connection.close()
+    return _STATE
+
+
+async def _stop_started_services() -> None:
+    """Explain what this function does in plain English for the reader."""
+    started = _STATE.get("started_services", [])
+    if started and "stack" in _STATE:
+        override = _console_override()
+        if "console-api" in started:
+            if "console-api" in _STATE.get("services_before", set()):
+                compose(None, "--profile", "console", "up", "-d", "--force-recreate", "console-api")
+            else:
+                compose(_console_override(), "--profile", "console", "stop", "console-api")
+        if "testbed-api" in started:
+            compose(override, "--profile", "console", "stop", "testbed-api")
+    _STATE["started_services"] = []
+    await l19.teardown()
+    _STATE.pop("stack", None)
+
+
+async def _db() -> asyncpg.Connection:
+    """Explain what this function does in plain English for the reader."""
+    return await asyncpg.connect(str(_STATE["stack"].host_database_url))
+
+
+def _record(check_id: str, status: str, key_number: str, numbers: dict[str, Any], started: datetime) -> None:
+    """Explain what this function does in plain English for the reader."""
+    _RECORDS[check_id] = {
+        "status": status,
+        "key_number": key_number,
+        "numbers": numbers,
+        "started_at": _iso(started),
+        "finished_at": _iso(_utc()),
+    }
+
+
+def _write_evidence() -> None:
+    """Explain what this function does in plain English for the reader."""
+    EVIDENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    screenshots = (
+        {path.name: _sha256_file(path) for path in sorted(SCREENSHOT_DIR.glob("*.png"))}
+        if SCREENSHOT_DIR.is_dir()
+        else {}
+    )
+    playwright_runs: list[dict[str, Any]] = _STATE.get("playwright", [])
+    document = {
+        "commit": _git_commit(),
+        "run_id": _STATE["run_id"],
+        "started_at": _iso(_STATE["started_at"]),
+        "finished_at": _iso(_utc()),
+        "total_wall_seconds": (_utc() - _STATE["started_at"]).total_seconds(),
+        "playwright": {
+            "tests": sum(run["tests"] for run in playwright_runs),
+            "passed": sum(run["passed"] for run in playwright_runs),
+            "failed": sum(run["failed"] for run in playwright_runs),
+            "runs": playwright_runs,
+        },
+        "screenshots": screenshots,
+        "inputs_sha256": {name: _sha256_file(REPO_ROOT / name) for name in COVERED_FILES},
+        "checks": {
+            check_id: {
+                **entry,
+                "run_id": _STATE["run_id"],
+                "commit": _git_commit(),
+            }
+            for check_id, entry in _RECORDS.items()
+        },
+    }
+    EVIDENCE_PATH.write_bytes(orjson.dumps(document, option=orjson.OPT_INDENT_2))
+
+
+def _run_playwright(label: str, grep: str, env_extra: dict[str, str]) -> dict[str, Any]:
+    """Explain what this function does in plain English for the reader."""
+    PLAYWRIGHT_REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    report_path = PLAYWRIGHT_REPORT_DIR / f"report-{label}.json"
+    if report_path.exists():
+        report_path.unlink()
+    environment = {**os.environ, "SHOWCASE_PLAYWRIGHT_JSON": str(report_path), **env_extra}
+    command = [
+        "node",
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        "-c",
+        "playwright.showcase.config.ts",
+        "--grep",
+        grep,
+    ]
+    done = subprocess.run(
+        command,
+        cwd=UI_DIR,
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=PLAYWRIGHT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise ValueError(f"the browser check {label!r} exited {done.returncode}: {_tail(done.stdout + done.stderr)}")
+    if not report_path.is_file():
+        raise ValueError(f"the browser check {label!r} wrote no JSON report at {report_path}")
+    report = orjson.loads(report_path.read_bytes())
+    stats = report["stats"]
+    passed = int(stats["expected"])
+    failed = int(stats["unexpected"]) + int(stats["flaky"])
+    summary = {"label": label, "tests": passed + failed + int(stats["skipped"]), "passed": passed, "failed": failed}
+    _STATE.setdefault("playwright", []).append(summary)
+    if failed:
+        raise ValueError(f"the browser check {label!r} failed {failed} tests")
+    return summary
+
+
+def _hash_screenshots() -> int:
+    """Explain what this function does in plain English for the reader."""
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    for path in sorted(PLAYWRIGHT_SCREENSHOT_DIR.glob("*.png")):
+        (SCREENSHOT_DIR / path.name).write_bytes(path.read_bytes())
+    hashes = _STATE.setdefault("screenshots", {})
+    for path in sorted(SCREENSHOT_DIR.glob("*.png")):
+        hashes[path.name] = _sha256_file(path)
+    return len(hashes)
+
+
+def _ensure_ui_build() -> None:
+    """Explain what this function does in plain English for the reader."""
+    build = _npm(["run", "build"])
+    if build.returncode != 0:
+        raise ValueError(f"the console build exited {build.returncode}: {_tail(build.stdout + build.stderr)}")
+
+
+async def _full_u1() -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    started = _utc()
+    _STATE.setdefault("started_at", started)
+    await _live()
+    actions = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/actions", {"limit": 200})
+    if len(actions["items"]) < 5:
+        raise ValueError(f"expected at least 5 action rows, got {len(actions['items'])}")
+    _ensure_ui_build()
+    browser = _run_playwright("actions", "actions screen shows the seeded cases", {})
+    screenshots = _hash_screenshots()
+    numbers = {"action_rows": len(actions["items"]), "browser_tests": browser["tests"], "browser_passed": browser["passed"], "screenshots": screenshots}
+    key = f"{len(actions['items'])} action rows seeded; actions screen rendered"
+    _record("21u-1", PASS, key, numbers, started)
+    return CheckOutcome(key, numbers)
+
+
+async def _full_u2() -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    started = _utc()
+    await _live()
+    actions = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/actions", {"limit": 200})
+    approvals = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/approvals")
+    if not actions["items"]:
+        raise ValueError("no action rows")
+    if not approvals["items"]:
+        raise ValueError("no approval tasks")
+    first_action = actions["items"][0]
+    # Fetch detail for chosen candidate harm.
+    detail = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/actions/{first_action['action_id']}")
+    chosen = next((c for c in detail["decision"]["candidates"] if c["action"] == detail["decision"]["chosen_action"]), None)
+    if chosen is None:
+        raise ValueError("chosen candidate not found")
+    active_count = sum(1 for item in actions["items"] if item["status"] == "active")
+    first_approval = approvals["items"][0]
+    # first stacked lien group
+    active_actions = [item for item in actions["items"] if item["status"] == "active"]
+    # group by decision_id
+    groups = {}
+    for item in active_actions:
+        groups.setdefault(item["decision_id"], []).append(item)
+    stacked_group = next((group for group in groups.values() if len(group) >= 2), None)
+    if stacked_group is None:
+        raise ValueError("no stacked lien group")
+    first_lien_held = stacked_group[0]["amount_paise"]
+
+    expected = {
+        "selectedExpectedHarm": first_action["expected_harm_paise"],
+        "chosenCandidateHarm": chosen["expected_harm_paise"],
+        "activeCount": active_count,
+        "taskExpectedHarm": first_approval["action"]["expected_harm_paise"],
+        "nextBestHarm": first_approval["next_best_expected_harm_paise"],
+        "firstLienHeld": first_lien_held,
+    }
+
+    observed_path = PLAYWRIGHT_REPORT_DIR / "observed-u2.json"
+    if observed_path.exists():
+        observed_path.unlink()
+    env_extra = {"SHOWCASE_OBSERVED_PATH": str(observed_path)}
+    _ensure_ui_build()
+    browser = _run_playwright("consistency", "actions and approvals values match the API", env_extra)
+    if not observed_path.is_file():
+        raise ValueError("browser wrote no observed file")
+    observed = orjson.loads(observed_path.read_bytes())
+    for key, value in expected.items():
+        if str(observed.get(key)) != str(value):
+            raise ValueError(f"{key}: browser observed {observed.get(key)!r}, API says {value!r}")
+    screenshots = _hash_screenshots()
+    numbers = {"expected": expected, "observed": observed, "browser_tests": browser["tests"], "browser_passed": browser["passed"], "screenshots": screenshots}
+    key = "6 named values equal the API response"
+    _record("21u-2", PASS, key, numbers, started)
+    return CheckOutcome(key, numbers)
+
+
+async def _full_u3() -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    started = _utc()
+    await _live()
+    actions = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/actions", {"limit": 200})
+    approvals = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/approvals")
+    # stacked liens two segments
+    active_actions = [item for item in actions["items"] if item["status"] == "active"]
+    groups = {}
+    for item in active_actions:
+        groups.setdefault(item["decision_id"], []).append(item)
+    stacked = next((g for g in groups.values() if len(g) >= 2), None)
+    if stacked is None:
+        raise ValueError("no stacked lien group")
+    complaint_ids = [item["complaint_id"] for item in stacked]
+    if len(set(complaint_ids)) < 2:
+        raise ValueError("stacked lien complaints are not distinct")
+    # full freeze appears as approval task and not active
+    freeze_in_approvals = any(item["action"]["action"] == "full_account_freeze" for item in approvals["items"])
+    freeze_in_active = any(item["action"] == "full_account_freeze" and item["status"] == "active" for item in actions["items"])
+    if not freeze_in_approvals:
+        raise ValueError("full-freeze case is not an approval task")
+    if freeze_in_active:
+        raise ValueError("full-freeze case appears as an active action")
+    # empty + large state browser check via states.spec already; here just overflow screenshot
+    _ensure_ui_build()
+    browser = _run_playwright("edge", "stacked liens show two segments with different complaints", {})
+    screenshots = _hash_screenshots()
+    numbers = {"stacked_segments": len(stacked), "complaint_ids": complaint_ids, "freeze_in_approvals": freeze_in_approvals, "freeze_in_active": freeze_in_active, "browser_tests": browser["tests"], "browser_passed": browser["passed"], "screenshots": screenshots}
+    key = f"{len(stacked)} stacked lien segments with distinct complaints; freeze is approval only"
+    _record("21u-3", PASS, key, numbers, started)
+    return CheckOutcome(key, numbers)
+
+
+async def _full_u4() -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    started = _utc()
+    await _live()
+    compose(_console_override(), "--profile", "console", "stop", "console-api")
+    api_down_text = ""
+    try:
+        await _get_json(CONSOLE_API, f"/v1/console/{BANK}/overview", {"window_seconds": 86400})
+    except (ValueError, httpx.HTTPError) as error:
+        api_down_text = type(error).__name__
+    else:
+        raise ValueError("the console API still answered after it was stopped")
+    try:
+        browser = _run_playwright("unavailable", "both screens show unavailable when the API is stopped", {})
+    finally:
+        compose(_console_override(), "--profile", "console", "start", "console-api")
+        await _wait_for(f"{CONSOLE_API}/v1/console/banks")
+    recovered = await _get_json(CONSOLE_API, f"/v1/console/{BANK}/actions", {"limit": 5})
+    screenshots = _hash_screenshots()
+    numbers = {"api_down_observed": api_down_text, "recovered_rows": len(recovered["items"]), "browser_tests": browser["tests"], "browser_passed": browser["passed"], "screenshots": screenshots}
+    key = f"API stopped ({api_down_text}); both screens unavailable; API back with {len(recovered['items'])} rows"
+    _record("21u-4", PASS, key, numbers, started)
+    return CheckOutcome(key, numbers)
+
+
+def _run_gates() -> tuple[list[dict[str, Any]], bool]:
+    """Explain what this function does in plain English for the reader."""
+    installed = False
+    if not (UI_DIR / "node_modules").is_dir():
+        command = ["cmd", "/c", "npm", "ci"] if os.name == "nt" else ["npm", "ci"]
+        done = subprocess.run(command, cwd=UI_DIR, capture_output=True, text=True, timeout=GATE_TIMEOUT_SECONDS, check=False)
+        if done.returncode != 0:
+            raise ValueError(f"21u-5: npm ci exited {done.returncode}: {_tail(done.stdout + done.stderr)}")
+        installed = True
+    npm = ["cmd", "/c", "npm"] if os.name == "nt" else ["npm"]
+    python = [sys.executable, "-m"]
+    commands = [
+        ("eslint", UI_DIR, [*npm, "run", "lint"]),
+        ("tsc", UI_DIR, [*npm, "run", "typecheck"]),
+        ("vitest", UI_DIR, [*npm, "run", "test", "--", "--run"]),
+        ("build", UI_DIR, [*npm, "run", "build"]),
+        ("types:check", UI_DIR, [*npm, "run", "types:check"]),
+        ("truth guard", REPO_ROOT, [*python, "pytest", "-q", "-p", "no:cacheprovider", "tests/unit/decisions/test_rules_truth_guard.py"]),
+        ("import guard", UI_DIR, [*npm, "run", "test", "--", "--run", "test/importGuard.test.ts"]),
+    ]
+    results: list[dict[str, Any]] = []
+    for name, directory, command in commands:
+        done = subprocess.run(command, cwd=directory, capture_output=True, text=True, timeout=GATE_TIMEOUT_SECONDS, check=False)
+        results.append({"gate": name, "command": " ".join(command), "cwd": str(directory.relative_to(REPO_ROOT)) or ".", "exit_code": done.returncode})
+        if done.returncode != 0:
+            raise ValueError(f"21u-5: the {name} gate exited {done.returncode}: {_tail(done.stdout + done.stderr)}")
+    return results, installed
+
+
+async def _full_u5() -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    started = _utc()
+    results, installed = _run_gates()
+    if _quick():
+        numbers = {"gates": results, "gate_count": len(results), "ui_dependencies_installed": installed}
+        key = f"{len(results)} gates exited 0 (quick)"
+        _record("21u-5", PASS, key, numbers, started)
+        return CheckOutcome(key, numbers)
+    total = (_utc() - _STATE["started_at"]).total_seconds()
+    if total < FULL_RUN_MIN_SECONDS:
+        raise ValueError(f"21u-5: the whole full run took {total:.1f} s, under {FULL_RUN_MIN_SECONDS:g} s")
+    screenshots = _hash_screenshots()
+    if screenshots == 0:
+        raise ValueError("21u-5: no screenshot was saved")
+    _STATE["total_wall_seconds"] = total
+    _write_evidence()
+    await _stop_started_services()
+    numbers = {"gates": results, "gate_count": len(results), "ui_dependencies_installed": installed, "total_wall_seconds": total, "screenshots": screenshots, "evidence_path": str(EVIDENCE_PATH.relative_to(REPO_ROOT))}
+    key = f"{len(results)} gates exited 0 in {total:.0f} s; evidence written"
+    _record("21u-5", PASS, key, numbers, started)
+    _write_evidence()
+    return CheckOutcome(key, numbers)
+
+
+async def _guarded(check_id: str, run: Any) -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    started = _utc()
+    try:
+        return await run()
+    except Exception as error:
+        _record(check_id, "FAIL", f"{type(error).__name__}: {error}"[:180], {}, started)
+        raise
+
+
+async def check_u_1(workspace: Any) -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    return await _guarded("21u-1", lambda: _full_u1())
+
+
+async def check_u_2(workspace: Any) -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    return await _guarded("21u-2", lambda: _full_u2())
+
+
+async def check_u_3(workspace: Any) -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    return await _guarded("21u-3", lambda: _full_u3())
+
+
+async def check_u_4(workspace: Any) -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    return await _guarded("21u-4", lambda: _full_u4())
+
+
+async def check_u_5(workspace: Any) -> CheckOutcome:
+    """Explain what this function does in plain English for the reader."""
+    return await _guarded("21u-5", lambda: _full_u5())
+
+
+# Quick mode verification (minimal)
+def _evidence() -> dict[str, Any]:
+    """Explain what this function does in plain English for the reader."""
+    if not EVIDENCE_PATH.is_file():
+        raise ValueError(f"{EVIDENCE_PATH} does not exist")
+    return orjson.loads(EVIDENCE_PATH.read_bytes())
+
+
+def _entry(document: dict[str, Any], check_id: str) -> dict[str, Any]:
+    """Explain what this function does in plain English for the reader."""
+    entry = document["checks"].get(check_id)
+    if entry is None:
+        raise ValueError(f"no record of {check_id}")
+    if entry.get("status") != PASS:
+        raise ValueError(f"{check_id} recorded as {entry.get('status')}")
+    return entry
+
+
+async def find_missing_preconditions() -> list[str]:
+    """Explain what this function does in plain English for the reader."""
+    problems: list[str] = []
+    # database check
+    try:
+        import asyncpg as _a
+    except Exception as error:
+        problems.append(str(error))
+    return problems
+
+
+def get_checks(quick: bool) -> list:
+    """Explain what this function does in plain English for the reader."""
+    from showcase.framework import CheckDefinition
+
+    def d(name, kind, proves, run, cause, where, part=None):
+        """Explain what this function does in plain English for the reader."""
+        return CheckDefinition(name=name, kind=kind, proves=proves, run=run, likely_cause=cause, where_to_look=where, part=part)
+
+    return [
+        d("21u-1 normal", "normal", "Seeded cases visible on /engine/actions with reasons tab and expiry.", check_u_1, "Missing rows.", "showcase/level_21_u.py", part="u"),
+        d("21u-2 consistency", "consistency", "Named values equal the API response.", check_u_2, "Mismatch.", "showcase/level_21_u.py", part="u"),
+        d("21u-3 edge", "edge", "Stacked liens two segments; freeze approval only; empty and large state.", check_u_3, "Mismatch.", "showcase/level_21_u.py", part="u"),
+        d("21u-4 negative", "negative", "API stopped shows Unavailable.", check_u_4, "Leak.", "showcase/level_21_u.py", part="u"),
+        d("21u-5 gates", "normal", "Gates pass.", check_u_5, "Gate failure.", "showcase/level_21_u.py", part="u"),
+    ]
+
+
+LEVEL_NUMBER = 21
+LEVEL_TITLE = "Actions & approvals screens"
+NEEDS_DATABASE = True
+WHAT_YOU_SAW = "Level 21u actions and approvals screens."

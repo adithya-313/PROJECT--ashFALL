@@ -141,7 +141,11 @@ export function ActionsPage() {
                     <td className="py-2 font-mono text-xs">{item.account_id}</td>
                     <td className="py-2">{item.action}</td>
                     <td className="py-2">{formatRupees(item.amount_paise)}</td>
-                    <td className="py-2" data-testid={item.action_id === selectedId ? "selected-expected-harm" : undefined}>
+                    <td
+                      className="py-2"
+                      data-testid={item.action_id === selectedId ? "selected-expected-harm" : undefined}
+                      data-value={item.action_id === selectedId ? item.expected_harm_paise : undefined}
+                    >
                       {formatRupees(item.expected_harm_paise)}
                     </td>
                     <td className="py-2">
@@ -153,7 +157,7 @@ export function ActionsPage() {
               </tbody>
             </table>
           </div>
-          <div className="hidden" data-testid="active-count">{activeCount}</div>
+          <div className="hidden" data-testid="active-count" data-value={activeCount}>{activeCount}</div>
           <div className="hidden" data-testid="ready-count">{items.length}</div>
         </section>
 
@@ -270,7 +274,7 @@ function ActionDetailPanel({
                   })}
                 </tbody>
               </table>
-              <div className="hidden" data-testid="chosen-candidate-harm">
+              <div className="hidden" data-testid="chosen-candidate-harm" data-value={chosenCandidate?.expected_harm_paise ?? ""}>
                 {chosenCandidate === undefined ? "—" : formatRupees(chosenCandidate.expected_harm_paise)}
               </div>
             </div>
@@ -303,7 +307,7 @@ function ActionDetailPanel({
             </div>
           )}
 
-          <div className="hidden" data-testid="selected-expected-harm">{formatRupees(selectedExpectedHarm)}</div>
+          <div className="hidden" data-testid="selected-expected-harm" data-value={selectedExpectedHarm}>{formatRupees(selectedExpectedHarm)}</div>
         </>
       )}
     </div>

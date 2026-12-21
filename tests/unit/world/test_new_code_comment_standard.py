@@ -306,6 +306,7 @@ NEW_CODE_FILES: list[str] = [
     "scripts/level21_tradeoff_chart.py",
     "showcase/level_21.py",
     "showcase/level_21_checks.py",
+    "showcase/level_21_u.py",
 ]
 
 NEW_FUNCTIONS_IN_OLD_FILES: list[tuple[str, str]] = [
