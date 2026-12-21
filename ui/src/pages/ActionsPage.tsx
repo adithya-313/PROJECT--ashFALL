@@ -106,7 +106,7 @@ export function ActionsPage() {
       <PageHeading title="Actions" description="The bank's action rows, newest decided first." detail={bank} />
 
       <section className="grid gap-4 md:grid-cols-4">
-        <Readout label="Active" value={activeCount} testId="readout-active" />
+        <Readout label="Active" value={activeCount} testId="active-count" />
         <Readout label="Needs approval" value={needsApprovalCount} testId="readout-needs-approval" />
         <Readout label="Appeals open" value={appealsOpenCount} testId="readout-appeals-open" />
         <Readout label="Expire in 24 h" value={expireSoonCount} testId="readout-expire-24h" />
@@ -157,7 +157,6 @@ export function ActionsPage() {
               </tbody>
             </table>
           </div>
-          <div className="hidden" data-testid="active-count" data-value={activeCount}>{activeCount}</div>
           <div className="hidden" data-testid="ready-count">{items.length}</div>
         </section>
 
@@ -168,7 +167,6 @@ export function ActionsPage() {
             <ActionDetailPanel
               bank={bank}
               actionId={selected.action_id}
-              selectedExpectedHarm={selected.expected_harm_paise}
               tab={tab}
               setTab={setTab}
               detail={detail}
@@ -195,7 +193,6 @@ function Readout({ label, value, testId }: { label: string; value: number; testI
 function ActionDetailPanel({
   bank,
   actionId,
-  selectedExpectedHarm,
   tab,
   setTab,
   detail,
@@ -203,7 +200,6 @@ function ActionDetailPanel({
 }: {
   bank: string;
   actionId: number;
-  selectedExpectedHarm: number;
   tab: Tab;
   setTab: (tab: Tab) => void;
   detail: ActionDetailResponse | null;
@@ -216,10 +212,6 @@ function ActionDetailPanel({
     setDetail(null);
     void fetchAction(bank, actionId).then(setDetail).catch(() => setDetail(null));
   }
-
-  const chosenCandidate = detail?.decision?.candidates.find(
-    (candidate) => candidate.action === detail?.decision?.chosen_action,
-  );
 
   return (
     <div className="space-y-4">
@@ -266,7 +258,9 @@ function ActionDetailPanel({
                         className={`border-t border-line ${chosen ? "bg-ember/10" : ""} ${unmet ? "text-muted opacity-60" : ""}`}
                       >
                         <td className="py-1">{candidate.action}</td>
-                        <td className="py-1">{formatRupees(candidate.expected_harm_paise)}</td>
+                        <td className="py-1" data-testid={chosen ? "chosen-candidate-harm" : undefined}>
+                          {formatRupees(candidate.expected_harm_paise)}
+                        </td>
                         <td className="py-1">{candidate.precondition_met ? "met" : "unmet"}</td>
                         <td className="py-1">{candidate.unmet_reason ?? "—"}</td>
                       </tr>
@@ -274,9 +268,6 @@ function ActionDetailPanel({
                   })}
                 </tbody>
               </table>
-              <div className="hidden" data-testid="chosen-candidate-harm" data-value={chosenCandidate?.expected_harm_paise ?? ""}>
-                {chosenCandidate === undefined ? "—" : formatRupees(chosenCandidate.expected_harm_paise)}
-              </div>
             </div>
           )}
 
@@ -307,7 +298,6 @@ function ActionDetailPanel({
             </div>
           )}
 
-          <div className="hidden" data-testid="selected-expected-harm" data-value={selectedExpectedHarm}>{formatRupees(selectedExpectedHarm)}</div>
         </>
       )}
     </div>

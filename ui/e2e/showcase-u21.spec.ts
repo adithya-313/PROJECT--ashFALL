@@ -4,6 +4,7 @@
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { formatRupees as formatRupeesUi } from "../src/lib/format";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -11,6 +12,20 @@ const SCREENSHOT_DIR = join("test-results", "showcase-u21");
 mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
 const SHOWCASE_STACK_RUNNING = process.env.SHOWCASE_PLAYWRIGHT_JSON !== undefined;
+
+function formatRupees(paise: number): string {
+  const rupees = paise / 100;
+  return `₹${new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(rupees)}`;
+}
+
+test("spec formatter matches ui formatter for 5 sample values", () => {
+  for (const value of [0, 1, 100, 350000, 1162500]) {
+    expect(formatRupees(value)).toBe(formatRupeesUi(value));
+  }
+});
 
 test.beforeEach(() => {
   test.skip(!SHOWCASE_STACK_RUNNING, "the Level 21u full showcase provides the live stack this spec reads");
@@ -64,8 +79,7 @@ test("actions and approvals values match the API", async ({ page }) => {
   const readValue = async (testId: string): Promise<string> => {
     const locator = page.getByTestId(testId).first();
     await expect(locator).toHaveCount(1);
-    const value = await locator.getAttribute("data-value");
-    return value ?? ((await locator.textContent()) ?? "").trim();
+    return ((await locator.textContent()) ?? "").trim();
   };
   const selectedExpectedHarm = await readValue("selected-expected-harm");
   const chosenCandidateHarm = await readValue("chosen-candidate-harm");

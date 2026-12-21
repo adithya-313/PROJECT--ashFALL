@@ -116,11 +116,11 @@ export function ApprovalsPage() {
                       ? ""
                       : ` (${formatRupees(item.next_best_expected_harm_paise)})`}
                   </dd>
-                  <dd className="hidden" data-testid="next-best-harm" data-value={item.next_best_expected_harm_paise ?? ""}>
+                  <span className="ml-2" data-testid="next-best-harm">
                     {item.next_best_expected_harm_paise === null
                       ? "—"
                       : formatRupees(item.next_best_expected_harm_paise)}
-                  </dd>
+                  </span>
                 </div>
               </dl>
               <div className="mt-4 flex gap-2">
