@@ -169,6 +169,9 @@ class LiveStack:
         self.host_database_url = host_url
         self._write_override(container_url)
 
+        compose(
+            None, "exec", "-T", "postgres", "dropdb", "-U", user, "--force", "--if-exists", DATABASE_NAME, check=False
+        )
         compose(None, "exec", "-T", "postgres", "createdb", "-U", user, DATABASE_NAME)
         child_env = {**os.environ, "DATABASE_URL": host_url}
         subprocess.run(

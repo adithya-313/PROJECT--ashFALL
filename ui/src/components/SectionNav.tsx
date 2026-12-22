@@ -13,6 +13,8 @@ interface Tab {
 
 const ENGINE_TABS: readonly Tab[] = [
   { label: "Live decisions", to: "/engine/live" },
+  { label: "Actions", to: "/engine/actions" },
+  { label: "Approvals", to: "/engine/approvals" },
   { label: "Model", to: "/engine/model" },
 ];
 

@@ -1098,7 +1098,7 @@ issues:
     status: planned
     levels: [21]
     parts: []
-    later_work: ["Level 21: the world makes registry revokes and customer disputes for wrong listings (innocent holders of recycled numbers); until then revoke and dispute are hand-made actions on labels"]
+    later_work: ["Level 22: the world does not yet generate disputes or revokes; the engine-side appeal path exists (Level 21)."]
   16-8:
     title: "Registry coverage by mule depth (N2) not implemented; one uniform reporting share"
     origin: revision_2
@@ -1167,7 +1167,7 @@ issues:
     status: partial
     levels: [20]
     parts: []
-    later_work: ["Level 21: preflight decides whether reason codes are written at decision time, measured against the latency budget."]
+    later_work: ["Level 22: writing reason codes at decision time was not part of Level 21."]
     evidence:
       - {kind: doc, file: api/v1/console_explain.py, text: "Level 18 model card not available or missing the model hashes"}
       - {kind: test, file: tests/integration/test_console_explain.py, name: test_model_card_missing_or_incomplete_disables_explanations}

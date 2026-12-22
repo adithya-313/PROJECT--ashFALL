@@ -73,6 +73,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Actions
+         * @description Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the
+         *     decision's expected harm, the times in IST and whether an appeal is open.
+         *
+         *     Bounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status
+         *     filter keeps one of the five stored action statuses. Unknown bank -> 404.
+         */
+        get: operations["read_actions_v1_console__bank_id__actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/actions/{action_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Action Detail
+         * @description Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its
+         *     appeals and its approval task (null when the action needs no analyst).
+         *
+         *     Everything is copied from the stored rows; nothing is recomputed. An action this bank did not write, or one
+         *     that does not exist, is a 404 action_not_found; an unknown bank is a 404 too.
+         */
+        get: operations["read_action_detail_v1_console__bank_id__actions__action_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Approvals
+         * @description Returns the bank's open approval tasks oldest first, each with its action summary, the case's mule
+         *     probability and complaint count, and the lowest-harm usable alternative to the chosen action (null when
+         *     there is none).
+         *
+         *     Unknown bank -> 404.
+         */
+        get: operations["read_approvals_v1_console__bank_id__approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decisions": {
         parameters: {
             query?: never;
@@ -278,12 +350,226 @@ export interface components {
             sent_truncated: boolean;
         };
         /**
+         * ActionDecision
+         * @description The stored decision snapshot behind one action row, copied from the decisions table.
+         */
+        ActionDecision: {
+            /** Balance Paise */
+            balance_paise: number;
+            /** Candidates */
+            candidates: components["schemas"]["Candidate"][];
+            /** Case Id */
+            case_id: string;
+            /**
+             * Case Kind
+             * @enum {string}
+             */
+            case_kind: "payment" | "account";
+            /** Chosen Action */
+            chosen_action: string;
+            /** Complaint Ids */
+            complaint_ids: string[];
+            /** Expected Harm Paise */
+            expected_harm_paise: number;
+            /** Mule Probability */
+            mule_probability: number;
+            /** Needs Approval */
+            needs_approval: boolean;
+            /** Reasons */
+            reasons: string[];
+        };
+        /**
+         * ActionDetail
+         * @description One action row with its decision snapshot, the sibling actions of that decision, appeals and task.
+         */
+        ActionDetail: {
+            /** Account Id */
+            account_id: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "person" | "shop";
+            /** Action */
+            action: string;
+            /** Action Id */
+            action_id: number;
+            /** Amount Paise */
+            amount_paise: number;
+            /** Appeals */
+            appeals: components["schemas"]["Appeal"][];
+            approval_task: components["schemas"]["ApprovalTask"] | null;
+            /** Complaint Id */
+            complaint_id: string | null;
+            /** Decided At */
+            decided_at: string;
+            decision: components["schemas"]["ActionDecision"];
+            /** Decision Id */
+            decision_id: number;
+            /** Expected Harm Paise */
+            expected_harm_paise: number;
+            /** Expires At */
+            expires_at: string;
+            /** Has Open Appeal */
+            has_open_appeal: boolean;
+            /** Released At */
+            released_at: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Sibling Actions */
+            sibling_actions: components["schemas"]["ActionSummary"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_approval" | "active" | "rejected" | "released" | "expired";
+        };
+        /**
+         * ActionList
+         * @description A bounded page of a bank's action rows, newest decided first.
+         */
+        ActionList: {
+            /** Items */
+            items: components["schemas"]["ActionSummary"][];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * ActionSummary
+         * @description One action row as the actions list, the approval list and the sibling list show it.
+         *
+         *     The amount stays in paise and expected_harm_paise is the value stored on the decision the action belongs to.
+         */
+        ActionSummary: {
+            /** Account Id */
+            account_id: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "person" | "shop";
+            /** Action */
+            action: string;
+            /** Action Id */
+            action_id: number;
+            /** Amount Paise */
+            amount_paise: number;
+            /** Complaint Id */
+            complaint_id: string | null;
+            /** Decided At */
+            decided_at: string;
+            /** Decision Id */
+            decision_id: number;
+            /** Expected Harm Paise */
+            expected_harm_paise: number;
+            /** Expires At */
+            expires_at: string;
+            /** Has Open Appeal */
+            has_open_appeal: boolean;
+            /** Released At */
+            released_at: string | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_approval" | "active" | "rejected" | "released" | "expired";
+        };
+        /**
+         * Appeal
+         * @description One appeal against an action row, as stored in the appeals table.
+         */
+        Appeal: {
+            /** Appeal Id */
+            appeal_id: number;
+            /** Opened At */
+            opened_at: string;
+            /** Reason */
+            reason: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "upheld" | "released";
+        };
+        /**
+         * ApprovalItem
+         * @description One open approval task with the case facts and the alternative the chooser did not take.
+         */
+        ApprovalItem: {
+            action: components["schemas"]["ActionSummary"];
+            /** Complaint Count */
+            complaint_count: number;
+            /** Created At */
+            created_at: string;
+            /** Mule Probability */
+            mule_probability: number;
+            /** Next Best Action */
+            next_best_action: string | null;
+            /** Next Best Expected Harm Paise */
+            next_best_expected_harm_paise: number | null;
+            /** Task Id */
+            task_id: number;
+        };
+        /**
+         * ApprovalList
+         * @description Every open approval task of one bank, oldest first.
+         */
+        ApprovalList: {
+            /** Items */
+            items: components["schemas"]["ApprovalItem"][];
+        };
+        /**
+         * ApprovalTask
+         * @description One analyst approval task attached to an action row.
+         */
+        ApprovalTask: {
+            /** Created At */
+            created_at: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "approved" | "rejected";
+            /** Task Id */
+            task_id: number;
+        };
+        /**
          * BanksResponse
          * @description The bank identifiers the console offers, read from config/bank_api.yaml and sorted.
          */
         BanksResponse: {
             /** Banks */
             banks: string[];
+        };
+        /**
+         * Candidate
+         * @description One stored candidate action, with exactly the keys the chooser saved in decisions.candidates.
+         */
+        Candidate: {
+            /** Action */
+            action: string;
+            /** Expected Harm Paise */
+            expected_harm_paise: number;
+            /** Fraud Harm Paise */
+            fraud_harm_paise: number;
+            /** Genuine Harm Paise */
+            genuine_harm_paise: number;
+            /** Needs Approval */
+            needs_approval: boolean;
+            /** Precondition Met */
+            precondition_met: boolean;
+            /** Protected Paise */
+            protected_paise: number;
+            /** Review Cost Paise */
+            review_cost_paise: number;
+            /** Unmet Reason */
+            unmet_reason: string | null;
         };
         /**
          * DecisionDetail
@@ -676,6 +962,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_actions_v1_console__bank_id__actions_get: {
+        parameters: {
+            query?: {
+                /** @description Return only actions with this stored status. */
+                status?: ("pending_approval" | "active" | "rejected" | "released" | "expired") | null;
+                /** @description How many action rows this page returns at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_action_detail_v1_console__bank_id__actions__action_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                action_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_approvals_v1_console__bank_id__approvals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalList"];
                 };
             };
             /** @description Validation Error */

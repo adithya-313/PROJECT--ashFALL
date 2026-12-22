@@ -28,6 +28,21 @@ DecisionPath = Literal["unscored", "model", "rules"]
 #: The two buckets a stage timing is reported in (see api/v1/console_service.py STAGE_GROUPS).
 StageGroup = Literal["waiting_on_others", "own_code"]
 
+#: The five statuses an actions row can carry (migrations/0023_rebuild_action_chooser_tables.sql).
+ActionStatus = Literal["pending_approval", "active", "rejected", "released", "expired"]
+
+#: The three states an appeal can carry.
+AppealStatus = Literal["open", "upheld", "released"]
+
+#: The three states an approval task can carry.
+ApprovalTaskStatus = Literal["open", "approved", "rejected"]
+
+#: The two case kinds the chooser answers.
+CaseKind = Literal["payment", "account"]
+
+#: The two account types the bank can see.
+AccountType = Literal["person", "shop"]
+
 
 class ConsoleModel(BaseModel):
     """
@@ -264,3 +279,113 @@ class ExplainResponse(ConsoleModel):
     stored: float | None = None
     abs_diff: float | None = None
     reason: str | None = None
+
+
+class ActionSummary(ConsoleModel):
+    """One action row as the actions list, the approval list and the sibling list show it.
+
+    The amount stays in paise and expected_harm_paise is the value stored on the decision the action belongs to.
+    """
+
+    action_id: int
+    decision_id: int
+    run_id: str
+    account_id: str
+    account_type: AccountType
+    action: str
+    #: The complaint this row protects, or null for an action that is not tied to a complaint.
+    complaint_id: str | None
+    amount_paise: int
+    expected_harm_paise: int
+    status: ActionStatus
+    #: When the decision was made, in IST, as an ISO-8601 string.
+    decided_at: str
+    expires_at: str
+    released_at: str | None
+    has_open_appeal: bool
+
+
+class ActionList(ConsoleModel):
+    """A bounded page of a bank's action rows, newest decided first."""
+
+    items: list[ActionSummary]
+    #: True when older action rows were left out because of the limit.
+    truncated: bool
+
+
+class Candidate(ConsoleModel):
+    """One stored candidate action, with exactly the keys the chooser saved in decisions.candidates."""
+
+    action: str
+    precondition_met: bool
+    unmet_reason: str | None
+    protected_paise: int
+    fraud_harm_paise: int
+    genuine_harm_paise: int
+    review_cost_paise: int
+    expected_harm_paise: int
+    needs_approval: bool
+
+
+class ActionDecision(ConsoleModel):
+    """The stored decision snapshot behind one action row, copied from the decisions table."""
+
+    case_id: str
+    case_kind: CaseKind
+    mule_probability: float
+    balance_paise: int
+    complaint_ids: list[str]
+    chosen_action: str
+    needs_approval: bool
+    expected_harm_paise: int
+    reasons: list[str]
+    candidates: list[Candidate]
+
+
+class Appeal(ConsoleModel):
+    """One appeal against an action row, as stored in the appeals table."""
+
+    appeal_id: int
+    status: AppealStatus
+    reason: str
+    opened_at: str
+    resolved_at: str | None
+
+
+class ApprovalTask(ConsoleModel):
+    """One analyst approval task attached to an action row."""
+
+    task_id: int
+    status: ApprovalTaskStatus
+    created_at: str
+    resolved_at: str | None
+
+
+class ActionDetail(ActionSummary):
+    """One action row with its decision snapshot, the sibling actions of that decision, appeals and task."""
+
+    decision: ActionDecision
+    #: Every action row of the same decision, in insertion order (complaint order for a lien or hold).
+    sibling_actions: list[ActionSummary]
+    appeals: list[Appeal]
+    #: The approval task for this action row, or null when the action needs no analyst.
+    approval_task: ApprovalTask | None
+
+
+class ApprovalItem(ConsoleModel):
+    """One open approval task with the case facts and the alternative the chooser did not take."""
+
+    task_id: int
+    created_at: str
+    action: ActionSummary
+    mule_probability: float
+    complaint_count: int
+    #: Lowest-harm usable candidate other than the chosen action; null when there is none.
+    next_best_action: str | None
+    next_best_expected_harm_paise: int | None
+
+
+class ApprovalList(ConsoleModel):
+    """Every open approval task of one bank, oldest first."""
+
+    items: list[ApprovalItem]
