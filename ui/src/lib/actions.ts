@@ -101,12 +101,27 @@ export function actionLengthDays(decidedAt: string, expiresAt: string): number {
 }
 
 /**
+ * Returns the short tail of an account id that tells two accounts apart, for example "…_000006".
+ *
+ * @param accountId The full account id.
+ * @returns The tail after the last underscore, or the whole id when it has no underscore.
+ */
+export function accountTail(accountId: string): string {
+  const separator = accountId.lastIndexOf("_");
+  if (separator === -1) return accountId;
+  return `…_${accountId.slice(separator + 1)}`;
+}
+
+/**
  * Returns the EXPIRES text for one action row, using world (event) times only.
  *
  * @param row The action row with its status and stored times.
- * @returns For example "9 Oct 2026 · 30-day" or "released 18 Sep 2026".
+ * @returns For example "9 Oct 2026 · 30-day", "released 18 Sep 2026" or "not started".
  */
 export function expiryLabel(row: ExpiryRow): string {
+  if (row.status === "pending_approval" || row.status === "rejected") {
+    return "not started";
+  }
   if (row.status === "released" && row.released_at !== null) {
     return `released ${formatIstDate(row.released_at)}`;
   }

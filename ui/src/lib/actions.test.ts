@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import { groupLiensByDecision, segmentWidths } from "./actions";
-import { actionLabel, actionLengthDays, countExpiringSoon, expiryLabel, statusLabel } from "./actions";
+import { accountTail, actionLabel, actionLengthDays, countExpiringSoon, expiryLabel, statusLabel } from "./actions";
 
 describe("groupLiensByDecision", () => {
   it("returns an empty list for no actions", () => {
@@ -64,6 +64,26 @@ describe("expiryLabel", () => {
         released_at: "2026-09-18T06:30:00Z",
       }),
     ).toBe("released 18 Sep 2026");
+  });
+
+  it("shows not started for pending_approval and rejected rows", () => {
+    const times = {
+      decided_at: "2026-09-09T06:30:00Z",
+      expires_at: "2026-10-09T06:30:00Z",
+      released_at: null,
+    };
+    expect(expiryLabel({ status: "pending_approval", ...times })).toBe("not started");
+    expect(expiryLabel({ status: "rejected", ...times })).toBe("not started");
+  });
+});
+
+describe("accountTail", () => {
+  it("keeps the distinguishing segment at the end of the id", () => {
+    expect(accountTail("acc_person_000006")).toBe("…_000006");
+  });
+
+  it("returns an id without an underscore unchanged", () => {
+    expect(accountTail("acc1")).toBe("acc1");
   });
 });
 

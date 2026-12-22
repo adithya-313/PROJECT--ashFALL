@@ -18,7 +18,7 @@ import {
   type ActionListResponse,
 } from "@/api/engine/client";
 import { formatIstDateTime, formatRupees } from "@/lib/format";
-import { actionLabel, countExpiringSoon, expiryLabel, statusLabel } from "@/lib/actions";
+import { accountTail, actionLabel, countExpiringSoon, expiryLabel, statusLabel } from "@/lib/actions";
 
 const TABS = ["candidates", "reasons", "appeal"] as const;
 type Tab = (typeof TABS)[number];
@@ -142,8 +142,8 @@ export function ActionsPage() {
                     }}
                   >
                     <td className="py-2 pr-2 align-top font-mono text-xs">
-                      <div className="truncate" title={item.account_id}>
-                        {item.account_id}
+                      <div className="whitespace-nowrap" title={item.account_id}>
+                        {accountTail(item.account_id)}
                       </div>
                     </td>
                     <td className="whitespace-normal break-words py-2 pr-2 align-top">{actionLabel(item.action)}</td>
@@ -249,7 +249,7 @@ function ActionDetailPanel({
         <>
           <div className="space-y-1" data-testid="action-detail-header">
             <p className="text-xs text-muted">
-              {detail.account_id} · {formatIstDateTime(detail.decided_at)} · expires {expiryLabel(detail)}
+              {detail.account_id} · {formatIstDateTime(detail.decided_at)} · {expiryLabel(detail)}
             </p>
             <p className="text-lg font-semibold text-ink">
               {actionLabel(detail.action)} on {formatRupees(detail.amount_paise)}
