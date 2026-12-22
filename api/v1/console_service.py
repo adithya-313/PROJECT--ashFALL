@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,8 @@ from api.v1.console_models import (
     ApprovalList,
     ApprovalTask,
     Candidate,
+    DecisionCountSlice,
+    DecisionCountsResponse,
     DecisionDetail,
     DecisionList,
     DecisionSummary,
@@ -641,6 +643,79 @@ async def get_overview(
         not_recorded=len(rows) - recorded,
         p50_measured_stage_ms=nearest_rank(measured_values, 0.50),
         p95_measured_stage_ms=nearest_rank(measured_values, 0.95),
+    )
+
+
+async def get_decision_counts(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    window_minutes: int,
+    slice_seconds: int,
+) -> DecisionCountsResponse:
+    """
+    WHAT: Counts a bank's decisions by answer in each slice of a window, for the Live page's time strip.
+
+    WHY: The strip needs one bar per slice, and the decision list only returns single rows. The window ends at the
+    bank's newest stored event time (world time), never the wall clock, for the same reason as get_overview().
+
+    Every count comes from bank_decision_requests and is made in SQL. A slice holds the payments after its start up
+    to and including the next slice's start, so the newest payment is in the last slice. When the window is not a
+    whole number of slices, the oldest slice is the shorter one.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose decisions are counted.
+        window_minutes: The length of the window.
+        slice_seconds: The length of one slice.
+
+    Returns:
+        ceil(window / slice) slices, oldest first. A bank with no decisions gets all zeros and null starts.
+    """
+    window_seconds = window_minutes * 60
+    slice_count = math.ceil(window_seconds / slice_seconds)
+    rows = await connection.fetch(
+        """
+        WITH bounds AS (
+            SELECT max((request->>'event_time')::timestamptz) AS newest
+            FROM bank_decision_requests
+            WHERE bank_id = $1
+        )
+        SELECT
+            bounds.newest,
+            floor(extract(epoch FROM bounds.newest - (d.request->>'event_time')::timestamptz) / $3::int)::int
+                AS slices_back,
+            d.decision,
+            count(*) AS decisions
+        FROM bank_decision_requests d
+        CROSS JOIN bounds
+        WHERE d.bank_id = $1
+          AND (d.request->>'event_time')::timestamptz > bounds.newest - ($2::int * interval '1 second')
+        GROUP BY bounds.newest, slices_back, d.decision
+        """,
+        bank_id,
+        window_seconds,
+        slice_seconds,
+    )
+
+    newest: datetime | None = None
+    counts = [{"allow": 0, "warn": 0, "hold": 0, "unscored": 0} for _ in range(slice_count)]
+    for row in rows:
+        newest = row["newest"]
+        counts[slice_count - 1 - row["slices_back"]][row["decision"]] = row["decisions"]
+
+    slices: list[DecisionCountSlice] = []
+    for index, slice_counts in enumerate(counts):
+        start: str | None = None
+        if newest is not None:
+            seconds_back = min(window_seconds, (slice_count - index) * slice_seconds)
+            start = to_ist_iso(newest - timedelta(seconds=seconds_back))
+        slices.append(DecisionCountSlice(start=start, **slice_counts))
+
+    return DecisionCountsResponse(
+        bank_id=bank_id,
+        window_minutes=window_minutes,
+        slice_seconds=slice_seconds,
+        slices=slices,
     )
 
 

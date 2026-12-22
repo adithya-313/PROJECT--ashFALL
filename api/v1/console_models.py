@@ -141,6 +141,27 @@ class OverviewResponse(ConsoleModel):
     p95_measured_stage_ms: float | None
 
 
+class DecisionCountSlice(ConsoleModel):
+    """How one bank answered the payments whose event time falls in one slice of the window."""
+
+    #: The slice's first moment in IST (the slice holds payments after it); null when the bank has no decisions,
+    #: because then there is no world time to count back from.
+    start: str | None
+    allow: int
+    warn: int
+    hold: int
+    unscored: int
+
+
+class DecisionCountsResponse(ConsoleModel):
+    """Decision counts per time slice, oldest slice first, ending at the bank's newest stored event time."""
+
+    bank_id: str
+    window_minutes: int
+    slice_seconds: int
+    slices: list[DecisionCountSlice]
+
+
 class AccountPoint(ConsoleModel):
     """One point of the "payment risk over time" chart for an account."""
 

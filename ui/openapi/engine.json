@@ -770,6 +770,81 @@
         "title": "Candidate",
         "type": "object"
       },
+      "DecisionCountSlice": {
+        "additionalProperties": false,
+        "description": "How one bank answered the payments whose event time falls in one slice of the window.",
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "integer"
+          },
+          "hold": {
+            "title": "Hold",
+            "type": "integer"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          },
+          "warn": {
+            "title": "Warn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "allow",
+          "warn",
+          "hold",
+          "unscored"
+        ],
+        "title": "DecisionCountSlice",
+        "type": "object"
+      },
+      "DecisionCountsResponse": {
+        "additionalProperties": false,
+        "description": "Decision counts per time slice, oldest slice first, ending at the bank's newest stored event time.",
+        "properties": {
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "slice_seconds": {
+            "title": "Slice Seconds",
+            "type": "integer"
+          },
+          "slices": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionCountSlice"
+            },
+            "title": "Slices",
+            "type": "array"
+          },
+          "window_minutes": {
+            "title": "Window Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bank_id",
+          "window_minutes",
+          "slice_seconds",
+          "slices"
+        ],
+        "title": "DecisionCountsResponse",
+        "type": "object"
+      },
       "DecisionDetail": {
         "additionalProperties": false,
         "description": "One decision with everything the console knows about it, including its stored stage breakdown.",
@@ -1974,6 +2049,77 @@
           }
         },
         "summary": "Read Approvals",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decision-counts": {
+      "get": {
+        "description": "Returns the bank's decision counts (allow, warn, hold, unscored) for each time slice of a window ending at\nits newest stored event time.\n\nA window of more than 360 slices -> 422. Unknown bank -> 404.",
+        "operationId": "read_decision_counts_v1_console__bank_id__decision_counts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How far back from the newest decision to count.",
+            "in": "query",
+            "name": "window_minutes",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How far back from the newest decision to count.",
+              "maximum": 180,
+              "minimum": 5,
+              "title": "Window Minutes",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The length of one time slice.",
+            "in": "query",
+            "name": "slice_seconds",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "description": "The length of one time slice.",
+              "maximum": 600,
+              "minimum": 10,
+              "title": "Slice Seconds",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionCountsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Decision Counts",
         "tags": [
           "console"
         ]
