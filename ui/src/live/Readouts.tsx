@@ -1,91 +1,43 @@
 // File: ui/src/live/Readouts.tsx
-// Purpose: The four summary readout cards at the top of the live screen. Each card shows one number from the
-// overview, with its data-testid on the element that displays the value.
+// Purpose: The row of totals at the top of the Live screen: decided, allowed, warned, held, unscored, typical (p50)
+// and 95% (p95) stage time. Every number is one field of GET /overview for the chosen window; nothing is computed.
 
+import { StatusIcon, statusColour } from "./StatusShape";
 import type { LiveOverview } from "./types";
-import { formatPercent } from "./format";
 
-type ReadoutsProps = {
-  overview: LiveOverview | null;
-  windowSeconds: number;
-};
+/** A stage time with one decimal, or words when the API has none. */
+function milliseconds(value: number | null | undefined): string {
+  return value == null ? "not recorded" : `${value.toFixed(1)} ms`;
+}
 
-type ReadoutCardProps = {
-  label: string;
-  value: string | number;
-  note: string;
-  colour: string;
-  testId: string;
-};
-
-function ReadoutCard({ label, value, note, colour, testId }: ReadoutCardProps) {
+/** The totals strip. */
+export function Readouts({ overview }: { readonly overview: LiveOverview }) {
+  const cells = [
+    { id: "total", label: "Decided", value: overview.total, status: null },
+    { id: "allow", label: "Allowed", value: overview.allow, status: "allow" },
+    { id: "warn", label: "Warned", value: overview.warn, status: "warn" },
+    { id: "held", label: "Held", value: overview.hold, status: "hold" },
+    { id: "unscored", label: "Unscored", value: overview.unscored, status: "unscored" },
+    { id: "p50", label: "Typical decision", value: milliseconds(overview.p50_measured_stage_ms), status: null },
+    { id: "p95", label: "95% within", value: milliseconds(overview.p95_measured_stage_ms), status: null },
+  ];
   return (
-    <div className={`rounded-panel border border-line border-l-4 ${colour} bg-panel p-4`}>
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 font-mono text-2xl text-ink" data-testid={testId}>
-        {value}
-      </p>
-      <p className="mt-1 text-xs text-label">{note}</p>
-    </div>
-  );
-}
-
-function heldPercent(overview: LiveOverview | null): string {
-  if (overview === null || overview.total == null || overview.total <= 0) {
-    return "—";
-  }
-  return formatPercent(overview.hold, overview.total);
-}
-
-function warnedPercent(overview: LiveOverview | null): string {
-  if (overview === null || overview.total == null || overview.total <= 0) {
-    return "—";
-  }
-  return formatPercent(overview.warn, overview.total);
-}
-
-function p95Text(overview: LiveOverview | null): string {
-  if (overview === null || overview.p95_measured_stage_ms == null) {
-    return "not recorded";
-  }
-  return `${overview.p95_measured_stage_ms.toFixed(1)} ms`;
-}
-
-export function Readouts({ overview, windowSeconds }: ReadoutsProps) {
-  const total = overview?.total;
-  const held = overview?.hold;
-  const warned = overview?.warn;
-
-  return (
-    <div className="mb-6 grid grid-cols-4 gap-3">
-      <ReadoutCard
-        label="Payments decided"
-        value={total ?? "—"}
-        note={`in the last ${windowSeconds} s`}
-        colour="border-blue"
-        testId="readout-total"
-      />
-      <ReadoutCard
-        label="Held"
-        value={held ?? "—"}
-        note={`${heldPercent(overview)}% of total`}
-        colour="border-ember"
-        testId="readout-held"
-      />
-      <ReadoutCard
-        label="Warned"
-        value={warned ?? "—"}
-        note={`${warnedPercent(overview)}% of total`}
-        colour="border-amber"
-        testId="readout-warn"
-      />
-      <ReadoutCard
-        label="95% decided within"
-        value={p95Text(overview)}
-        note="limit 100 ms"
-        colour="border-blue"
-        testId="readout-p95"
-      />
-    </div>
+    <dl className="box mb-4 grid grid-cols-2 gap-px overflow-hidden bg-line-subtle sm:grid-cols-4 xl:grid-cols-7">
+      {cells.map((cell) => (
+        <div key={cell.id} className="bg-panel px-4 py-3">
+          <dt className="flex items-center gap-1.5 text-small text-muted">
+            {cell.status === null ? null : (
+              <span className={statusColour(cell.status)}>
+                <StatusIcon decision={cell.status} />
+              </span>
+            )}
+            {cell.label}
+          </dt>
+          <dd className="whitespace-nowrap font-mono text-xl text-ink" data-testid={`readout-${cell.id}`}>
+            {cell.value ?? "—"}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

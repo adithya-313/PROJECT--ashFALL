@@ -217,6 +217,13 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
       });
       return;
     }
+    if (state === "loading") {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    if (url.includes("/decision-counts") && (state === "ready" || state === "empty" || state === "loading")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ slices: [] }) });
+      return;
+    }
     if (state === "abort") {
       await route.abort("failed");
       return;
@@ -228,9 +235,6 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
         body: JSON.stringify({ error: { code: "console_unavailable", message: "unavailable" } }),
       });
       return;
-    }
-    if (state === "loading") {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
     }
     // sample data for the action detail endpoint
     if (/\/v1\/console\/[^/]+\/actions\/\d+(?:\?|$)/.test(url)) {

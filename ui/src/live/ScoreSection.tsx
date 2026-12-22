@@ -1,78 +1,77 @@
 // File: ui/src/live/ScoreSection.tsx
-// Purpose: Section 02 of the X-ray panel: the risk score bar with warn and hold threshold lines, the score
-// needle, and the raw and calibrated score values.
+// Purpose: The score bar of the side card: allow, warn and hold stretches on a log scale from 0.001 to 1, the warn
+// and hold lines from /model thresholds, a needle at the decision's score_raw, and the calibrated probability.
+
+import type { DecisionDetailResponse } from "@/api/engine/client";
+import { logScalePosition } from "@/lib/live";
 
 import { formatCalibratedScore, formatRawScore } from "./format";
-import { scorePosition } from "./chart";
-import type { DecisionDetailResponse } from "@/api/engine/client";
 
-type ScoreSectionProps = {
-  displayDetail: DecisionDetailResponse;
-  thresholds: { hold: number; warn: number } | undefined;
-};
+interface ScoreSectionProps {
+  readonly detail: DecisionDetailResponse;
+  readonly thresholds: { hold: number; warn: number } | undefined;
+}
 
-export function ScoreSection({ displayDetail, thresholds }: ScoreSectionProps) {
-  const rawScore = (displayDetail as { score_raw?: number | null }).score_raw ?? null;
+/** Where a score sits on the bar, in percent. */
+function percent(score: number): number {
+  return logScalePosition(score, 0.001, 1) * 100;
+}
 
+/** The score bar, or words when the decision has no model score. */
+export function ScoreSection({ detail, thresholds }: ScoreSectionProps) {
+  const rawScore = detail.score_raw ?? null;
   if (rawScore === null) {
-    return (
-      <section className="rounded-panel border border-line bg-panel p-4">
-        <p className="text-xs font-semibold text-label">02 RISK SCORE</p>
-        <p className="mt-2 text-sm text-muted">no model score (rules path / unscored)</p>
-      </section>
-    );
+    return <p className="text-sm text-muted">no model score (rules path / unscored)</p>;
   }
-
-  const warnPosition = thresholds === undefined ? 0 : scorePosition(thresholds.warn, 0.001, 1);
-  const holdPosition = thresholds === undefined ? 0 : scorePosition(thresholds.hold, 0.001, 1);
-  const rawPosition = scorePosition(rawScore, 0.001, 1);
-
   return (
-    <section className="rounded-panel border border-line bg-panel p-4">
-      <p className="text-xs font-semibold text-label">02 RISK SCORE</p>
-      <p className="mt-2 text-sm text-ink" data-testid="score-raw">
+    <div>
+      <p className="text-right font-mono text-sm text-ink" data-testid="score-raw">
         raw score {formatRawScore(rawScore)}
       </p>
-      <div className="relative mt-3 h-3 rounded-full bg-raised">
-        {thresholds !== undefined ? (
+      <div className="relative mb-10 mt-2 h-3 rounded-full bg-raised">
+        {thresholds === undefined ? null : (
           <>
             <span
+              className="absolute inset-y-0 left-0 rounded-l-full bg-blue/50"
+              style={{ width: `${percent(thresholds.warn)}%` }}
+            />
+            <span
+              className="absolute inset-y-0 bg-amber/60"
+              style={{ left: `${percent(thresholds.warn)}%`, width: `${percent(thresholds.hold) - percent(thresholds.warn)}%` }}
+            />
+            <span className="absolute inset-y-0 right-0 rounded-r-full bg-ember" style={{ left: `${percent(thresholds.hold)}%` }} />
+            <span
               className="absolute top-0 h-3 w-0.5 bg-amber"
-              style={{ left: `${warnPosition * 100}%` }}
-              title={String(thresholds.warn)}
+              style={{ left: `${percent(thresholds.warn)}%` }}
               data-testid="threshold-warn"
             >
-              <span className="absolute left-1 top-4 whitespace-nowrap text-xs text-amber">
+              <span className="absolute right-0 top-4 whitespace-nowrap text-small text-muted">
                 warn {thresholds.warn.toFixed(4)}
               </span>
             </span>
             <span
               className="absolute top-0 h-3 w-0.5 bg-ember"
-              style={{ left: `${holdPosition * 100}%` }}
-              title={String(thresholds.hold)}
+              style={{ left: `${percent(thresholds.hold)}%` }}
               data-testid="threshold-hold"
             >
-              <span className="absolute left-1 top-4 whitespace-nowrap text-xs text-ember">
+              <span className="absolute right-0 top-9 whitespace-nowrap text-small text-muted">
                 hold {thresholds.hold.toFixed(4)}
               </span>
             </span>
           </>
-        ) : null}
+        )}
         <span
-          className="absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-ink"
-          style={{ left: `${rawPosition * 100}%` }}
+          className="absolute -top-1 h-5 w-1 -translate-x-1/2 rounded-sm bg-ink shadow-[0_0_0_3px_var(--color-ground)]"
+          style={{ left: `${percent(rawScore)}%` }}
           data-testid="score-needle"
         />
       </div>
-      <div className="mt-2 flex justify-between text-xs text-muted">
-        <span>0.001</span>
-        {thresholds !== undefined ? <span>warn {thresholds.warn} · hold {thresholds.hold}</span> : null}
-        <span>1</span>
-      </div>
-      <p className="mt-2 text-sm text-ink">
+      <p className="text-small text-muted">
         calibrated probability{" "}
-        <span data-testid="score-calibrated">{formatCalibratedScore(displayDetail.score_calibrated)}</span>
+        <span className="font-mono text-ink" data-testid="score-calibrated">
+          {formatCalibratedScore(detail.score_calibrated)}
+        </span>
       </p>
-    </section>
+    </div>
   );
 }

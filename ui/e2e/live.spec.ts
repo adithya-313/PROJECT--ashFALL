@@ -137,11 +137,18 @@ const EXPLAIN_UNAVAILABLE: ExplainResponse = {
   stored: 0.82,
 };
 
+/** The strip's counts: one slice is enough for a screen test. */
+const COUNTS = { bank_id: "bank_0", window_minutes: 30, slice_seconds: 10, slices: [{ start: null, allow: 1, warn: 0, hold: 1, unscored: 0 }] };
+
 function mockApi(page: Page, options?: { decisions?: unknown[]; explain?: unknown }) {
   const decisions = options?.decisions ?? DECISIONS;
   const explain = options?.explain ?? EXPLAIN_AVAILABLE;
   return page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
+    if (url.includes("/decision-counts")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTS) });
+      return;
+    }
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
       return;
@@ -235,6 +242,7 @@ test("a2 score and thresholds", async ({ page }) => {
 test("a3 stages and total", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+  await page.getByRole("tab", { name: "Timing" }).click();
 
   const stages = DETAIL_HOLD.stage_times ?? [];
   for (const stage of stages) {
@@ -249,7 +257,7 @@ test("a4 contributions and check", async ({ page }) => {
 
   const sorted = [...(EXPLAIN_SIX.contributions ?? [])].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
   for (const contribution of sorted) {
-    await visibleValue(page.getByTestId(`contribution-${contribution.feature}-value`), String(contribution.contribution));
+    await visibleValue(page.getByTestId(`contribution-${contribution.feature}-value`), `${contribution.contribution >= 0 ? "+" : ""}${contribution.contribution.toFixed(2)}`);
   }
   await expect(page.getByTestId("explanation-check")).toContainText("0.000002");
 });
@@ -264,6 +272,10 @@ test("b null stage times", async ({ page }) => {
         contentType: "application/json",
         body: JSON.stringify({ ...DETAIL_HOLD, payment_id: "pmt_null", measured_stage_ms: null, stage_times: null }),
       });
+      return;
+    }
+    if (url.includes("/decision-counts")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTS) });
       return;
     }
     if (url.includes("/v1/console/banks")) {
@@ -289,6 +301,7 @@ test("b null stage times", async ({ page }) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
   });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_null");
+  await page.getByRole("tab", { name: "Timing" }).click();
 
   await visibleValue(page.getByText("not recorded", { exact: true }), "not recorded");
   await visibleValue(page.getByTestId("chart-not-recorded"), "1 not recorded");
@@ -308,6 +321,10 @@ test("c explanation unavailable", async ({ page }) => {
 test("d rules path and unscored", async ({ page }) => {
   await page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
+    if (url.includes("/decision-counts")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTS) });
+      return;
+    }
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
       return;
@@ -395,6 +412,7 @@ test("j null stage ms shows not recorded", async ({ page }) => {
     await route.fallback();
   });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_null_stage");
+  await page.getByRole("tab", { name: "Timing" }).click();
 
   await visibleValue(page.getByTestId("stage-decision.feature_compute-ms"), "not recorded");
   await expect(page.getByTestId("stage-decision.feature_compute-ms")).not.toHaveText("0.0 ms");
@@ -419,21 +437,22 @@ test("k overview failure shows unavailable", async ({ page }) => {
 test("e what-if replay and restore", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_hold_1");
+  await page.getByRole("tab", { name: "What if" }).click();
 
   const requestPromise = page.waitForRequest((request) => request.url().includes("/what-if"));
   await page.getByLabel("First payment to payee").check();
   const request = await requestPromise;
   expect(request.postDataJSON()).toMatchObject({ changes: { first_payment_to_payee: false }, model_unavailable: false });
   await expect(page.getByTestId("whatif-banner")).toBeVisible();
-  await visibleValue(page.getByTestId("verdict-word"), "ALLOW");
+  await visibleValue(page.getByTestId("verdict-word"), "Allow");
 
   await page.getByRole("button", { name: "Back to the real decision" }).click();
-  await visibleValue(page.getByTestId("verdict-word"), "HOLD");
+  await visibleValue(page.getByTestId("verdict-word"), "Hold");
 
   await page.getByLabel("First payment to payee").check();
   await expect(page.getByTestId("whatif-banner")).toBeVisible();
   await page.keyboard.press("Escape");
-  await visibleValue(page.getByTestId("verdict-word"), "HOLD");
+  await visibleValue(page.getByTestId("verdict-word"), "Hold");
 });
 
 test("f stream deduplicates", async ({ page }) => {
@@ -445,6 +464,10 @@ test("f stream deduplicates", async ({ page }) => {
         contentType: "text/event-stream",
         body: "event: decision\ndata: {\"payment_id\":\"pmt_stream_1\",\"event_time\":\"2026-10-28T11:59:30+05:30\",\"amount_paise\":1000,\"decision\":\"hold\",\"measured_stage_ms\":10,\"score_calibrated\":0.1}\n\nevent: decision\ndata: {\"payment_id\":\"pmt_stream_1\",\"event_time\":\"2026-10-28T11:59:30+05:30\",\"amount_paise\":1000,\"decision\":\"hold\",\"measured_stage_ms\":10,\"score_calibrated\":0.1}\n\n",
       });
+      return;
+    }
+    if (url.includes("/decision-counts")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTS) });
       return;
     }
     if (url.includes("/v1/console/banks")) {
@@ -489,6 +512,10 @@ test("g large data and show more", async ({ page }) => {
 
   await page.route("**/api/**", async (route: Route) => {
     const url = route.request().url();
+    if (url.includes("/decision-counts")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTS) });
+      return;
+    }
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
       return;
@@ -522,7 +549,7 @@ test("g large data and show more", async ({ page }) => {
   expect(overflow).toBe(true);
 
   const requestPromise = page.waitForRequest((request) => request.url().includes("decision=hold") && request.url().includes("before="));
-  await page.getByRole("button", { name: "Show more" }).click();
+  await page.getByRole("button", { name: "Show 10 more" }).click();
   const request = await requestPromise;
   expect(request.url()).toContain("before=");
   await expect(page.getByTestId("held-row-pmt_hold_2")).toBeVisible();

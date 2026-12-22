@@ -1,58 +1,52 @@
 // File: ui/src/live/TimeSection.tsx
-// Purpose: Section 04 of the X-ray panel: the stage-time bar and per-stage millisecond list, or a "not
-// recorded" message when no measured time exists.
+// Purpose: The Timing tab: the decision's stage_times from GET /decisions/{payment} as a bar against the 100 ms
+// limit and as a list, with measured_stage_ms as the total; "not recorded" when there is no measured time.
 
 import type { DecisionDetailResponse } from "@/api/engine/client";
 
-type TimeSectionProps = {
-  detail: DecisionDetailResponse;
-};
-
-export function TimeSection({ detail }: TimeSectionProps) {
+/** Where the time of one decision went. */
+export function TimeSection({ detail }: { readonly detail: DecisionDetailResponse }) {
   if (detail.measured_stage_ms == null) {
-    return (
-      <section className="rounded-panel border border-line bg-panel p-4">
-        <p className="text-xs font-semibold text-label">04 WHERE THE TIME WENT</p>
-        <p className="mt-2 text-sm text-muted">not recorded</p>
-      </section>
-    );
+    return <p className="text-sm text-muted">not recorded</p>;
   }
-
-  const total = detail.measured_stage_ms as number;
   const stages = detail.stage_times ?? [];
-
+  const look = (group: string) =>
+    group === "waiting_on_others"
+      ? "bg-[repeating-linear-gradient(135deg,#8d96a4_0_3px,#59616d_3px_6px)]"
+      : "bg-ink";
   return (
-    <section className="rounded-panel border border-line bg-panel p-4">
-      <p className="text-xs font-semibold text-label">04 WHERE THE TIME WENT</p>
-      <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-raised" data-testid="time-track">
+    <>
+      <div className="flex h-5 w-full overflow-hidden rounded-md bg-ink/10" data-testid="time-track">
         {stages.map((stage) => {
-          const ms = stage.ms == null ? 0 : Number(stage.ms);
-          const className = stage.group === "waiting_on_others" ? "h-3 bg-muted/40" : "h-3 bg-ember";
+          const ms = stage.ms ?? 0;
           return (
             <div
               key={stage.name}
               title={`${stage.name}: ${stage.ms} ms`}
               data-testid={`time-segment-${stage.name}`}
               data-ms={ms}
-              className={className}
+              className={look(stage.group)}
+              // The track stands for 100 ms, so a stage's milliseconds are its width in percent.
               style={{ width: `${ms}%`, minWidth: "2px" }}
             />
           );
         })}
       </div>
-      <ul className="mt-3 space-y-1 text-xs text-muted">
+      <ul className="mt-3 text-sm">
         {stages.map((stage) => (
-          <li key={stage.name} className="flex justify-between">
-            <span>{stage.name}</span>
-            <span className="font-mono" data-testid={`stage-${stage.name}-ms`}>
-              {stage.ms == null ? "not recorded" : `${Number(stage.ms).toFixed(1)} ms`}
+          <li key={stage.name} className="flex items-center gap-2 border-b border-line-subtle py-1.5">
+            <span className={`h-3 w-3 rounded-sm ${look(stage.group)}`} />
+            <span className="text-muted">{stage.name}</span>
+            <span className="ml-auto font-mono text-ink" data-testid={`stage-${stage.name}-ms`}>
+              {stage.ms == null ? "not recorded" : `${stage.ms.toFixed(1)} ms`}
             </span>
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-sm text-ink" data-testid="stage-total">
-        {total.toFixed(1)} / 100 ms
+      <p className="mt-2 text-small text-label">Solid: own code. Striped: waiting on others.</p>
+      <p className="mt-2 font-mono text-sm text-ink" data-testid="stage-total">
+        {detail.measured_stage_ms.toFixed(1)} / 100 ms
       </p>
-    </section>
+    </>
   );
 }

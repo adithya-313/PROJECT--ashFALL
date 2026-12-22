@@ -1,57 +1,64 @@
 // File: ui/src/live/WhatIfSection.tsx
-// Purpose: Section 05 of the X-ray panel: the what-if switches, including the model-server-down switch for
-// model decisions.
+// Purpose: The What if tab: the switches GET /decisions/{payment} offers, plus "Model server is down" for a model
+// decision. Every switch that is on is replayed together by POST /what-if; an error shows the API's message.
 
 import type { DecisionDetailResponse } from "@/api/engine/client";
+import { MODEL_DOWN_SWITCH } from "@/lib/liveview";
 
-type WhatIfSectionProps = {
-  detail: DecisionDetailResponse;
-  activeSwitches: Set<string>;
-  rateLimitMessage: string | null;
-  onToggle: (feature: string) => void;
-};
+interface WhatIfSectionProps {
+  readonly detail: DecisionDetailResponse;
+  readonly activeSwitches: ReadonlySet<string>;
+  readonly message: string | null;
+  readonly onToggle: (feature: string) => void;
+}
 
-export function WhatIfSection({ detail, activeSwitches, rateLimitMessage, onToggle }: WhatIfSectionProps) {
-  const showModelSwitch = detail.decision_path === "model";
-  const loggedValues = (detail as { logged_values?: Record<string, unknown> | null }).logged_values ?? null;
-
-  function loggedValueFor(feature: string): unknown {
-    const fromSwitch = (detail.switches ?? []).find((item) => item.feature === feature) as
-      | { logged_value?: unknown }
-      | undefined;
-    if (fromSwitch && Object.prototype.hasOwnProperty.call(fromSwitch, "logged_value")) {
-      return fromSwitch.logged_value;
-    }
-    if (loggedValues && Object.prototype.hasOwnProperty.call(loggedValues, feature)) {
-      return loggedValues[feature];
-    }
-    return undefined; // unknown -> offer (preserve existing behaviour)
-  }
-
-  const editableSwitches = (detail.switches ?? []).filter((item) => {
-    const value = loggedValueFor(item.feature);
-    return value !== null; // hide only when explicitly null
-  });
-
+/** One switch row. */
+function Switch({ label, note, checked, onChange }: {
+  readonly label: string;
+  readonly note: string;
+  readonly checked: boolean;
+  readonly onChange: () => void;
+}) {
   return (
-    <section className="rounded-panel border border-line bg-panel p-4">
-      <p className="text-xs font-semibold text-label">05 WHAT IF</p>
-      {rateLimitMessage !== null ? <p className="mt-2 text-sm text-muted">{rateLimitMessage}</p> : null}
-      <div className="mt-3 space-y-2">
-        {editableSwitches.map((item) => (
-          <label key={item.feature} className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={activeSwitches.has(item.feature)} onChange={() => onToggle(item.feature)} />
-            <span>{item.label}</span>
-            <span className="text-xs text-muted">{item.change}</span>
-          </label>
-        ))}
-        {showModelSwitch ? (
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={activeSwitches.has("model_server_down")} onChange={() => onToggle("model_server_down")} />
-            <span>Model server is down</span>
-          </label>
-        ) : null}
-      </div>
-    </section>
+    <label className="flex min-h-14 cursor-pointer items-center gap-3 border-b border-line-subtle text-sm text-ink">
+      <span>
+        {label}
+        <span className="block text-small text-muted">{note}</span>
+      </span>
+      <input type="checkbox" checked={checked} onChange={onChange} className="ml-auto h-6 w-6 accent-ink" />
+    </label>
+  );
+}
+
+/** The what-if switches. */
+export function WhatIfSection({ detail, activeSwitches, message, onToggle }: WhatIfSectionProps) {
+  const loggedValues = (detail as { logged_values?: Record<string, unknown> | null }).logged_values ?? null;
+  const offered = (detail.switches ?? []).filter((item) => {
+    // A switch whose logged value is null has nothing to change, so it is not offered.
+    const own = item as { logged_value?: unknown };
+    return own.logged_value !== null && loggedValues?.[item.feature] !== null;
+  });
+  return (
+    <>
+      <p className="text-small text-muted">Replays this payment with changes. Nothing is saved.</p>
+      {message === null ? null : <p className="mt-2 text-sm text-amber">{message}</p>}
+      {offered.map((item) => (
+        <Switch
+          key={item.feature}
+          label={item.label}
+          note={item.change}
+          checked={activeSwitches.has(item.feature)}
+          onChange={() => onToggle(item.feature)}
+        />
+      ))}
+      {detail.decision_path === "model" ? (
+        <Switch
+          label="Model server is down"
+          note="answers through the rules"
+          checked={activeSwitches.has(MODEL_DOWN_SWITCH)}
+          onChange={() => onToggle(MODEL_DOWN_SWITCH)}
+        />
+      ) : null}
+    </>
   );
 }
