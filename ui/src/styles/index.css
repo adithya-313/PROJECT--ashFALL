@@ -1,6 +1,7 @@
 /* File: ui/src/styles/index.css
-   Purpose: Loads the bundled fonts and Tailwind, then declares the design tokens exactly once. Every screen reads
-   colours, radii and type families from these tokens; nothing is fetched from the internet at run time. */
+   Purpose: Loads the bundled fonts and Tailwind, then declares the design tokens exactly once: colours, type scale,
+   radii, glass levels, buttons and status chips. Every screen reads them from here; nothing is fetched from the
+   internet at run time. Spacing uses Tailwind's 4 px grid (4, 8, 12, 16, 18 and 24 px are the design's steps). */
 
 @import "@fontsource/inter/400.css";
 @import "@fontsource/inter/500.css";
@@ -12,42 +13,65 @@
 @import "@fontsource/jetbrains-mono/500.css";
 @import "tailwindcss";
 
+/* Colour meanings are fixed: ember = hold or chosen, amber = warn or approval, blue = allow or genuine,
+   violet = hidden truth on the Testbed only. */
 @theme {
-  --color-ground: #0a0c10;
-  --color-panel: #0d1015;
-  --color-surface: #11151b;
-  --color-raised: #161b22;
-  --color-line: #242b35;
-  --color-line-subtle: #1a2029;
-  --color-ink: #e8ebef;
-  --color-muted: #a3acb9;
-  --color-label: #8b95a3;
-  --color-ember: #ff6b35;
-  --color-ember-text: #ff8a5c;
-  --color-amber: #f2b84b;
-  --color-blue: #5b9bff;
-  --color-blue-text: #9cc2ff;
+  --color-ground: #08090c;
+  --color-panel: #0f1217;
+  --color-surface: #13171e;
+  --color-raised: #171b22;
+  --color-line: #262c36;
+  --color-line-subtle: #1b2029;
+  --color-ink: #eef0f3;
+  --color-muted: #a9b1bd;
+  --color-label: #8d96a4;
+  --color-ember: #ff6a2b;
+  --color-ember-text: #ff9166;
+  --color-amber: #ffcf5c;
+  --color-blue: #6ea8ff;
+  --color-blue-text: #a5c9ff;
   --color-violet: #c9a3ff;
 
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --radius-panel: 14px;
-  --radius-control: 9px;
+  --text-title: 32px;
+  --text-section: 17px;
+  --text-body: 15px;
+  /* 13 px is the smallest text the design allows. */
+  --text-small: 13px;
+
+  --radius-segment: 10px;
+  --radius-control: 12px;
+  --radius-panel: 18px;
+  --radius-sheet: 22px;
+}
+
+:root {
+  /* Glass level: opacity of the tint and strength of the blur. Change both together. */
+  --glass-alpha: 0.72;
+  --glass-blur: 22px;
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @layer base {
   html {
     color-scheme: dark;
+    background-color: var(--color-ground);
+    scroll-padding-top: 130px;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: var(--color-ground);
+    background-image:
+      radial-gradient(900px 620px at 100% 12%, #ff6a2b2e, transparent 68%),
+      radial-gradient(760px 520px at 62% -14%, #6ea8ff1f, transparent 70%);
+    background-attachment: fixed;
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: var(--text-body);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -67,6 +91,147 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Glass is only for the top bar, menus, the side card and overlays. Tables sit on .box, which is solid. */
+  .glass {
+    background-color: rgb(20 23 30 / var(--glass-alpha));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.7);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.7);
+    box-shadow:
+      inset 0 1px 0 #ffffff2b,
+      inset 0 0 0 1px #ffffff14,
+      0 18px 50px -18px #000c;
+  }
+
+  .box {
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-panel);
+  }
+
+  /* Segmented control: a dark track with one raised item. */
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 13px;
+    background-color: #0006;
+    box-shadow: inset 0 1px 3px #0009, inset 0 0 0 1px #ffffff0d;
+  }
+
+  .seg-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 15px;
+    border-radius: var(--radius-segment);
+    color: var(--color-muted);
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .seg-item:hover {
+    color: var(--color-ink);
+  }
+
+  .seg-item[aria-pressed="true"],
+  .seg-item[aria-current="page"],
+  .seg-item[aria-selected="true"] {
+    color: var(--color-ink);
+    background: linear-gradient(#ffffff2e, #ffffff12);
+    box-shadow: inset 0 1px 0 #ffffff57, 0 3px 10px #0008;
+  }
+
+  /* Secondary button. */
+  .ctl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 13px;
+    border-radius: var(--radius-control);
+    background-color: #ffffff0d;
+    box-shadow: inset 0 0 0 1px #ffffff17;
+    color: var(--color-muted);
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ctl:hover {
+    background-color: #ffffff1a;
+    color: var(--color-ink);
+  }
+
+  /* Primary button. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: var(--radius-control);
+    background-color: var(--color-ink);
+    color: var(--color-ground);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn:hover {
+    background-color: #fff;
+  }
+
+  .ctl:disabled,
+  .btn:disabled {
+    background-color: #ffffff0a;
+    box-shadow: inset 0 0 0 1px #ffffff14;
+    color: var(--color-label);
+    cursor: not-allowed;
+  }
+
+  /* A status chip is always a colour, a shape and a word together. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-small);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .chip-allow {
+    color: var(--color-blue-text);
+  }
+
+  .chip-warn {
+    color: var(--color-amber);
+  }
+
+  .chip-hold {
+    color: var(--color-ember-text);
+  }
+
+  .chip-unscored {
+    color: var(--color-muted);
+  }
+
+  /* On phones the dropdown panel becomes a bottom sheet. */
+  @media (max-width: 560px) {
+    .dropdown-panel {
+      top: auto !important;
+      right: 8px !important;
+      bottom: 8px;
+      left: 8px !important;
+      width: auto !important;
+      border-radius: var(--radius-sheet);
     }
   }
 }

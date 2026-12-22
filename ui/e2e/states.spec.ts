@@ -253,6 +253,12 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
   };
 }
 
+/** Picks a bank from the top bar's dropdown. */
+async function chooseBank(page: Page, bank: string): Promise<void> {
+  await page.getByRole("button", { name: /^Bank:/ }).click();
+  await page.getByRole("option", { name: bank }).click();
+}
+
 /** Saves one screenshot for this route and state. */
 async function saveScreenshot(page: Page, routeId: string, stateName: string): Promise<void> {
   await page.screenshot({
@@ -297,7 +303,7 @@ for (const route of ENDPOINT_ROUTES) {
       await expect(page.getByTestId("ready-count")).toHaveText("7");
 
       setState("error");
-      await page.getByLabel("Bank").selectOption("bank_1");
+      await chooseBank(page, "bank_1");
 
       await expect(page.getByText("Data unavailable")).toBeVisible();
       await expect(page.getByTestId("ready-count")).toHaveCount(0);
@@ -311,7 +317,7 @@ for (const route of ENDPOINT_ROUTES) {
       await expect(page.getByTestId("ready-count")).toHaveText("7");
 
       setState("abort");
-      await page.getByLabel("Bank").selectOption("bank_1");
+      await chooseBank(page, "bank_1");
 
       await expect(page.getByText("Data unavailable")).toBeVisible();
       await expect(page.getByTestId("ready-count")).toHaveCount(0);

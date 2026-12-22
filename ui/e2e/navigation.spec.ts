@@ -38,8 +38,8 @@ test("every route is reachable by clicking, active tab is marked, focus ring is 
   await expect(page).toHaveURL(/\/testbed\/past-runs/);
   await expect(page.getByRole("link", { name: "Past runs" })).toHaveAttribute("aria-current", "page");
 
-  await page.getByRole("link", { name: "Proof" }).click();
-  await expect(page).toHaveURL(/\/testbed\/proof/);
+  // The Proof page has no tab; its route stays and is covered by states.spec.ts.
+  await expect(page.getByRole("link", { name: "Proof" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Experiment" }).click();
   await expect(page).toHaveURL(/\/testbed\/experiment/);
@@ -69,5 +69,5 @@ test("every route is reachable by clicking, active tab is marked, focus ring is 
     await page.keyboard.press("Tab");
   }
   const outlineColor = await button.evaluate((el) => getComputedStyle(el).outlineColor);
-  expect(outlineColor).toBe("rgb(255, 138, 92)");
+  expect(outlineColor).toBe("rgb(255, 145, 102)");
 });
