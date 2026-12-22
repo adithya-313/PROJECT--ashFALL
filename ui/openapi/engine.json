@@ -188,6 +188,508 @@
         "title": "AccountResponse",
         "type": "object"
       },
+      "ActionDecision": {
+        "additionalProperties": false,
+        "description": "The stored decision snapshot behind one action row, copied from the decisions table.",
+        "properties": {
+          "balance_paise": {
+            "title": "Balance Paise",
+            "type": "integer"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "case_kind": {
+            "enum": [
+              "payment",
+              "account"
+            ],
+            "title": "Case Kind",
+            "type": "string"
+          },
+          "chosen_action": {
+            "title": "Chosen Action",
+            "type": "string"
+          },
+          "complaint_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Complaint Ids",
+            "type": "array"
+          },
+          "expected_harm_paise": {
+            "title": "Expected Harm Paise",
+            "type": "integer"
+          },
+          "mule_probability": {
+            "title": "Mule Probability",
+            "type": "number"
+          },
+          "needs_approval": {
+            "title": "Needs Approval",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_id",
+          "case_kind",
+          "mule_probability",
+          "balance_paise",
+          "complaint_ids",
+          "chosen_action",
+          "needs_approval",
+          "expected_harm_paise",
+          "reasons",
+          "candidates"
+        ],
+        "title": "ActionDecision",
+        "type": "object"
+      },
+      "ActionDetail": {
+        "additionalProperties": false,
+        "description": "One action row with its decision snapshot, the sibling actions of that decision, appeals and task.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_type": {
+            "enum": [
+              "person",
+              "shop"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "integer"
+          },
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "appeals": {
+            "items": {
+              "$ref": "#/components/schemas/Appeal"
+            },
+            "title": "Appeals",
+            "type": "array"
+          },
+          "approval_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalTask"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complaint_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complaint Id"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ActionDecision"
+          },
+          "decision_id": {
+            "title": "Decision Id",
+            "type": "integer"
+          },
+          "expected_harm_paise": {
+            "title": "Expected Harm Paise",
+            "type": "integer"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "has_open_appeal": {
+            "title": "Has Open Appeal",
+            "type": "boolean"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sibling_actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "title": "Sibling Actions",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pending_approval",
+              "active",
+              "rejected",
+              "released",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "decision_id",
+          "run_id",
+          "account_id",
+          "account_type",
+          "action",
+          "complaint_id",
+          "amount_paise",
+          "expected_harm_paise",
+          "status",
+          "decided_at",
+          "expires_at",
+          "released_at",
+          "has_open_appeal",
+          "decision",
+          "sibling_actions",
+          "appeals",
+          "approval_task"
+        ],
+        "title": "ActionDetail",
+        "type": "object"
+      },
+      "ActionList": {
+        "additionalProperties": false,
+        "description": "A bounded page of a bank's action rows, newest decided first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "ActionList",
+        "type": "object"
+      },
+      "ActionSummary": {
+        "additionalProperties": false,
+        "description": "One action row as the actions list, the approval list and the sibling list show it.\n\nThe amount stays in paise and expected_harm_paise is the value stored on the decision the action belongs to.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_type": {
+            "enum": [
+              "person",
+              "shop"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "integer"
+          },
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "complaint_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complaint Id"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision_id": {
+            "title": "Decision Id",
+            "type": "integer"
+          },
+          "expected_harm_paise": {
+            "title": "Expected Harm Paise",
+            "type": "integer"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "has_open_appeal": {
+            "title": "Has Open Appeal",
+            "type": "boolean"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending_approval",
+              "active",
+              "rejected",
+              "released",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "decision_id",
+          "run_id",
+          "account_id",
+          "account_type",
+          "action",
+          "complaint_id",
+          "amount_paise",
+          "expected_harm_paise",
+          "status",
+          "decided_at",
+          "expires_at",
+          "released_at",
+          "has_open_appeal"
+        ],
+        "title": "ActionSummary",
+        "type": "object"
+      },
+      "Appeal": {
+        "additionalProperties": false,
+        "description": "One appeal against an action row, as stored in the appeals table.",
+        "properties": {
+          "appeal_id": {
+            "title": "Appeal Id",
+            "type": "integer"
+          },
+          "opened_at": {
+            "title": "Opened At",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "upheld",
+              "released"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "appeal_id",
+          "status",
+          "reason",
+          "opened_at",
+          "resolved_at"
+        ],
+        "title": "Appeal",
+        "type": "object"
+      },
+      "ApprovalItem": {
+        "additionalProperties": false,
+        "description": "One open approval task with the case facts and the alternative the chooser did not take.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ActionSummary"
+          },
+          "complaint_count": {
+            "title": "Complaint Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "mule_probability": {
+            "title": "Mule Probability",
+            "type": "number"
+          },
+          "next_best_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Best Action"
+          },
+          "next_best_expected_harm_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Best Expected Harm Paise"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "created_at",
+          "action",
+          "mule_probability",
+          "complaint_count",
+          "next_best_action",
+          "next_best_expected_harm_paise"
+        ],
+        "title": "ApprovalItem",
+        "type": "object"
+      },
+      "ApprovalList": {
+        "additionalProperties": false,
+        "description": "Every open approval task of one bank, oldest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ApprovalList",
+        "type": "object"
+      },
+      "ApprovalTask": {
+        "additionalProperties": false,
+        "description": "One analyst approval task attached to an action row.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "created_at",
+          "resolved_at"
+        ],
+        "title": "ApprovalTask",
+        "type": "object"
+      },
       "BanksResponse": {
         "additionalProperties": false,
         "description": "The bank identifiers the console offers, read from config/bank_api.yaml and sorted.",
@@ -204,6 +706,68 @@
           "banks"
         ],
         "title": "BanksResponse",
+        "type": "object"
+      },
+      "Candidate": {
+        "additionalProperties": false,
+        "description": "One stored candidate action, with exactly the keys the chooser saved in decisions.candidates.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_harm_paise": {
+            "title": "Expected Harm Paise",
+            "type": "integer"
+          },
+          "fraud_harm_paise": {
+            "title": "Fraud Harm Paise",
+            "type": "integer"
+          },
+          "genuine_harm_paise": {
+            "title": "Genuine Harm Paise",
+            "type": "integer"
+          },
+          "needs_approval": {
+            "title": "Needs Approval",
+            "type": "boolean"
+          },
+          "precondition_met": {
+            "title": "Precondition Met",
+            "type": "boolean"
+          },
+          "protected_paise": {
+            "title": "Protected Paise",
+            "type": "integer"
+          },
+          "review_cost_paise": {
+            "title": "Review Cost Paise",
+            "type": "integer"
+          },
+          "unmet_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmet Reason"
+          }
+        },
+        "required": [
+          "action",
+          "precondition_met",
+          "unmet_reason",
+          "protected_paise",
+          "fraud_harm_paise",
+          "genuine_harm_paise",
+          "review_cost_paise",
+          "expected_harm_paise",
+          "needs_approval"
+        ],
+        "title": "Candidate",
         "type": "object"
       },
       "DecisionDetail": {
@@ -1233,6 +1797,183 @@
           }
         },
         "summary": "Read Account Page",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/actions": {
+      "get": {
+        "description": "Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the\ndecision's expected harm, the times in IST and whether an appeal is open.\n\nBounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status\nfilter keeps one of the five stored action statuses. Unknown bank -> 404.",
+        "operationId": "read_actions_v1_console__bank_id__actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return only actions with this stored status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending_approval",
+                    "active",
+                    "rejected",
+                    "released",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return only actions with this stored status.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "How many action rows this page returns at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many action rows this page returns at most.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Actions",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/actions/{action_id}": {
+      "get": {
+        "description": "Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its\nappeals and its approval task (null when the action needs no analyst).\n\nEverything is copied from the stored rows; nothing is recomputed. An action this bank did not write, or one\nthat does not exist, is a 404 action_not_found; an unknown bank is a 404 too.",
+        "operationId": "read_action_detail_v1_console__bank_id__actions__action_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "title": "Action Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Action Detail",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/approvals": {
+      "get": {
+        "description": "Returns the bank's open approval tasks oldest first, each with its action summary, the case's mule\nprobability and complaint count, and the lowest-harm usable alternative to the chosen action (null when\nthere is none).\n\nUnknown bank -> 404.",
+        "operationId": "read_approvals_v1_console__bank_id__approvals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Approvals",
         "tags": [
           "console"
         ]

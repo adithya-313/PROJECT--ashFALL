@@ -33,6 +33,15 @@ from api.v1.console_models import (
     AccountLabel,
     AccountPoint,
     AccountResponse,
+    ActionDecision,
+    ActionDetail,
+    ActionList,
+    ActionSummary,
+    Appeal,
+    ApprovalItem,
+    ApprovalList,
+    ApprovalTask,
+    Candidate,
     DecisionDetail,
     DecisionList,
     DecisionSummary,
@@ -138,11 +147,13 @@ def load_console_what_if_switches() -> list[dict[str, Any]]:
     for entry in raw:
         if not isinstance(entry, dict):
             raise ValueError("each what-if switch must be a mapping")
-        switches.append({
-            "feature": str(entry["feature"]),
-            "label": str(entry["label"]),
-            "change": str(entry["change"]),
-        })
+        switches.append(
+            {
+                "feature": str(entry["feature"]),
+                "label": str(entry["label"]),
+                "change": str(entry["change"]),
+            }
+        )
     return switches
 
 
@@ -462,8 +473,10 @@ async def list_decisions(
         raise ApiError(422, "invalid_cursor", "The before cursor must carry a timezone offset")
 
     rows = await connection.fetch(
-        "SELECT " + DECISION_COLUMNS + DECISION_FROM
-        +         """
+        "SELECT "
+        + DECISION_COLUMNS
+        + DECISION_FROM
+        + """
         WHERE d.bank_id = $1
           AND ($2::timestamptz IS NULL OR (d.request->>'event_time')::timestamptz < $2)
           AND ($4::text IS NULL OR d.decision = $4)
@@ -507,7 +520,9 @@ async def get_decision(
         ApiError: 404 "decision_not_found" when this bank has no such decision.
     """
     row = await connection.fetchrow(
-        "SELECT " + DECISION_COLUMNS + DECISION_FROM
+        "SELECT "
+        + DECISION_COLUMNS
+        + DECISION_FROM
         + """
         WHERE d.bank_id = $1
           AND d.payment_id = $2
@@ -907,8 +922,7 @@ def get_model_page() -> ModelResponse:
         ApiError: 503 "console_report_missing" naming the first file that is missing.
     """
     response = {
-        name: read_report_file(CONSOLE_REPORT_DIR, file_name, name)
-        for name, file_name in CONSOLE_REPORT_FILES.items()
+        name: read_report_file(CONSOLE_REPORT_DIR, file_name, name) for name, file_name in CONSOLE_REPORT_FILES.items()
     }
     model_cards = ModelCards(
         payment=read_report_file(MODEL_CARD_DIR, MODEL_CARD_FILES["payment"], "payment model card"),
@@ -929,3 +943,361 @@ def get_model_page() -> ModelResponse:
         ),
         explanations=_explanation_status(),
     )
+
+
+# --- Actions, approvals and appeals (Level 21u) ---------------------------------------------------------------
+# The action-chooser tables from migration 0023 hold what the chooser decided and what the bank did about it. The
+# console only reads these rows back: no value is recomputed, and every amount stays in paise.
+
+#: The columns every action summary needs, joined onto the actions row "a" and its decision "d".
+ACTION_SUMMARY_COLUMNS = """
+    a.id AS action_id,
+    a.decision_id,
+    a.run_id,
+    a.account_id,
+    d.account_type,
+    a.action,
+    a.complaint_id,
+    a.amount_paise,
+    d.expected_harm_paise,
+    a.status,
+    d.decided_at,
+    a.expires_at,
+    a.released_at,
+    EXISTS (
+        SELECT 1
+        FROM appeals appeal
+        WHERE appeal.action_id = a.id
+          AND appeal.bank_id = a.bank_id
+          AND appeal.status = 'open'
+    ) AS has_open_appeal
+"""
+
+#: The table join every action summary query uses. The decision is joined on the bank too, so a row can never
+#: pair with another bank's decision even before row-level security applies.
+ACTION_SUMMARY_FROM = """
+    FROM actions a
+    JOIN decisions d
+      ON d.id = a.decision_id
+     AND d.bank_id = a.bank_id
+"""
+
+
+def candidates_from_jsonb(raw: Any) -> list[Candidate]:
+    """
+    WHAT: Reads the stored decisions.candidates JSONB array into Candidate models.
+
+    WHY: The detail and approval pages show the candidate snapshot exactly as the chooser saved it. The column is
+    NOT NULL JSONB, so a missing value or something that is not an array of candidate objects is a broken row
+    and raises ValueError instead of showing an empty list.
+
+    Args:
+        raw: The column value: JSON text, a list, or None (which is refused).
+
+    Returns:
+        One Candidate per stored entry, in stored order.
+
+    Raises:
+        ValueError: If the value is None or not a JSON array, or an entry is not a candidate object.
+    """
+    if raw is None:
+        raise ValueError("decisions.candidates must not be NULL")
+    if isinstance(raw, (str, bytes)):
+        loaded = orjson.loads(raw)
+    else:
+        loaded = raw
+    if not isinstance(loaded, list):
+        raise ValueError(f"decisions.candidates must be a JSON array, got {type(loaded).__name__}")
+    candidates: list[Candidate] = []
+    for item in loaded:
+        if not isinstance(item, dict):
+            raise ValueError(f"each decision candidate must be a JSON object, got {type(item).__name__}")
+        candidates.append(Candidate.model_validate(item))
+    return candidates
+
+
+def complaint_ids_from_column(raw: Any) -> list[str]:
+    """
+    WHAT: Reads the stored decisions.complaint_ids TEXT array into a list of strings.
+
+    WHY: The column is NOT NULL, so anything but a list is a broken row and must raise instead of being shown
+    as no complaints.
+
+    Args:
+        raw: The column value handed back by asyncpg.
+
+    Returns:
+        The complaint ids as strings, in stored order.
+
+    Raises:
+        ValueError: If the value is not a list.
+    """
+    if not isinstance(raw, list):
+        raise ValueError(f"decisions.complaint_ids must be a TEXT array, got {type(raw).__name__}")
+    return [str(item) for item in raw]
+
+
+def action_summary_from_row(row: asyncpg.Record) -> ActionSummary:
+    """
+    WHAT: Builds one ActionSummary from a row with the columns named in ACTION_SUMMARY_COLUMNS.
+
+    WHY: The list, the detail's sibling list and the approval list all show the same action shape, so the
+    translation from stored row to response happens in one place and every time is converted to IST the same way.
+
+    Args:
+        row: A row with the ACTION_SUMMARY_COLUMNS keys plus any extra columns the caller selected.
+
+    Returns:
+        The action summary, with amounts in paise and times in IST.
+    """
+    return ActionSummary(
+        action_id=row["action_id"],
+        decision_id=row["decision_id"],
+        run_id=row["run_id"],
+        account_id=row["account_id"],
+        account_type=row["account_type"],
+        action=row["action"],
+        complaint_id=row["complaint_id"],
+        amount_paise=row["amount_paise"],
+        expected_harm_paise=row["expected_harm_paise"],
+        status=row["status"],
+        decided_at=to_ist_iso(row["decided_at"]),
+        expires_at=to_ist_iso(row["expires_at"]),
+        released_at=None if row["released_at"] is None else to_ist_iso(row["released_at"]),
+        has_open_appeal=bool(row["has_open_appeal"]),
+    )
+
+
+async def list_actions(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    status: str | None,
+    limit: int,
+) -> ActionList:
+    """
+    WHAT: Reads one bounded page of a bank's action rows, newest decided first.
+
+    WHY: A decision may write several action rows (one per complaint for a lien or hold), and each row is shown
+    with the decision's expected harm, so the console reads from the actions table joined to its decision. One
+    extra row is fetched only to set truncated, never returned.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose action rows are read.
+        status: Keep only rows with this stored status, or None for every status.
+        limit: How many rows to return, 1..200 (the router enforces the range).
+
+    Returns:
+        The page of action summaries and whether older rows were left out.
+    """
+    rows = await connection.fetch(
+        "SELECT "
+        + ACTION_SUMMARY_COLUMNS
+        + ACTION_SUMMARY_FROM
+        + """
+        WHERE a.bank_id = $1
+          AND ($2::text IS NULL OR a.status = $2)
+        ORDER BY d.decided_at DESC, a.id DESC
+        LIMIT $3
+        """,
+        bank_id,
+        status,
+        limit + 1,
+    )
+    truncated = len(rows) > limit
+    kept = rows[:limit]
+    return ActionList(
+        items=[action_summary_from_row(row) for row in kept],
+        truncated=truncated,
+    )
+
+
+def next_best_candidate(candidates: list[Candidate], chosen_action: str) -> Candidate | None:
+    """
+    WHAT: Picks the lowest-harm candidate that was usable and is not the action the chooser took.
+
+    WHY: An analyst looking at an approval task needs to see the alternative the chooser rejected. The stored
+    candidate list is already in severity order, so taking the first minimum keeps an exact tie on the milder
+    action, the same rule the chooser used.
+
+    Args:
+        candidates: The stored candidates, in stored (severity) order.
+        chosen_action: The action the chooser chose, which is never its own alternative.
+
+    Returns:
+        The usable candidate other than the chosen action with the lowest expected_harm_paise, or None when the
+        stored list has no such candidate.
+    """
+    usable: list[Candidate] = []
+    for candidate in candidates:
+        if candidate.precondition_met and candidate.action != chosen_action:
+            usable.append(candidate)
+    if not usable:
+        return None
+    return min(usable, key=lambda candidate: candidate.expected_harm_paise)
+
+
+async def get_action_detail(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    action_id: int,
+) -> ActionDetail:
+    """
+    WHAT: Reads one action row with its stored decision snapshot, sibling actions, appeals and approval task.
+
+    WHY: A bank asking for another bank's action must get the same answer as an action that does not exist, so
+    every query names bank_id as well as relying on RLS, and a missing row is a 404 action_not_found.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank that is asking.
+        action_id: The actions row id.
+
+    Returns:
+        The action detail, copied from the stored rows.
+
+    Raises:
+        ApiError: 404 "action_not_found" when this bank has no such action row.
+        ValueError: If a stored JSONB or TEXT array column has a shape the response cannot represent.
+    """
+    row = await connection.fetchrow(
+        "SELECT "
+        + ACTION_SUMMARY_COLUMNS
+        + ", d.case_id, d.case_kind, d.mule_probability, d.balance_paise, d.complaint_ids, d.chosen_action,"
+        " d.needs_approval, d.reasons, d.candidates"
+        + ACTION_SUMMARY_FROM
+        + """
+        WHERE a.bank_id = $1
+          AND a.id = $2
+        """,
+        bank_id,
+        action_id,
+    )
+    if row is None:
+        raise ApiError(404, "action_not_found", "Action not found")
+    summary = action_summary_from_row(row)
+
+    sibling_rows = await connection.fetch(
+        "SELECT "
+        + ACTION_SUMMARY_COLUMNS
+        + ACTION_SUMMARY_FROM
+        + """
+        WHERE a.bank_id = $1
+          AND a.decision_id = $2
+        ORDER BY a.id
+        """,
+        bank_id,
+        row["decision_id"],
+    )
+    appeal_rows = await connection.fetch(
+        """
+        SELECT id, status, reason, opened_at, resolved_at
+        FROM appeals
+        WHERE bank_id = $1
+          AND action_id = $2
+        ORDER BY opened_at, id
+        """,
+        bank_id,
+        action_id,
+    )
+    task_row = await connection.fetchrow(
+        """
+        SELECT id, status, created_at, resolved_at
+        FROM approval_tasks
+        WHERE bank_id = $1
+          AND action_id = $2
+        """,
+        bank_id,
+        action_id,
+    )
+
+    reasons = jsonb_list(row["reasons"])
+    if reasons is None:
+        raise ValueError("decisions.reasons must not be NULL")
+
+    return ActionDetail(
+        **summary.model_dump(),
+        decision=ActionDecision(
+            case_id=row["case_id"],
+            case_kind=row["case_kind"],
+            mule_probability=row["mule_probability"],
+            balance_paise=row["balance_paise"],
+            complaint_ids=complaint_ids_from_column(row["complaint_ids"]),
+            chosen_action=row["chosen_action"],
+            needs_approval=row["needs_approval"],
+            expected_harm_paise=row["expected_harm_paise"],
+            reasons=reasons,
+            candidates=candidates_from_jsonb(row["candidates"]),
+        ),
+        sibling_actions=[action_summary_from_row(sibling) for sibling in sibling_rows],
+        appeals=[
+            Appeal(
+                appeal_id=appeal["id"],
+                status=appeal["status"],
+                reason=appeal["reason"],
+                opened_at=to_ist_iso(appeal["opened_at"]),
+                resolved_at=None if appeal["resolved_at"] is None else to_ist_iso(appeal["resolved_at"]),
+            )
+            for appeal in appeal_rows
+        ],
+        approval_task=(
+            None
+            if task_row is None
+            else ApprovalTask(
+                task_id=task_row["id"],
+                status=task_row["status"],
+                created_at=to_ist_iso(task_row["created_at"]),
+                resolved_at=None if task_row["resolved_at"] is None else to_ist_iso(task_row["resolved_at"]),
+            )
+        ),
+    )
+
+
+async def list_approvals(connection: asyncpg.Connection, bank_id: str) -> ApprovalList:
+    """
+    WHAT: Reads every open approval task of one bank, oldest first, with the case facts and the next-best action.
+
+    WHY: An analyst works the oldest open task first. The next-best action is read from the stored candidates
+    JSONB; it is never recomputed, so the page shows the same comparison the chooser saved.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose open tasks are read.
+
+    Returns:
+        The open tasks with their action summary, mule probability, complaint count and next-best candidate.
+    """
+    rows = await connection.fetch(
+        "SELECT t.id AS task_id, t.created_at AS task_created_at,"
+        + ACTION_SUMMARY_COLUMNS
+        + ", d.mule_probability, d.complaint_ids, d.chosen_action, d.candidates"
+        + """
+        FROM approval_tasks t
+        JOIN actions a
+          ON a.id = t.action_id
+         AND a.bank_id = t.bank_id
+        JOIN decisions d
+          ON d.id = a.decision_id
+         AND d.bank_id = a.bank_id
+        WHERE t.bank_id = $1
+          AND t.status = 'open'
+        ORDER BY t.created_at ASC, t.id ASC
+        """,
+        bank_id,
+    )
+    items: list[ApprovalItem] = []
+    for row in rows:
+        candidates = candidates_from_jsonb(row["candidates"])
+        next_best = next_best_candidate(candidates, row["chosen_action"])
+        items.append(
+            ApprovalItem(
+                task_id=row["task_id"],
+                created_at=to_ist_iso(row["task_created_at"]),
+                action=action_summary_from_row(row),
+                mule_probability=row["mule_probability"],
+                complaint_count=len(complaint_ids_from_column(row["complaint_ids"])),
+                next_best_action=None if next_best is None else next_best.action,
+                next_best_expected_harm_paise=None if next_best is None else next_best.expected_harm_paise,
+            )
+        )
+    return ApprovalList(items=items)

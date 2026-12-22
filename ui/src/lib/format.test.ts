@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { formatMilliseconds, formatRupees } from "@/lib/format";
+import { formatIstDate, formatMilliseconds, formatRupees } from "@/lib/format";
 
 describe("formatRupees", () => {
   it("groups rupees the Indian way and keeps two decimals", () => {
@@ -27,5 +27,16 @@ describe("formatMilliseconds", () => {
 
   it("always shows the decimal, even for a whole number", () => {
     expect(formatMilliseconds(2)).toBe("2.0 ms");
+  });
+});
+
+
+describe("formatIstDate", () => {
+  it("shows a readable IST date without a leading zero", () => {
+    expect(formatIstDate("2026-10-09T06:30:00Z")).toBe("9 Oct 2026");
+  });
+
+  it("uses the IST day when UTC is still on the previous date", () => {
+    expect(formatIstDate("2026-09-18T20:00:00Z")).toBe("19 Sep 2026");
   });
 });

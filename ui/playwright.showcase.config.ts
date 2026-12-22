@@ -6,7 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "showcase-u.spec.ts",
+  testMatch: ["showcase-u.spec.ts", "showcase-u21.spec.ts"],
   outputDir: "test-results/showcase-u-artifacts",
   fullyParallel: false,
   workers: 1,

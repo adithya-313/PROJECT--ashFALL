@@ -38,6 +38,9 @@ from api.v1.decision_scoring import DECISION_SCORING_MODES, DECISION_THRESHOLDS
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
 from core.event_clock import IST
+from decisions.action_chooser import ActionCase, ActionChoice, ComplaintRef, choose_action
+from decisions.action_config import DEFAULT_COSTS_PATH, DecisionCosts, load_decision_costs
+from decisions.action_store import costs_file_sha256, save_action_choice
 from tests.integration.conftest import get_test_database_url
 
 pytestmark = pytest.mark.anyio
@@ -743,3 +746,263 @@ async def test_decision_filter_matches_direct_select_count(env: dict[str, Any]) 
 
     bad = await get(env, "/v1/console/bank_0/decisions?decision=bogus")
     assert bad.status_code == 422
+
+
+# --- (o) actions, approvals and appeals (Level 21u) -------------------------------------------------------------
+
+COSTS: DecisionCosts = load_decision_costs()
+COSTS_SHA256: str = costs_file_sha256(DEFAULT_COSTS_PATH)
+
+
+def account_case(
+    case_id: str,
+    bank_id: str,
+    balance_paise: int,
+    mule_probability: float,
+    complaints: tuple[ComplaintRef, ...],
+) -> ActionCase:
+    """Builds one person account case decided at minute 100, the same shape as the action-store fixtures."""
+    return ActionCase(
+        case_id=case_id,
+        bank_id=bank_id,
+        account_id="acct-1",
+        case_kind="account",
+        account_type="person",
+        mule_probability=mule_probability,
+        balance_paise=balance_paise,
+        payment_amount_paise=None,
+        complaints=complaints,
+        decided_at_minute=100,
+    )
+
+
+def worked_example_case(case_id: str = "case-1") -> tuple[ActionCase, ActionChoice]:
+    """Balance 2,000,000, p=0.7, one complaint of 500,000: the lien wins at 1,162,500 paise."""
+    case = account_case(case_id, "bank_0", 2_000_000, 0.7, (ComplaintRef("c1", 500_000, False),))
+    return case, choose_action(case, COSTS)
+
+
+def freeze_case(case_id: str) -> tuple[ActionCase, ActionChoice]:
+    """Three complaints, balance 5,000,000, p=0.97: the freeze wins and needs an analyst."""
+    complaints = (
+        ComplaintRef("c1", 100_000, False),
+        ComplaintRef("c2", 150_000, False),
+        ComplaintRef("c3", 50_000, False),
+    )
+    case = account_case(case_id, "bank_0", 5_000_000, 0.97, complaints)
+    return case, choose_action(case, COSTS)
+
+
+async def save_case(
+    connection: asyncpg.Connection,
+    run_id: str,
+    case: ActionCase,
+    choice: ActionChoice,
+    decided_at: datetime = NEWEST,
+) -> list[int]:
+    """Saves the choice through the real store and returns the action row ids in insertion order."""
+    decision_id = await save_action_choice(connection, run_id, case, choice, decided_at, COSTS_SHA256)
+    rows = await connection.fetch("SELECT id FROM actions WHERE decision_id = $1 ORDER BY id", decision_id)
+    return [row["id"] for row in rows]
+
+
+async def test_actions_list_and_detail_show_the_worked_example(env: dict[str, Any]) -> None:
+    """The worked example writes one active lien worth 1,162,500 expected harm; the list shows that one lien
+    and the detail returns the stored decision snapshot with 8 candidates and the lien candidate's harm."""
+    connection = env["connection"]
+    case, choice = worked_example_case()
+    assert choice.chosen_action == "lien_on_disputed_amount"
+    assert choice.expected_harm_paise == 1_162_500
+    assert choice.needs_approval is False
+    [action_id] = await save_case(connection, "run-1", case, choice)
+
+    listed = await get(env, "/v1/console/bank_0/actions")
+
+    assert listed.status_code == 200
+    body = listed.json()
+    assert body["truncated"] is False
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["action_id"] == action_id
+    assert item["decision_id"] > 0
+    assert item["run_id"] == "run-1"
+    assert item["account_id"] == "acct-1"
+    assert item["account_type"] == "person"
+    assert item["action"] == "lien_on_disputed_amount"
+    assert item["complaint_id"] == "c1"
+    assert item["amount_paise"] == 500_000
+    assert item["expected_harm_paise"] == 1_162_500
+    assert item["status"] == "active"
+    assert item["decided_at"] == NEWEST.isoformat()
+    assert item["expires_at"] == (NEWEST + timedelta(days=30)).isoformat()
+    assert item["released_at"] is None
+    assert item["has_open_appeal"] is False
+
+    detail = await get(env, f"/v1/console/bank_0/actions/{action_id}")
+
+    assert detail.status_code == 200
+    detail_body = detail.json()
+    assert detail_body["action_id"] == action_id
+    decision = detail_body["decision"]
+    assert decision["case_id"] == "case-1"
+    assert decision["case_kind"] == "account"
+    assert decision["mule_probability"] == 0.7
+    assert decision["balance_paise"] == 2_000_000
+    assert decision["complaint_ids"] == ["c1"]
+    assert decision["chosen_action"] == "lien_on_disputed_amount"
+    assert decision["needs_approval"] is False
+    assert decision["expected_harm_paise"] == 1_162_500
+    assert decision["reasons"] == list(choice.reasons)
+    assert len(decision["candidates"]) == 8
+    lien = next(c for c in decision["candidates"] if c["action"] == "lien_on_disputed_amount")
+    assert lien["expected_harm_paise"] == 1_162_500
+    assert set(lien) == {
+        "action",
+        "precondition_met",
+        "unmet_reason",
+        "protected_paise",
+        "fraud_harm_paise",
+        "genuine_harm_paise",
+        "review_cost_paise",
+        "expected_harm_paise",
+        "needs_approval",
+    }
+    assert [sibling["action_id"] for sibling in detail_body["sibling_actions"]] == [action_id]
+    assert detail_body["appeals"] == []
+    assert detail_body["approval_task"] is None
+
+
+async def test_stacked_lien_detail_lists_sibling_actions_with_different_complaints(env: dict[str, Any]) -> None:
+    """Two complaints on one lien decision write two action rows; the detail of one lists both siblings with
+    their different complaint ids."""
+    connection = env["connection"]
+    complaints = (ComplaintRef("c1", 200_000, False), ComplaintRef("c2", 300_000, False))
+    case = account_case("case-stacked", "bank_0", 400_000, 0.9, complaints)
+    choice = choose_action(case, COSTS)
+    assert choice.chosen_action == "lien_on_disputed_amount"
+    assert choice.expected_harm_paise == 150_000
+    action_ids = await save_case(connection, "run-stacked", case, choice)
+    assert len(action_ids) == 2
+
+    detail = await get(env, f"/v1/console/bank_0/actions/{action_ids[0]}")
+
+    assert detail.status_code == 200
+    siblings = detail.json()["sibling_actions"]
+    assert len(siblings) == 2
+    assert [sibling["action_id"] for sibling in siblings] == action_ids
+    assert [sibling["complaint_id"] for sibling in siblings] == ["c1", "c2"]
+    assert len({sibling["complaint_id"] for sibling in siblings}) == 2
+    assert [sibling["amount_paise"] for sibling in siblings] == [200_000, 200_000]
+
+
+async def test_approvals_list_the_freeze_with_suspend_as_next_best(env: dict[str, Any]) -> None:
+    """The freeze case writes one open approval task; /approvals lists it once with the lowest-harm met
+    candidate other than the chosen freeze as next_best_action, and the detail carries the open task."""
+    connection = env["connection"]
+    case, choice = freeze_case("case-freeze")
+    assert choice.chosen_action == "full_account_freeze"
+    assert choice.needs_approval is True
+    [action_id] = await save_case(connection, "run-freeze", case, choice)
+    suspend = next(c for c in choice.candidates if c.action == "suspend_digital_services")
+    assert suspend.precondition_met is True
+
+    response = await get(env, "/v1/console/bank_0/approvals")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    item = items[0]
+    assert item["action"]["action_id"] == action_id
+    assert item["action"]["action"] == "full_account_freeze"
+    assert item["action"]["status"] == "pending_approval"
+    assert item["action"]["expected_harm_paise"] == choice.expected_harm_paise
+    assert item["created_at"] == NEWEST.isoformat()
+    assert item["mule_probability"] == 0.97
+    assert item["complaint_count"] == 3
+    assert item["next_best_action"] == "suspend_digital_services"
+    assert item["next_best_expected_harm_paise"] == suspend.expected_harm_paise
+
+    detail = await get(env, f"/v1/console/bank_0/actions/{action_id}")
+
+    assert detail.status_code == 200
+    task = detail.json()["approval_task"]
+    assert task is not None
+    assert task["task_id"] == item["task_id"]
+    assert task["status"] == "open"
+    assert task["created_at"] == NEWEST.isoformat()
+    assert task["resolved_at"] is None
+
+
+async def test_bank_1_never_sees_bank_0_actions(env: dict[str, Any]) -> None:
+    """A bank_0 action is invisible to bank_1: its list is empty and its detail is 404 action_not_found,
+    exactly like an action that does not exist."""
+    connection = env["connection"]
+    case, choice = worked_example_case()
+    [action_id] = await save_case(connection, "run-1", case, choice)
+
+    listed = await get(env, "/v1/console/bank_1/actions")
+    refused = await get(env, f"/v1/console/bank_1/actions/{action_id}")
+    missing = await get(env, "/v1/console/bank_1/actions/999999")
+    owner_detail = await get(env, f"/v1/console/bank_0/actions/{action_id}")
+
+    assert listed.status_code == 200
+    assert listed.json() == {"items": [], "truncated": False}
+    assert refused.status_code == 404
+    assert error_code(refused) == "action_not_found"
+    assert refused.json() == missing.json()
+    assert owner_detail.status_code == 200
+
+
+async def test_action_status_filter_limit_and_422(env: dict[str, Any]) -> None:
+    """The status filter keeps only rows with that status; limit bounds the list and sets truncated; limit 0
+    is 422; and the list is newest decided first."""
+    connection = env["connection"]
+    first_case, first_choice = worked_example_case("case-1")
+    await save_case(connection, "run-1", first_case, first_choice, decided_at=NEWEST - timedelta(minutes=2))
+    second_case, second_choice = worked_example_case("case-2")
+    await save_case(connection, "run-2", second_case, second_choice, decided_at=NEWEST - timedelta(minutes=1))
+    freeze, freeze_choice = freeze_case("case-3")
+    await save_case(connection, "run-3", freeze, freeze_choice, decided_at=NEWEST)
+
+    all_three = await get(env, "/v1/console/bank_0/actions")
+    assert all_three.status_code == 200
+    body = all_three.json()
+    assert body["truncated"] is False
+    assert [item["action"] for item in body["items"]] == [
+        "full_account_freeze",
+        "lien_on_disputed_amount",
+        "lien_on_disputed_amount",
+    ]
+    assert [item["decided_at"] for item in body["items"]] == [
+        NEWEST.isoformat(),
+        (NEWEST - timedelta(minutes=1)).isoformat(),
+        (NEWEST - timedelta(minutes=2)).isoformat(),
+    ]
+
+    active = await get(env, "/v1/console/bank_0/actions?status=active")
+    assert active.status_code == 200
+    assert len(active.json()["items"]) == 2
+    assert {item["status"] for item in active.json()["items"]} == {"active"}
+
+    pending = await get(env, "/v1/console/bank_0/actions?status=pending_approval")
+    assert pending.status_code == 200
+    assert [item["status"] for item in pending.json()["items"]] == ["pending_approval"]
+
+    rejected = await get(env, "/v1/console/bank_0/actions?status=rejected")
+    assert rejected.status_code == 200
+    assert rejected.json() == {"items": [], "truncated": False}
+
+    limited = await get(env, "/v1/console/bank_0/actions?limit=2")
+    assert limited.status_code == 200
+    assert limited.json()["truncated"] is True
+    assert len(limited.json()["items"]) == 2
+
+    exact = await get(env, "/v1/console/bank_0/actions?limit=3")
+    assert exact.status_code == 200
+    assert exact.json()["truncated"] is False
+
+    zero_limit = await get(env, "/v1/console/bank_0/actions?limit=0")
+    assert zero_limit.status_code == 422
+
+    bad_status = await get(env, "/v1/console/bank_0/actions?status=bogus")
+    assert bad_status.status_code == 422

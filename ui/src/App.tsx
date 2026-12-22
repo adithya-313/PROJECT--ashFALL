@@ -12,6 +12,8 @@ import { useBanks } from "@/hooks/useBanks";
 import { readBankFromSearch, writeBankToSearch } from "@/lib/bank";
 import { ROUTES } from "@/routes";
 import { AccountPage } from "@/pages/AccountPage";
+import { ActionsPage } from "@/pages/ActionsPage";
+import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { ExperimentPage } from "@/pages/ExperimentPage";
 import { LivePage } from "@/pages/LivePage";
 import { ModelPage } from "@/pages/ModelPage";
@@ -67,6 +69,10 @@ function elementFor(routeId: string) {
       return <LivePage />;
     case "engine-account":
       return <AccountPage />;
+    case "engine-actions":
+      return <ActionsPage />;
+    case "engine-approvals":
+      return <ApprovalsPage />;
     case "engine-model":
       return <ModelPage />;
     case "testbed-experiment":

@@ -66,10 +66,117 @@ const FIXTURES: Record<string, PageFixture> = {
       generated_at: "2026-12-02T16:50:00+00:00",
     },
   },
+  "engine-actions": {
+    empty: { items: [] },
+    ready: {
+      items: Array.from({ length: 7 }, (_unused, index) => ({
+        action_id: index + 1,
+        decision_id: 1,
+        run_id: "run",
+        account_id: `acc_${index}`,
+        account_type: "person",
+        action: "lien_on_disputed_amount",
+        complaint_id: `c_${index}`,
+        amount_paise: 100,
+        expected_harm_paise: 200,
+        status: "active",
+        decided_at: "2026-12-02T16:50:00+05:30",
+        expires_at: "2026-12-03T16:50:00+05:30",
+        released_at: null,
+        has_open_appeal: false,
+      })),
+      truncated: false,
+    },
+  },
+  "engine-approvals": {
+    empty: { items: [] },
+    ready: {
+      items: Array.from({ length: 7 }, (_unused, index) => ({
+        task_id: index + 1,
+        created_at: "2026-12-02T16:50:00+05:30",
+        action: {
+          action_id: index + 1,
+          decision_id: 1,
+          run_id: "run",
+          account_id: `acc_${index}`,
+          account_type: "person",
+          action: "full_account_freeze",
+          complaint_id: `c_${index}`,
+          amount_paise: 100,
+          expected_harm_paise: 200,
+          status: "pending_approval",
+          decided_at: "2026-12-02T16:50:00+05:30",
+          expires_at: "2026-12-03T16:50:00+05:30",
+          released_at: null,
+          has_open_appeal: false,
+        },
+        mule_probability: 0.9,
+        complaint_count: 1,
+        next_best_action: "suspend_digital_services",
+        next_best_expected_harm_paise: 100,
+      })),
+    },
+  },
   "testbed-proof": {
     empty: { levels: [] },
     ready: { levels: Array.from({ length: 7 }, () => ({ level: 7 })) },
   },
+};
+
+/** Sample data for the action detail endpoint, so the detail panel renders in the ready state. */
+const ACTION_DETAIL_SAMPLE = {
+  action_id: 1,
+  decision_id: 1,
+  run_id: "run",
+  account_id: "acc_0",
+  account_type: "person",
+  action: "lien_on_disputed_amount",
+  complaint_id: "c_0",
+  amount_paise: 100,
+  expected_harm_paise: 200,
+  status: "active",
+  decided_at: "2026-12-02T16:50:00+05:30",
+  expires_at: "2026-12-03T16:50:00+05:30",
+  released_at: null,
+  has_open_appeal: false,
+  decision: {
+    case_id: "case_0",
+    case_kind: "account",
+    mule_probability: 0.9,
+    balance_paise: 10000,
+    complaint_ids: ["c_0"],
+    chosen_action: "lien_on_disputed_amount",
+    needs_approval: false,
+    expected_harm_paise: 200,
+    reasons: ["sample reason"],
+    candidates: [
+      {
+        action: "lien_on_disputed_amount",
+        precondition_met: true,
+        unmet_reason: null,
+        protected_paise: 10000,
+        fraud_harm_paise: 5000,
+        genuine_harm_paise: 200,
+        review_cost_paise: 0,
+        expected_harm_paise: 200,
+        needs_approval: false,
+      },
+      {
+        action: "no_action",
+        precondition_met: true,
+        unmet_reason: null,
+        protected_paise: 0,
+        fraud_harm_paise: 9000,
+        genuine_harm_paise: 0,
+        review_cost_paise: 0,
+        expected_harm_paise: 9000,
+        needs_approval: false,
+      },
+    ],
+  },
+  sibling_actions: [],
+  appeals: [],
+  approval_task: null,
 };
 
 /** Every route that reads an endpoint. */
@@ -124,6 +231,15 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
     }
     if (state === "loading") {
       await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    // sample data for the action detail endpoint
+    if (/\/v1\/console\/[^/]+\/actions\/\d+(?:\?|$)/.test(url)) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(ACTION_DETAIL_SAMPLE),
+      });
+      return;
     }
     await route.fulfill({
       status: 200,
