@@ -14,6 +14,11 @@ HOW THE OVERRIDE WORKS: a docker compose override file and a copy of config/bank
 temporary folder. They set the database, the Redis database, the signing secrets, the registry key, the stage-span
 switch and bank_0's modes for the API and the relay only. Nothing in the repository changes.
 
+FAILING EARLY AND KEEPING THE LOG: nothing is built unless every service in SERVICES_THAT_MUST_RUN is running; the
+error names the ones that are not, and nothing is restarted for you. If the start fails after the pipeline script
+was launched, its pipeline.log is copied into the showcase's evidence folder before the temporary folder is
+removed, and the error message carries that path.
+
 TERM: live stack = the containers and processes one FULL showcase run starts for itself.
 """
 
@@ -21,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import inspect
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -29,6 +36,7 @@ import sys
 import tempfile
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +52,7 @@ from core.config import config
 from core.event_clock import WallClock
 from features.account_keys import watermark_key_for_payment_partition
 from features.ingest_watermark import get_bank_watermark
+from showcase.summary import REPORTS_DIR, level_folder_name
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BANKS = ("bank_0", "bank_1", "bank_2")
@@ -84,6 +93,42 @@ def env_file_value(file: str, name: str) -> str:
     raise ValueError(f"{name} not found in {file}")
 
 
+def require_services(running: set[str]) -> None:
+    """
+    Stops a showcase before anything is built when a service the live stack depends on is down.
+
+    Input: running, the names of the compose services that are running now.
+    Raises: RuntimeError naming each missing service and the command that starts it. Nothing is restarted here.
+    """
+    missing = [name for name in SERVICES_THAT_MUST_RUN if name not in running]
+    if missing:
+        raise RuntimeError(
+            "; ".join(f"{name} is not running — start it with docker compose up -d {name}" for name in missing)
+        )
+
+
+def evidence_folder() -> Path:
+    """
+    The evidence folder of the showcase that is starting the stack, where a failed start leaves its log.
+
+    The level comes from the outermost showcase level module on the call stack, so it is right for --level, --all
+    and the console demo alike; the part comes from --part, matching the report folder the CLI writes to. A caller
+    with no level module above it (not a showcase run) gets reports/showcase/live_stack/evidence.
+    """
+    level: int | None = None
+    # The stack is listed innermost first, so the last match is the module whose check the framework is running.
+    for frame in inspect.stack(context=0):
+        match = re.match(r"showcase\.level_(\d+)", frame.frame.f_globals["__name__"])
+        if match and frame.frame.f_globals["__name__"] != __name__:
+            level = int(match.group(1))
+    if level is None:
+        return REPORTS_DIR / "live_stack" / "evidence"
+    folder = REPORTS_DIR / level_folder_name(level)
+    if "--part" in sys.argv:
+        folder = folder / f"part_{sys.argv[sys.argv.index('--part') + 1]}"
+    return folder / "evidence"
+
+
 @dataclass
 class LiveStack:
     """The running live stack. Create it with `await LiveStack.start()`, remove it with stop()."""
@@ -116,24 +161,54 @@ class LiveStack:
 
         Input: run_id, the 16-hex id the showcase world will carry (the pipeline closes days for that run).
         console: when True, the stack's API also mounts the read-only console routes and keeps stage timing on.
-        Raises: RuntimeError when a service does not come up; the partly built stack is removed first.
+        Raises: RuntimeError when a required service is not running (nothing is built) or does not come up. A partly
+        built stack is removed first; if the pipeline had written a log, a copy is kept and named in the error.
         """
+        previously_running = running_services()
+        require_services(previously_running)
         temp_dir = Path(tempfile.mkdtemp(prefix="showcase19_"))
         stack = cls(
             temp_dir=temp_dir,
             override=temp_dir / "override.yml",
             run_id=run_id,
             secrets_by_bank={bank: secrets.token_hex(32) for bank in BANKS},
-            previously_running=running_services(),
+            previously_running=previously_running,
             console=console,
         )
         atexit.register(stack.stop_sync)
         try:
             await stack._build()
-        except BaseException:
-            stack.stop_sync()
-            raise
+        except BaseException as error:
+            kept: Path | None = None
+            try:
+                # An interrupt or cancel is not a start-up fault, so only real errors keep a log.
+                if isinstance(error, Exception):
+                    kept = stack._keep_pipeline_log()
+            finally:
+                # The stack is removed even when the copy itself fails.
+                stack.stop_sync()
+            if kept is None:
+                raise
+            # A stopped pipeline keeps its own type, which callers and reports already know.
+            kind = PipelineStoppedEarly if isinstance(error, PipelineStoppedEarly) else RuntimeError
+            raise kind(f"{type(error).__name__}: {error} (pipeline log kept at {kept})") from error
         return stack
+
+    def _keep_pipeline_log(self) -> Path | None:
+        """
+        Copies pipeline.log out of the temporary folder and returns the copy's path.
+
+        Returns None when the start failed before the pipeline was launched, so there is no log to keep.
+        Raises OSError when the copy cannot be written.
+        """
+        if self.pipeline_log is None or not self.pipeline_log.is_file():
+            return None
+        folder = evidence_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        kept = folder / f"pipeline_failed_{stamp}.log"
+        shutil.copyfile(self.pipeline_log, kept)
+        return kept
 
     def _write_override(self, container_database_url: str) -> None:
         """Writes the compose override and the bank_0 config copy into the temporary folder."""
