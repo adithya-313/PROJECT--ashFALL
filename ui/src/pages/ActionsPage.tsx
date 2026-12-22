@@ -34,7 +34,6 @@ export function ActionsPage() {
   const { bank } = useBank();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState<Tab>("candidates");
-  const [detail, setDetail] = useState<ActionDetailResponse | null>(null);
 
   const state = useEndpoint<ActionListResponse>({
     key: `actions:${bank}`,
@@ -58,12 +57,6 @@ export function ActionsPage() {
   const expireSoonCount = countExpiringSoon(items);
 
   const selected = items.find((item) => item.action_id === selectedId) ?? null;
-
-  // Load the selected action's detail (decision snapshot, siblings, appeals, task).
-  if (selectedId !== null && (detail === null || detail.action_id !== selectedId)) {
-    // Kick off the fetch in an effect below; this guard only avoids stale renders.
-  }
-
 
   if (state.kind === "loading") {
     return (
@@ -89,12 +82,6 @@ export function ActionsPage() {
       </article>
     );
   }
-
-  // Fetch detail in an effect after the state is ready.
-  // (Called unconditionally via a nested component would be cleaner, but this keeps one page.)
-  // We use a memo-less effect declared above returns in the final version; here we rely on a child effect.
-  // To satisfy hooks rules, declare the effect before returns in a refactor: instead, render a loader in the panel.
-  // The effect below runs on every render; guard with a ref-like check through state.
 
   return (
     <article className="space-y-6">
@@ -175,14 +162,7 @@ export function ActionsPage() {
           {selected === null ? (
             <p className="text-sm text-muted">Select an action to inspect it.</p>
           ) : (
-            <ActionDetailPanel
-              bank={bank}
-              actionId={selected.action_id}
-              tab={tab}
-              setTab={setTab}
-              detail={detail}
-              setDetail={setDetail}
-            />
+            <ActionDetailPanel bank={bank} actionId={selected.action_id} tab={tab} setTab={setTab} />
           )}
         </section>
       </div>
@@ -206,23 +186,18 @@ function ActionDetailPanel({
   actionId,
   tab,
   setTab,
-  detail,
-  setDetail,
 }: {
   bank: string;
   actionId: number;
   tab: Tab;
   setTab: (tab: Tab) => void;
-  detail: ActionDetailResponse | null;
-  setDetail: (detail: ActionDetailResponse | null) => void;
 }) {
-  // Fetch detail when the selected action changes.
-  const [loadedId, setLoadedId] = useState<number | null>(null);
-  if (loadedId !== actionId) {
-    setLoadedId(actionId);
-    setDetail(null);
-    void fetchAction(bank, actionId).then(setDetail).catch(() => setDetail(null));
-  }
+  const detailState = useEndpoint<ActionDetailResponse>({
+    key: `action-detail:${bank}:${actionId}`,
+    load: (signal) => fetchAction(bank, actionId, signal),
+    isEmpty: () => false,
+  });
+  const detail = detailState.kind === "ready" ? detailState.data : null;
 
   return (
     <div className="space-y-4">
@@ -243,9 +218,10 @@ function ActionDetailPanel({
         ))}
       </div>
 
-      {detail === null ? (
-        <p className="text-sm text-muted">Loading action detail…</p>
-      ) : (
+      {detailState.kind === "loading" && <Loading label="action detail" />}
+      {detailState.kind === "unavailable" && <Unavailable />}
+
+      {detail !== null && (
         <>
           <div className="space-y-1" data-testid="action-detail-header">
             <p className="text-xs text-muted">

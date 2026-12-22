@@ -236,7 +236,9 @@ async def _live() -> dict[str, Any]:
 
 
 async def _stop_started_services() -> None:
-    """Stop the services started by _live."""
+    """Stops the console-api and testbed-api services that _live started so the owner's stack is left as it
+    was, recreates a console-api that was running before, then tears down the live stack; a failed compose call
+    raises RuntimeError."""
     started = _STATE.get("started_services", [])
     if started and "stack" in _STATE:
         override = _console_override()
