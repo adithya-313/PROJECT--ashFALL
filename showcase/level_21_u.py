@@ -1,4 +1,13 @@
-"""Level 21u showcase module for the actions and approvals screens."""
+"""Level 21u showcase module for the actions and approvals screens.
+
+FULL mode (laptop) starts the live stack, drives the real API and browser for checks 21u-1 to 21u-4, runs the
+gates for 21u-5 and writes reports/showcase/level_21/part_u/laptop_evidence.json.
+
+QUICK mode (CI, --quick) has no live stack, so checks 21u-1 to 21u-4 read that evidence file instead. Each one
+requires the recorded status to be PASS, requires every covered file to still have the sha256 the laptop
+recorded, and re-checks the recorded values. A missing file, record or value raises and fails the check.
+21u-5 runs the gates for real in both modes.
+"""
 
 # File: showcase/level_21_u.py
 # Purpose: The five Level 21 part-u checks for the actions and approvals screens.
@@ -49,9 +58,24 @@ COVERED_FILES = (
     "ui/src/routes.ts",
     "ui/src/App.tsx",
     "ui/src/lib/actions.ts",
+    "ui/src/lib/format.ts",
     "ui/src/api/engine/client.ts",
     "api/v1/console_service.py",
+    "api/v1/console_router.py",
 )
+# The full run refuses fewer seeded rows than this, so the quick run holds the evidence to the same floor.
+MIN_ACTION_ROWS = 5
+# The named screen values 21u-2 compares with the API; a record lacking any of them proves less than the check says.
+CONSISTENCY_KEYS = (
+    "selectedExpectedHarm",
+    "chosenCandidateHarm",
+    "activeCount",
+    "taskExpectedHarm",
+    "nextBestHarm",
+    "firstLienHeld",
+)
+# Two complaints on one mule account give exactly two stacked lien segments.
+STACKED_SEGMENTS = 2
 FULL_RUN_MIN_SECONDS = 60.0
 GATE_TIMEOUT_SECONDS = 900
 PLAYWRIGHT_TIMEOUT_SECONDS = 900
@@ -637,47 +661,136 @@ async def _guarded(check_id: str, run: Any) -> CheckOutcome:
         raise
 
 
-async def check_u_1(workspace: Any) -> CheckOutcome:
-    """Quick-mode wrapper that runs the consistency check."""
-    return await _guarded("21u-1", _full_u1)
-
-
-async def check_u_2(workspace: Any) -> CheckOutcome:
-    """Quick-mode wrapper that runs the visible-number check."""
-    return await _guarded("21u-2", _full_u2)
-
-
-async def check_u_3(workspace: Any) -> CheckOutcome:
-    """Quick-mode wrapper that runs the edge-case check."""
-    return await _guarded("21u-3", _full_u3)
-
-
-async def check_u_4(workspace: Any) -> CheckOutcome:
-    """Quick-mode wrapper that runs the approval check."""
-    return await _guarded("21u-4", _full_u4)
-
-
 async def check_u_5(workspace: Any) -> CheckOutcome:
-    """Quick-mode wrapper that runs the gates check."""
+    """The seven console gates run for real in both modes."""
     return await _guarded("21u-5", _full_u5)
 
 
-# Quick mode verification (minimal)
+# ---------------------------------------------------------------------------------------------------------------------
+# QUICK mode: re-check the laptop evidence
+# ---------------------------------------------------------------------------------------------------------------------
+
+
 def _evidence() -> dict[str, Any]:
-    """Build the evidence dictionary for the level report."""
+    """Reads the committed evidence file; raises ValueError saying what is missing."""
     if not EVIDENCE_PATH.is_file():
-        raise ValueError(f"{EVIDENCE_PATH} does not exist")
+        raise ValueError(f"{EVIDENCE_PATH} does not exist; run the FULL showcase on the laptop and commit it")
     return orjson.loads(EVIDENCE_PATH.read_bytes())
 
 
 def _entry(document: dict[str, Any], check_id: str) -> dict[str, Any]:
-    """Build one report entry for a given check id."""
+    """Returns one check's stored record; raises ValueError unless it exists, passed and carries a number."""
     entry = document["checks"].get(check_id)
     if entry is None:
-        raise ValueError(f"no record of {check_id}")
+        raise ValueError(f"{EVIDENCE_PATH} has no record of check {check_id}")
     if entry.get("status") != PASS:
-        raise ValueError(f"{check_id} recorded as {entry.get('status')}")
+        raise ValueError(f"the laptop evidence records {check_id} as {entry.get('status')}")
+    if not any(character.isdigit() for character in str(entry.get("key_number", ""))):
+        raise ValueError(f"the laptop evidence's {check_id} key number carries no measured number")
     return entry
+
+
+def _check_inputs(document: dict[str, Any]) -> None:
+    """Raises ValueError when any covered file is unrecorded or no longer has the recorded sha256."""
+    recorded = document["inputs_sha256"]
+    # Walk our own list, not the recorded one, so evidence that skipped a file cannot pass.
+    changed = [name for name in COVERED_FILES if recorded.get(name) != _sha256_file(REPO_ROOT / name)]
+    if changed:
+        raise ValueError(f"covered files changed since the laptop run recorded them: {changed}")
+
+
+def _check_browser(numbers: dict[str, Any], check_id: str) -> None:
+    """Raises ValueError unless at least one browser test ran and every one of them passed."""
+    if int(numbers["browser_tests"]) < 1:
+        raise ValueError(f"{check_id} evidence: no browser test ran")
+    if int(numbers["browser_passed"]) != int(numbers["browser_tests"]):
+        raise ValueError(f"{check_id} evidence: not every browser test passed")
+
+
+def _outcome(document: dict[str, Any], entry: dict[str, Any]) -> CheckOutcome:
+    """Builds the quick result, naming the commit the laptop run was made on."""
+    return CheckOutcome(f"evidence ({document['commit'][:12]}): {entry['key_number']}", entry["numbers"])
+
+
+def _verify_u1(document: dict[str, Any]) -> CheckOutcome:
+    """Re-checks that the actions screen was shown the seeded rows."""
+    entry = _entry(document, "21u-1")
+    numbers = entry["numbers"]
+    if int(numbers["action_rows"]) < MIN_ACTION_ROWS:
+        raise ValueError(f"21u-1 evidence: fewer than {MIN_ACTION_ROWS} action rows were seen")
+    _check_browser(numbers, "21u-1")
+    return _outcome(document, entry)
+
+
+def _verify_u2(document: dict[str, Any]) -> CheckOutcome:
+    """Re-checks that each named screen value equals the value the API gave."""
+    entry = _entry(document, "21u-2")
+    numbers = entry["numbers"]
+    expected = numbers["expected"]
+    observed = numbers["observed"]
+    if set(expected) != set(CONSISTENCY_KEYS):
+        raise ValueError("21u-2 evidence: the recorded API values are not the six named values")
+    for name in CONSISTENCY_KEYS:
+        if str(observed[name]) != str(expected[name]):
+            raise ValueError(f"21u-2 evidence: {name} shows {observed[name]!r}, API says {expected[name]!r}")
+    _check_browser(numbers, "21u-2")
+    return _outcome(document, entry)
+
+
+def _verify_u3(document: dict[str, Any]) -> CheckOutcome:
+    """Re-checks the two stacked liens and that the full freeze stayed an approval task."""
+    entry = _entry(document, "21u-3")
+    numbers = entry["numbers"]
+    if int(numbers["stacked_segments"]) != STACKED_SEGMENTS:
+        raise ValueError(f"21u-3 evidence: the stacked lien does not have {STACKED_SEGMENTS} segments")
+    if len(set(numbers["complaint_ids"])) != STACKED_SEGMENTS:
+        raise ValueError("21u-3 evidence: the stacked lien complaints are not distinct")
+    if numbers["freeze_in_approvals"] is not True:
+        raise ValueError("21u-3 evidence: the full freeze was not an approval task")
+    if numbers["freeze_in_active"] is not False:
+        raise ValueError("21u-3 evidence: the full freeze appeared as an active action")
+    _check_browser(numbers, "21u-3")
+    return _outcome(document, entry)
+
+
+def _verify_u4(document: dict[str, Any]) -> CheckOutcome:
+    """Re-checks that both screens showed unavailable with the API stopped and that the API came back."""
+    entry = _entry(document, "21u-4")
+    numbers = entry["numbers"]
+    if not numbers["api_down_observed"]:
+        raise ValueError("21u-4 evidence: stopping the console API was not observed")
+    if int(numbers["recovered_rows"]) < 1:
+        raise ValueError("21u-4 evidence: the restarted API returned no rows")
+    _check_browser(numbers, "21u-4")
+    return _outcome(document, entry)
+
+
+def _verify(check_id: str, verifier: Any) -> CheckOutcome:
+    """Loads the evidence, checks the record and the file hashes, then runs one quick verifier."""
+    document = _evidence()
+    _entry(document, check_id)
+    _check_inputs(document)
+    return verifier(document)
+
+
+async def check_u_1(workspace: Any) -> CheckOutcome:
+    """FULL: the seeded cases on the actions screen; QUICK: the laptop evidence."""
+    return _verify("21u-1", _verify_u1) if _quick() else await _guarded("21u-1", _full_u1)
+
+
+async def check_u_2(workspace: Any) -> CheckOutcome:
+    """FULL: the screen values against the API; QUICK: the laptop evidence."""
+    return _verify("21u-2", _verify_u2) if _quick() else await _guarded("21u-2", _full_u2)
+
+
+async def check_u_3(workspace: Any) -> CheckOutcome:
+    """FULL: the stacked liens and the freeze approval; QUICK: the laptop evidence."""
+    return _verify("21u-3", _verify_u3) if _quick() else await _guarded("21u-3", _full_u3)
+
+
+async def check_u_4(workspace: Any) -> CheckOutcome:
+    """FULL: the stopped console API; QUICK: the laptop evidence."""
+    return _verify("21u-4", _verify_u4) if _quick() else await _guarded("21u-4", _full_u4)
 
 
 async def find_missing_preconditions() -> list[str]:
