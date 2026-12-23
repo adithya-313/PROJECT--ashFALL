@@ -14,6 +14,8 @@ from decisions.action_config import DEFAULT_COSTS_PATH, DecisionCosts, load_deci
 from decisions.action_runner import decide_and_store
 from decisions.action_store import costs_file_sha256, record_approval, save_action_choice
 from decisions.analyst_cases import (
+    CASE_QUEUE_CONFIG_PATH,
+    REPO_ROOT,
     CaseAlreadyDecided,
     CaseNotFound,
     decide_case_verdict,
@@ -247,6 +249,12 @@ def test_the_committed_capacity_is_the_midpoint_it_claims_to_be() -> None:
     minutes_per_case = sum(analyst["minutes_per_case"]["training"]) / 2
 
     assert load_daily_capacity() == analysts * analyst["shift_minutes"]["value"] / minutes_per_case
+
+
+def test_the_api_image_contains_the_queue_settings() -> None:
+    """The image copies config files one by one; without this one the queue route fails in the container only."""
+    relative = CASE_QUEUE_CONFIG_PATH.relative_to(REPO_ROOT).as_posix()
+    assert f"COPY {relative} {relative}" in (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("bad_value", ["0", "true", "1.5", "null"])
