@@ -191,7 +191,8 @@ async def read_actions(
     decision's expected harm, the times in IST and whether an appeal is open.
 
     Bounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status
-    filter keeps one of the five stored action statuses. Unknown bank -> 404.
+    filter keeps one of the five stored action statuses. totals counts every action row of the bank, ignoring the
+    limit and the filter. Unknown bank -> 404.
     """
     require_known_bank(bank_id)
     pool: asyncpg.Pool = request.app.state.db_pool

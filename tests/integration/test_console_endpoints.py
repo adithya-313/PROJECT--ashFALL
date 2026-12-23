@@ -806,6 +806,18 @@ async def save_case(
     return [row["id"] for row in rows]
 
 
+#: The totals of a bank with no action rows.
+NO_ACTIONS = {
+    "active": 0,
+    "pending_approval": 0,
+    "released": 0,
+    "rejected": 0,
+    "expired": 0,
+    "open_appeals": 0,
+    "expiring_24h": 0,
+}
+
+
 async def test_actions_list_and_detail_show_the_worked_example(env: dict[str, Any]) -> None:
     """The worked example writes one active lien worth 1,162,500 expected harm; the list shows that one lien
     and the detail returns the stored decision snapshot with 8 candidates and the lien candidate's harm."""
@@ -946,7 +958,7 @@ async def test_bank_1_never_sees_bank_0_actions(env: dict[str, Any]) -> None:
     owner_detail = await get(env, f"/v1/console/bank_0/actions/{action_id}")
 
     assert listed.status_code == 200
-    assert listed.json() == {"items": [], "truncated": False}
+    assert listed.json() == {"items": [], "truncated": False, "totals": NO_ACTIONS}
     assert refused.status_code == 404
     assert error_code(refused) == "action_not_found"
     assert refused.json() == missing.json()
@@ -990,7 +1002,8 @@ async def test_action_status_filter_limit_and_422(env: dict[str, Any]) -> None:
 
     rejected = await get(env, "/v1/console/bank_0/actions?status=rejected")
     assert rejected.status_code == 200
-    assert rejected.json() == {"items": [], "truncated": False}
+    assert rejected.json()["items"] == []
+    assert rejected.json()["truncated"] is False
 
     limited = await get(env, "/v1/console/bank_0/actions?limit=2")
     assert limited.status_code == 200
@@ -1103,3 +1116,62 @@ async def test_decision_counts_bad_parameters_are_refused(env: dict[str, Any], q
     response = await get(env, f"/v1/console/bank_0/decision-counts?{query}")
 
     assert response.status_code == 422
+
+
+async def test_actions_totals_count_every_row_not_the_page(env: dict[str, Any]) -> None:
+    """Five active liens stay five with limit=2; every other status and an open appeal are counted; bank_1
+    sees zeros."""
+    connection = env["connection"]
+    ids: list[int] = []
+    for index in range(9):
+        case, choice = worked_example_case(f"case-{index}")
+        ids += await save_case(connection, f"run-{index}", case, choice)
+    freeze, freeze_choice = freeze_case("case-freeze")
+    await save_case(connection, "run-freeze", freeze, freeze_choice)
+    for action_id, status in ((ids[5], "released"), (ids[6], "rejected"), (ids[7], "expired"), (ids[8], "expired")):
+        await connection.execute(
+            "UPDATE actions SET status = $2, released_at = $3 WHERE id = $1",
+            action_id,
+            status,
+            NEWEST if status == "released" else None,
+        )
+    await connection.execute(
+        "INSERT INTO appeals (action_id, run_id, bank_id, reason, status, opened_at)"
+        " VALUES ($1, 'run-0', 'bank_0', 'my money', 'open', $2)",
+        ids[0],
+        NEWEST,
+    )
+
+    limited = await get(env, "/v1/console/bank_0/actions?limit=2&status=released")
+    other = await get(env, "/v1/console/bank_1/actions")
+
+    assert len(limited.json()["items"]) == 1
+    assert limited.json()["totals"] == {
+        "active": 5,
+        "pending_approval": 1,
+        "released": 1,
+        "rejected": 1,
+        "expired": 2,
+        "open_appeals": 1,
+        "expiring_24h": 0,
+    }
+    assert other.json()["totals"] == NO_ACTIONS
+
+
+async def test_actions_expiring_24h_is_measured_from_the_newest_decision(env: dict[str, Any]) -> None:
+    """A lien lives 30 days. One ending 10 hours after the newest decision counts, one ending 30 hours after
+    does not. NEWEST is a simulated time, so a count made from the server clock would find neither."""
+    connection = env["connection"]
+    thirty_days = timedelta(days=30)
+    for run_id, decided_at in (
+        ("run-soon", NEWEST - thirty_days + timedelta(hours=10)),
+        ("run-later", NEWEST - thirty_days + timedelta(hours=30)),
+        ("run-newest", NEWEST),
+    ):
+        case, choice = worked_example_case(run_id)
+        await save_case(connection, run_id, case, choice, decided_at=decided_at)
+
+    totals = (await get(env, "/v1/console/bank_0/actions")).json()["totals"]
+
+    assert totals["active"] == 3
+    assert totals["expiring_24h"] == 1

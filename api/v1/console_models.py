@@ -326,12 +326,31 @@ class ActionSummary(ConsoleModel):
     has_open_appeal: bool
 
 
+class ActionTotals(ConsoleModel):
+    """
+    How many action rows the whole bank has in each status, whatever page or status filter was asked for.
+
+    expiring_24h counts active rows whose expires_at is within 24 hours after the bank's newest decision time.
+    That is world time: the server clock is never read.
+    """
+
+    active: int
+    pending_approval: int
+    released: int
+    rejected: int
+    expired: int
+    open_appeals: int
+    expiring_24h: int
+
+
 class ActionList(ConsoleModel):
     """A bounded page of a bank's action rows, newest decided first."""
 
     items: list[ActionSummary]
     #: True when older action rows were left out because of the limit.
     truncated: bool
+    #: Counted over every action row of the bank, never only over items.
+    totals: ActionTotals
 
 
 class Candidate(ConsoleModel):

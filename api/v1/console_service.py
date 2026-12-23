@@ -37,6 +37,7 @@ from api.v1.console_models import (
     ActionDetail,
     ActionList,
     ActionSummary,
+    ActionTotals,
     Appeal,
     ApprovalItem,
     ApprovalList,
@@ -1143,6 +1144,47 @@ def action_summary_from_row(row: asyncpg.Record) -> ActionSummary:
     )
 
 
+async def count_actions(connection: asyncpg.Connection, bank_id: str) -> ActionTotals:
+    """
+    WHAT: Counts all of one bank's action rows by status, its open appeals and its actives about to expire.
+
+    WHY: The list is cut at a limit, so counting the returned rows would be wrong for a larger bank. "About to
+    expire" is measured from the newest decided_at of the bank, because the data is a simulated world whose
+    clock is not the server's.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose rows are counted.
+
+    Returns:
+        The totals. A bank with no rows gets zeros.
+    """
+    row = await connection.fetchrow(
+        """
+        WITH newest AS (
+            SELECT max(decided_at) AS decided_at FROM decisions WHERE bank_id = $1
+        )
+        SELECT
+            count(*) FILTER (WHERE a.status = 'active') AS active,
+            count(*) FILTER (WHERE a.status = 'pending_approval') AS pending_approval,
+            count(*) FILTER (WHERE a.status = 'released') AS released,
+            count(*) FILTER (WHERE a.status = 'rejected') AS rejected,
+            count(*) FILTER (WHERE a.status = 'expired') AS expired,
+            count(*) FILTER (
+                WHERE a.status = 'active'
+                  AND a.expires_at > newest.decided_at
+                  AND a.expires_at <= newest.decided_at + interval '24 hours'
+            ) AS expiring_24h,
+            (SELECT count(*) FROM appeals WHERE bank_id = $1 AND status = 'open') AS open_appeals
+        FROM actions a
+        CROSS JOIN newest
+        WHERE a.bank_id = $1
+        """,
+        bank_id,
+    )
+    return ActionTotals.model_validate(dict(row))
+
+
 async def list_actions(
     connection: asyncpg.Connection,
     bank_id: str,
@@ -1163,7 +1205,7 @@ async def list_actions(
         limit: How many rows to return, 1..200 (the router enforces the range).
 
     Returns:
-        The page of action summaries and whether older rows were left out.
+        The page of action summaries, whether older rows were left out, and the bank's totals per status.
     """
     rows = await connection.fetch(
         "SELECT "
@@ -1184,6 +1226,7 @@ async def list_actions(
     return ActionList(
         items=[action_summary_from_row(row) for row in kept],
         truncated=truncated,
+        totals=await count_actions(connection, bank_id),
     )
 
 

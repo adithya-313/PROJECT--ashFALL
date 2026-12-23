@@ -408,6 +408,9 @@
             "title": "Items",
             "type": "array"
           },
+          "totals": {
+            "$ref": "#/components/schemas/ActionTotals"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -415,7 +418,8 @@
         },
         "required": [
           "items",
-          "truncated"
+          "truncated",
+          "totals"
         ],
         "title": "ActionList",
         "type": "object"
@@ -523,6 +527,51 @@
           "has_open_appeal"
         ],
         "title": "ActionSummary",
+        "type": "object"
+      },
+      "ActionTotals": {
+        "additionalProperties": false,
+        "description": "How many action rows the whole bank has in each status, whatever page or status filter was asked for.\n\nexpiring_24h counts active rows whose expires_at is within 24 hours after the bank's newest decision time.\nThat is world time: the server clock is never read.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "integer"
+          },
+          "expiring_24h": {
+            "title": "Expiring 24H",
+            "type": "integer"
+          },
+          "open_appeals": {
+            "title": "Open Appeals",
+            "type": "integer"
+          },
+          "pending_approval": {
+            "title": "Pending Approval",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "released": {
+            "title": "Released",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "pending_approval",
+          "released",
+          "rejected",
+          "expired",
+          "open_appeals",
+          "expiring_24h"
+        ],
+        "title": "ActionTotals",
         "type": "object"
       },
       "Appeal": {
@@ -1879,7 +1928,7 @@
     },
     "/v1/console/{bank_id}/actions": {
       "get": {
-        "description": "Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the\ndecision's expected harm, the times in IST and whether an appeal is open.\n\nBounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status\nfilter keeps one of the five stored action statuses. Unknown bank -> 404.",
+        "description": "Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the\ndecision's expected harm, the times in IST and whether an appeal is open.\n\nBounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status\nfilter keeps one of the five stored action statuses. totals counts every action row of the bank, ignoring the\nlimit and the filter. Unknown bank -> 404.",
         "operationId": "read_actions_v1_console__bank_id__actions_get",
         "parameters": [
           {
