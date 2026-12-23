@@ -1,8 +1,8 @@
 # File: api/v1/console_router.py
-# Purpose: The read-only demo console routes (/v1/console/...).
+# Purpose: The demo console routes (/v1/console/...).
 #
 # What this file is for, in plain English:
-#   These routes are what the local console screens call. They only read. The bank is chosen in the URL path and
+#   These routes are what the local console screens call. All but two only read. The bank is chosen in the URL path and
 #   is checked against config/bank_api.yaml before anything else happens; every bank data read then runs inside
 #   bank_scoped_transaction(), so PostgreSQL row-level security decides what that bank may see. A bank asking for
 #   another bank's payment or account therefore gets a 404, exactly like asking for one that does not exist.
@@ -10,7 +10,10 @@
 # What is deliberately NOT here:
 #   - No account risk: the account model is not live, so the account page is "payment risk over time" only.
 #   - No SHAP or recomputed reasons: the console shows the reason codes stored at decision time.
-#   - No writes, and no authentication headers: this is a local demo whose host picks the bank in the URL.
+#   - No authentication headers: this is a local demo whose host picks the bank in the URL.
+#
+# The two writes are a verdict on a case and the answer to an approval task (api/v1/console_cases.py). Because nobody
+# logs in, both are refused unless config.console_writes_enabled is on.
 #
 # Every list is bounded: /decisions takes limit (default 100, max 500) and a "before" cursor on event time, and
 # the account page returns at most 2000 points per series, 200 labels and 20 recent payments.
@@ -23,15 +26,20 @@ import asyncpg
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
-from api.v1 import console_explain
+from api.v1 import console_cases, console_explain
 from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
 from api.v1.console_models import (
     AccountResponse,
     ActionDetail,
     ActionList,
     ActionStatus,
+    ApprovalDecisionRequest,
+    ApprovalDecisionResponse,
     ApprovalList,
     BanksResponse,
+    CaseDecisionRequest,
+    CaseDetail,
+    CaseQueueResponse,
     DecisionCountsResponse,
     DecisionDetail,
     DecisionList,
@@ -232,6 +240,78 @@ async def read_approvals(bank_id: str, request: Request) -> ApprovalList:
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await list_approvals(scoped, bank_id)
+
+
+@router.post("/{bank_id}/approvals/{task_id}/decision", response_model=ApprovalDecisionResponse)
+async def decide_approval(
+    bank_id: str,
+    task_id: int,
+    body: ApprovalDecisionRequest,
+    request: Request,
+) -> ApprovalDecisionResponse:
+    """
+    Approves or rejects one open approval task, which makes its action active or rejected. Writes no label.
+
+    Writes switched off -> 403; not sent as JSON -> 415; no such task for this bank -> 404; already answered -> 409;
+    a blank reason -> 422.
+    """
+    console_cases.require_writes_allowed(request)
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await console_cases.answer_approval_task(scoped, bank_id, task_id, body)
+
+
+@router.get("/{bank_id}/cases", response_model=CaseQueueResponse)
+async def read_cases(
+    bank_id: str,
+    request: Request,
+    run_id: str | None = Query(None, description="The run to show; the run of the bank's newest case by default."),
+    limit: int = Query(50, ge=1, le=200, description="How many cases to list at most."),
+) -> CaseQueueResponse:
+    """
+    Returns the bank's open cases in review order: the case leaving the most harm waiting comes first.
+
+    Cases ranked beyond the daily capacity are marked, and the overflow totals cover the whole queue, not only the
+    listed cases. A bank without cases answers a null run and zero totals. Unknown bank -> 404.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await console_cases.get_case_queue(scoped, bank_id, run_id, limit)
+
+
+@router.get("/{bank_id}/cases/{case_id}", response_model=CaseDetail)
+async def read_case(bank_id: str, case_id: int, request: Request) -> CaseDetail:
+    """
+    Returns one case with its stored decision, the actions and approval tasks of that decision, the labels the bank
+    holds for the account, and whether it can be decided now.
+
+    A case of another bank, or one that does not exist, is a 404 case_not_found.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await console_cases.get_case_detail(scoped, bank_id, case_id)
+
+
+@router.post("/{bank_id}/cases/{case_id}/decision", response_model=CaseDetail)
+async def decide_case(bank_id: str, case_id: int, body: CaseDecisionRequest, request: Request) -> CaseDetail:
+    """
+    Records a person's verdict: closes the case and writes exactly one label. No action changes.
+
+    Writes switched off -> 403; not sent as JSON -> 415; no such case for this bank -> 404; already decided, or a
+    run whose id cannot name a label -> 409; a blank reason -> 422. Returns the closed case.
+    """
+    console_cases.require_writes_allowed(request)
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await console_cases.record_person_verdict(scoped, bank_id, case_id, body)
 
 
 @router.get("/{bank_id}/accounts/{account_id}", response_model=AccountResponse)

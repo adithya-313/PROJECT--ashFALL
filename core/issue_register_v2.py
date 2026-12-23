@@ -54,6 +54,7 @@ EXPECTED_V2_IDS: frozenset[str] = frozenset(
     + [f"17-{number}" for number in range(1, 6)]
     + [f"18-{number}" for number in range(1, 2)]
     + [f"20-{number}" for number in range(1, 2)]
+    + [f"22-{number}" for number in range(1, 2)]
 )
 
 

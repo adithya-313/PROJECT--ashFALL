@@ -22,6 +22,7 @@ from evaluation.payment_model import (
     DEFAULT_FEATURE_ORDER_PATH,
     DEFAULT_SCHEMA_PATH,
     TARGET,
+    _reported_pairs,
     _subset_ap,
     build_feature_order,
     build_matrix,
@@ -96,6 +97,7 @@ def _write_dataset(
     receivers: list[str],
     reported: list[tuple[str, str]],
     split: str = "training",
+    verdicts: list[str] | None = None,
 ) -> None:
     folder.mkdir(parents=True)
     (folder / "manifest.json").write_text(json.dumps({"split": split}), encoding="utf-8")
@@ -110,7 +112,13 @@ def _write_dataset(
         }
     )
     pq.write_table(table, folder / "payments.parquet")
-    labels = pa.table({"world_id": [pair[0] for pair in reported], "account_id": [pair[1] for pair in reported]})
+    labels = pa.table(
+        {
+            "world_id": [pair[0] for pair in reported],
+            "account_id": [pair[1] for pair in reported],
+            "verdict": ["fraud"] * len(reported) if verdicts is None else verdicts,
+        }
+    )
     pq.write_table(labels, folder / "labels.parquet")
 
 
@@ -169,6 +177,25 @@ def test_target_is_world_scoped_so_a_receiver_reported_in_another_world_is_negat
     assert rows["world_id"].to_pylist() == ["wA", "wA", "wB", "wB"]
     assert rows["receiver_account_id"].to_pylist() == ["acc_17"] * 4
     assert rows[TARGET].to_pylist() == [True, True, False, False]
+
+
+def test_an_account_the_bank_cleared_is_not_a_positive_target(tmp_path: Path) -> None:
+    """A not_fraud label clears an account, so only the account with a fraud label is a reported pair."""
+    dataset = tmp_path / "training-ds"
+    _write_dataset(
+        dataset, ["w1"], ["p1"], ["acc"], [("w1", "cleared"), ("w1", "mule")], verdicts=["not_fraud", "fraud"]
+    )
+
+    assert _reported_pairs(dataset) == {("w1", "mule")}
+
+
+def test_an_unknown_label_verdict_is_refused(tmp_path: Path) -> None:
+    """A verdict outside the two allowed words stops the run instead of being read as either of them."""
+    dataset = tmp_path / "training-ds"
+    _write_dataset(dataset, ["w1"], ["p1"], ["acc"], [("w1", "acc")], verdicts=["maybe"])
+
+    with pytest.raises(ValueError, match="unknown verdicts"):
+        _reported_pairs(dataset)
 
 
 def test_load_split_rows_refuses_rows_that_do_not_align(tmp_path: Path) -> None:

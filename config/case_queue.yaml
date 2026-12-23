@@ -1,0 +1,20 @@
+# =====================================================================
+# CASE QUEUE: how many cases the reviewers of one bank can finish in a day
+# =====================================================================
+#
+# What this file is
+#   The case queue holds more cases than people can review. Cases ranked
+#   after this number are reported as overflow, with the harm they leave
+#   waiting, so the shortfall is visible instead of hidden.
+#
+# Who reads it
+#   decisions/analyst_cases.py (load_daily_capacity), for the case API. A
+#   simulated day does not use it: there, the capacity comes from the
+#   simulated analyst drawn for that world (world/analyst.py).
+# =====================================================================
+
+daily_capacity_cases:
+  label: policy
+  value: 144
+  reason: "The number of cases a typical review team finishes in one day, so the queue can say which cases will not be reached."
+  derived_from: "midpoints of the training ranges in config/analyst.yaml: 6 analysts on shift x 480 shift minutes / 20 minutes per case"

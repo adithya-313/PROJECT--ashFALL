@@ -1171,3 +1171,11 @@ issues:
     evidence:
       - {kind: doc, file: api/v1/console_explain.py, text: "Level 18 model card not available or missing the model hashes"}
       - {kind: test, file: tests/integration/test_console_explain.py, name: test_model_card_missing_or_incomplete_disables_explanations}
+  22-1:
+    title: "Held payments do not become analyst cases"
+    origin: revision_2
+    status: deferred
+    levels: [22]
+    parts: [22a]
+    reason: "A payment case names the sender, who may be the victim, so a fraud verdict could label a victim as a mule."
+    later_work: ["Level 22: open a case on the receiving account when it belongs to the same bank; not scheduled yet"]
