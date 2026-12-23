@@ -230,6 +230,17 @@
             "title": "Expected Harm Paise",
             "type": "integer"
           },
+          "formula_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula Note"
+          },
           "mule_probability": {
             "title": "Mule Probability",
             "type": "number"
@@ -256,7 +267,8 @@
           "needs_approval",
           "expected_harm_paise",
           "reasons",
-          "candidates"
+          "candidates",
+          "formula_note"
         ],
         "title": "ActionDecision",
         "type": "object"
@@ -408,6 +420,9 @@
             "title": "Items",
             "type": "array"
           },
+          "totals": {
+            "$ref": "#/components/schemas/ActionTotals"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -415,7 +430,8 @@
         },
         "required": [
           "items",
-          "truncated"
+          "truncated",
+          "totals"
         ],
         "title": "ActionList",
         "type": "object"
@@ -523,6 +539,51 @@
           "has_open_appeal"
         ],
         "title": "ActionSummary",
+        "type": "object"
+      },
+      "ActionTotals": {
+        "additionalProperties": false,
+        "description": "How many action rows the whole bank has in each status, whatever page or status filter was asked for.\n\nexpiring_24h counts active rows whose expires_at is within 24 hours after the bank's newest decision time.\nThat is world time: the server clock is never read.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "integer"
+          },
+          "expiring_24h": {
+            "title": "Expiring 24H",
+            "type": "integer"
+          },
+          "open_appeals": {
+            "title": "Open Appeals",
+            "type": "integer"
+          },
+          "pending_approval": {
+            "title": "Pending Approval",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "released": {
+            "title": "Released",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "pending_approval",
+          "released",
+          "rejected",
+          "expired",
+          "open_appeals",
+          "expiring_24h"
+        ],
+        "title": "ActionTotals",
         "type": "object"
       },
       "Appeal": {
@@ -720,6 +781,16 @@
             "title": "Expected Harm Paise",
             "type": "integer"
           },
+          "formula": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateFormula"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "fraud_harm_paise": {
             "title": "Fraud Harm Paise",
             "type": "integer"
@@ -768,6 +839,63 @@
           "needs_approval"
         ],
         "title": "Candidate",
+        "type": "object"
+      },
+      "CandidateFormula": {
+        "additionalProperties": false,
+        "description": "The inputs the chooser priced one candidate from, so a screen can show how its harm arose.\n\nThe values come from the stored decision row and from config/decision_costs.yaml, and are sent only while\nthat file is the one the decision was made with. Nothing here is a new result.",
+        "properties": {
+          "analyst_cost_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analyst Cost Paise"
+          },
+          "at_risk_paise": {
+            "title": "At Risk Paise",
+            "type": "integer"
+          },
+          "mule_probability": {
+            "title": "Mule Probability",
+            "type": "number"
+          },
+          "protected_paise": {
+            "title": "Protected Paise",
+            "type": "integer"
+          },
+          "restriction_day_cost_paise": {
+            "title": "Restriction Day Cost Paise",
+            "type": "integer"
+          },
+          "restriction_days": {
+            "title": "Restriction Days",
+            "type": "number"
+          },
+          "segment_weight": {
+            "title": "Segment Weight",
+            "type": "number"
+          },
+          "share_restricted": {
+            "title": "Share Restricted",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mule_probability",
+          "at_risk_paise",
+          "protected_paise",
+          "restriction_days",
+          "restriction_day_cost_paise",
+          "segment_weight",
+          "share_restricted",
+          "analyst_cost_paise"
+        ],
+        "title": "CandidateFormula",
         "type": "object"
       },
       "DecisionCountSlice": {
@@ -1879,7 +2007,7 @@
     },
     "/v1/console/{bank_id}/actions": {
       "get": {
-        "description": "Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the\ndecision's expected harm, the times in IST and whether an appeal is open.\n\nBounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status\nfilter keeps one of the five stored action statuses. Unknown bank -> 404.",
+        "description": "Returns the bank's action rows newest decided first: action, complaint, amount and status, plus the\ndecision's expected harm, the times in IST and whether an appeal is open.\n\nBounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status\nfilter keeps one of the five stored action statuses. totals counts every action row of the bank, ignoring the\nlimit and the filter. Unknown bank -> 404.",
         "operationId": "read_actions_v1_console__bank_id__actions_get",
         "parameters": [
           {
@@ -1961,7 +2089,7 @@
     },
     "/v1/console/{bank_id}/actions/{action_id}": {
       "get": {
-        "description": "Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its\nappeals and its approval task (null when the action needs no analyst).\n\nEverything is copied from the stored rows; nothing is recomputed. An action this bank did not write, or one\nthat does not exist, is a 404 action_not_found; an unknown bank is a 404 too.",
+        "description": "Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its\nappeals and its approval task (null when the action needs no analyst).\n\nEverything is copied from the stored rows; no harm is recomputed. Each candidate also carries the inputs it was\npriced from, or formula_note says why they are left out. An action this bank did not write, or one\nthat does not exist, is a 404 action_not_found; an unknown bank is a 404 too.",
         "operationId": "read_action_detail_v1_console__bank_id__actions__action_id__get",
         "parameters": [
           {

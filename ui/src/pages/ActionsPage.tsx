@@ -1,119 +1,126 @@
 // File: ui/src/pages/ActionsPage.tsx
-// Purpose: The actions screen. It lists a bank's action rows newest decided first, shows four readouts, and opens
-// one action in a 560 px panel with three tabs: every candidate considered, the stored reasons, and appeals.
-// Every number on the screen comes from the console API; only the bar widths and counts of loaded rows are local.
-import { useMemo, useState } from "react";
+// Purpose: The actions screen: four totals, the bank's action rows newest decided first, and the side card of the
+// picked one. The totals are the API's "totals" (counted over every row), never counted from the rows loaded here.
+// All / Active / Needs approval / Released ask GET /actions for that status.
+
+import { useCallback, useState } from "react";
+
 import { useSearchParams } from "react-router";
 
+import { ActionCard } from "@/actions/ActionCard";
+import { fetchActions } from "@/api/engine/client";
+import type { ActionListResponse } from "@/api/engine/client";
+import { ActionStatus } from "@/components/ActionStatus";
+import { PageHeading } from "@/components/PageHeading";
 import { Empty } from "@/components/states/Empty";
 import { Loading } from "@/components/states/Loading";
-import { PageHeading } from "@/components/PageHeading";
 import { Unavailable } from "@/components/states/Unavailable";
 import { useBank } from "@/context/BankContext";
 import { useEndpoint } from "@/hooks/useEndpoint";
-import {
-  fetchAction,
-  fetchActions,
-  type ActionDetailResponse,
-  type ActionListResponse,
-} from "@/api/engine/client";
-import { formatIstDateTime, formatRupees } from "@/lib/format";
-import { accountTail, actionLabel, countExpiringSoon, expiryLabel, statusLabel } from "@/lib/actions";
+import { actionLabel, expiryLabel } from "@/lib/actions";
+import { formatRupees } from "@/lib/format";
 
-const TABS = ["candidates", "reasons", "appeal"] as const;
-type Tab = (typeof TABS)[number];
+/** The most rows one page asks for; the API allows no more. */
+const LIMIT = 200;
 
-function statusClass(status: string): string {
-  if (status === "active") return "border border-blue text-[#9CC2FF]";
-  if (status === "pending_approval") return "border border-amber text-amber";
-  return "border border-line text-muted";
+const FILTERS = [
+  { status: undefined, label: "All" },
+  { status: "active", label: "Active" },
+  { status: "pending_approval", label: "Needs approval" },
+  { status: "released", label: "Released" },
+];
+
+const DESCRIPTION =
+  "For each suspicious account the engine prices every possible action, rules out the unlawful ones, and takes the one with the least expected harm.";
+
+/** One total from the API. */
+function Readout({ label, value, testId }: { readonly label: string; readonly value: number; readonly testId: string }) {
+  return (
+    <div className="bg-panel px-4 py-3">
+      <dt className="text-small text-muted">{label}</dt>
+      <dd className="font-mono text-xl text-ink" data-testid={testId}>
+        {value}
+      </dd>
+    </div>
+  );
 }
 
 /** The actions page. */
 export function ActionsPage() {
   const { bank } = useBank();
+  // Keyed by bank, so a choice or a filter made for one bank never carries to another.
+  return <Actions key={bank} bank={bank} />;
+}
+
+function Actions({ bank }: { readonly bank: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<Tab>("candidates");
-
+  const [status, setStatus] = useState<string | undefined>(undefined);
+  const [closed, setClosed] = useState(false);
   const state = useEndpoint<ActionListResponse>({
-    key: `actions:${bank}`,
-    load: (signal) => fetchActions(bank, { limit: 200 }, signal),
-    isEmpty: (data) => data.items.length === 0,
+    key: `actions:${bank}:${status ?? "all"}`,
+    load: (signal) => fetchActions(bank, { status, limit: LIMIT }, signal),
+    // With no filter, no rows means the bank has none. A filter with no rows keeps the filters on screen.
+    isEmpty: (data) => status === undefined && data.items.length === 0,
   });
+  const close = useCallback(() => setClosed(true), []);
 
-  const items = useMemo(() => (state.kind === "ready" ? state.data.items : []), [state]);
-  const selectedId = useMemo(() => {
-    const requested = searchParams.get("action");
-    const parsed = requested === null ? Number.NaN : Number(requested);
-    if (Number.isFinite(parsed) && items.some((item) => item.action_id === parsed)) {
-      return parsed;
-    }
-    return items[0]?.action_id ?? null;
-  }, [items, searchParams]);
-
-  const activeCount = items.filter((item) => item.status === "active").length;
-  const needsApprovalCount = items.filter((item) => item.status === "pending_approval").length;
-  const appealsOpenCount = items.filter((item) => item.has_open_appeal).length;
-  const expireSoonCount = countExpiringSoon(items);
-
-  const selected = items.find((item) => item.action_id === selectedId) ?? null;
-
-  if (state.kind === "loading") {
+  if (state.kind !== "ready") {
     return (
-      <article className="space-y-6">
-        <PageHeading title="Actions" description="The bank's action rows, newest decided first." />
-        <Loading label="actions" />
+      <article>
+        <PageHeading title="Actions" description={DESCRIPTION} />
+        {state.kind === "loading" ? <Loading label="actions" /> : null}
+        {state.kind === "empty" ? <Empty title="No actions yet" message="This bank has no stored action rows." /> : null}
+        {state.kind === "unavailable" ? <Unavailable /> : null}
       </article>
     );
   }
-  if (state.kind === "empty") {
-    return (
-      <article className="space-y-6">
-        <PageHeading title="Actions" description="The bank's action rows, newest decided first." />
-        <Empty title="No actions yet" message="This bank has no stored action rows." />
-      </article>
-    );
-  }
-  if (state.kind === "unavailable") {
-    return (
-      <article className="space-y-6">
-        <PageHeading title="Actions" description="The bank's action rows, newest decided first." />
-        <Unavailable />
-      </article>
-    );
+
+  const { items, totals, truncated } = state.data;
+  const requested = Number(searchParams.get("action") ?? Number.NaN);
+  const picked = items.find((item) => item.action_id === requested) ?? items[0];
+  const selectedId = closed || picked === undefined ? null : picked.action_id;
+
+  function select(actionId: number): void {
+    setClosed(false);
+    const next = new URLSearchParams(searchParams);
+    next.set("action", String(actionId));
+    setSearchParams(next, { replace: true });
   }
 
   return (
-    <article className="space-y-6">
-      <PageHeading title="Actions" description="The bank's action rows, newest decided first." detail={bank} />
+    <article>
+      <PageHeading title="Actions" description={DESCRIPTION} />
+      <dl className="box mb-4 grid grid-cols-2 gap-px overflow-hidden bg-line-subtle md:grid-cols-4">
+        <Readout label="Active" value={totals.active} testId="active-count" />
+        <Readout label="Needs approval" value={totals.pending_approval} testId="readout-needs-approval" />
+        <Readout label="Open appeals" value={totals.open_appeals} testId="readout-appeals-open" />
+        <Readout label="Expire within 24 h" value={totals.expiring_24h} testId="readout-expire-24h" />
+      </dl>
 
-      <section className="grid gap-4 md:grid-cols-4">
-        <Readout label="Active" value={activeCount} testId="active-count" />
-        <Readout label="Needs approval" value={needsApprovalCount} testId="readout-needs-approval" />
-        <Readout label="Appeals open" value={appealsOpenCount} testId="readout-appeals-open" />
-        <Readout label="Expire in 24 h" value={expireSoonCount} testId="readout-expire-24h" />
-      </section>
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_560px]">
-        <section className="rounded-panel border border-line bg-panel p-4">
-          <div className="max-h-[28rem] overflow-auto" data-testid="action-table-box">
-            <table className="w-full table-fixed text-sm" data-testid="action-table">
-              <colgroup>
-                <col className="w-[16%]" />
-                <col className="w-[15%]" />
-                <col className="w-[16%]" />
-                <col className="w-[16%]" />
-                <col className="w-[20%]" />
-                <col className="w-[17%]" />
-              </colgroup>
+      <div className={selectedId === null ? "" : "grid gap-5 min-[1081px]:grid-cols-[minmax(0,1fr)_440px]"}>
+        <section className="box h-fit min-w-0 overflow-hidden">
+          <div className="seg m-2 flex-wrap" role="group" aria-label="Status">
+            {FILTERS.map((filter) => (
+              <button
+                key={filter.label}
+                type="button"
+                className="seg-item"
+                aria-pressed={status === filter.status}
+                onClick={() => setStatus(filter.status)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+          <div className="max-h-[36rem] overflow-auto" data-testid="action-table-box">
+            <table className="w-full text-sm" data-testid="action-table">
               <thead className="sticky top-0 bg-panel">
-                <tr className="text-left text-muted">
-                  <th className="py-2">Account</th>
-                  <th className="py-2">Action</th>
-                  <th className="py-2">Amount</th>
-                  <th className="py-2">Expected harm</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Expires</th>
+                <tr className="border-y border-line text-left text-small text-label">
+                  <th className="px-4 py-2 font-medium">Action</th>
+                  <th className="px-2 py-2 text-right font-medium">Amount</th>
+                  <th className="px-2 py-2 text-right font-medium">Expected harm</th>
+                  <th className="px-2 py-2 font-medium">Status</th>
+                  <th className="px-4 py-2 font-medium">Expires</th>
                 </tr>
               </thead>
               <tbody>
@@ -121,193 +128,59 @@ export function ActionsPage() {
                   <tr
                     key={item.action_id}
                     data-testid="action-row"
-                    className={`cursor-pointer border-t border-line ${item.action_id === selectedId ? "bg-raised" : ""}`}
-                    onClick={() => {
-                      const next = new URLSearchParams(searchParams);
-                      next.set("action", String(item.action_id));
-                      setSearchParams(next, { replace: true });
+                    tabIndex={0}
+                    aria-selected={item.action_id === selectedId}
+                    className={`cursor-pointer border-b border-line-subtle hover:bg-ink/5 ${
+                      item.action_id === selectedId ? "bg-ink/10 shadow-[inset_3px_0_0_var(--color-ink)]" : ""
+                    }`}
+                    onClick={() => select(item.action_id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        select(item.action_id);
+                      }
                     }}
                   >
-                    <td className="py-2 pr-2 align-top font-mono text-xs">
-                      <div className="whitespace-nowrap" title={item.account_id}>
-                        {accountTail(item.account_id)}
-                      </div>
+                    <td className="px-4 py-2">
+                      <span className="text-ink">{actionLabel(item.action)}</span>
+                      <span className="block break-all text-small text-muted">
+                        {item.account_id}, {item.account_type}
+                        {item.has_open_appeal ? ", open appeal" : ""}
+                      </span>
                     </td>
-                    <td className="whitespace-normal break-words py-2 pr-2 align-top">{actionLabel(item.action)}</td>
-                    <td className="py-2 pr-2 align-top">{formatRupees(item.amount_paise)}</td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-ink">
+                      {formatRupees(item.amount_paise)}
+                    </td>
                     <td
-                      className="py-2 pr-2 align-top text-ember"
+                      className="whitespace-nowrap px-2 py-2 text-right font-mono text-muted"
                       data-testid={item.action_id === selectedId ? "selected-expected-harm" : undefined}
-                      data-value={item.action_id === selectedId ? item.expected_harm_paise : undefined}
                     >
                       {formatRupees(item.expected_harm_paise)}
                     </td>
-                    <td className="py-2 pr-2 align-top">
-                      <span className={`inline-block whitespace-nowrap rounded-full px-1 py-1 text-[11px] ${statusClass(item.status)}`}>
-                        {statusLabel(item.status)}
-                      </span>
+                    <td className="px-2 py-2">
+                      <ActionStatus status={item.status} />
                     </td>
-                    <td className="py-2 pr-2 align-top text-xs" data-testid="expires-cell">
+                    <td className="px-4 py-2 text-small text-muted" data-testid="expires-cell">
                       {expiryLabel(item)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {items.length === 0 ? <p className="px-4 py-6 text-sm text-muted">No actions with this status.</p> : null}
           </div>
-          <div className="hidden" data-testid="ready-count">{items.length}</div>
+          {truncated ? <p className="px-4 py-2 text-small text-label">Showing the newest {items.length} rows.</p> : null}
         </section>
 
-        <section className="rounded-panel border border-line bg-panel p-4" data-testid="action-detail-panel">
-          {selected === null ? (
-            <p className="text-sm text-muted">Select an action to inspect it.</p>
-          ) : (
-            <ActionDetailPanel bank={bank} actionId={selected.action_id} tab={tab} setTab={setTab} />
-          )}
-        </section>
+        {selectedId === null ? null : (
+          <div data-testid="action-detail-panel">
+            <ActionCard key={selectedId} bank={bank} actionId={selectedId} onClose={close} />
+          </div>
+        )}
+      </div>
+      <div className="hidden" data-testid="ready-count">
+        {items.length}
       </div>
     </article>
-  );
-}
-
-function Readout({ label, value, testId }: { label: string; value: number; testId: string }) {
-  return (
-    <section className="rounded-panel border border-line bg-panel p-4">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-2 font-mono text-2xl text-ink" data-testid={testId}>
-        {value}
-      </p>
-    </section>
-  );
-}
-
-function ActionDetailPanel({
-  bank,
-  actionId,
-  tab,
-  setTab,
-}: {
-  bank: string;
-  actionId: number;
-  tab: Tab;
-  setTab: (tab: Tab) => void;
-}) {
-  const detailState = useEndpoint<ActionDetailResponse>({
-    key: `action-detail:${bank}:${actionId}`,
-    load: (signal) => fetchAction(bank, actionId, signal),
-    isEmpty: () => false,
-  });
-  const detail = detailState.kind === "ready" ? detailState.data : null;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex gap-2" role="tablist" aria-label="Action detail tabs">
-        {TABS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            aria-selected={tab === item}
-            className={`min-h-[44px] rounded-control border px-3 py-2 text-sm ${
-              tab === item ? "border-ember bg-ember/10 text-ink" : "border-line text-muted"
-            }`}
-            onClick={() => setTab(item)}
-          >
-            {item === "candidates" ? "Every option considered" : item === "reasons" ? "Reasons" : "Appeal"}
-          </button>
-        ))}
-      </div>
-
-      {detailState.kind === "loading" && <Loading label="action detail" />}
-      {detailState.kind === "unavailable" && <Unavailable />}
-
-      {detail !== null && (
-        <>
-          <div className="space-y-1" data-testid="action-detail-header">
-            <p className="text-xs text-muted">
-              {detail.account_id} · {formatIstDateTime(detail.decided_at)} · {expiryLabel(detail)}
-            </p>
-            <p className="text-lg font-semibold text-ink">
-              {actionLabel(detail.action)} on {formatRupees(detail.amount_paise)}
-              <span className="ml-2 text-sm font-normal text-muted">of a {formatRupees(detail.decision.balance_paise)} balance</span>
-            </p>
-            <p className="text-xs text-muted">
-              mule chance {(detail.decision.mule_probability * 100).toFixed(1)}% · {detail.decision.complaint_ids.length} complaints · {detail.account_type}
-            </p>
-          </div>
-
-          {tab === "candidates" && (
-            <div className="overflow-auto" data-testid="candidates-table-box">
-              <table className="w-full text-xs" data-testid="candidates-table">
-                <thead>
-                  <tr className="text-left text-muted">
-                    <th className="py-1">Action</th>
-                    <th className="py-1">Legally allowed?</th>
-                    <th className="py-1">Protects</th>
-                    <th className="py-1">Harm</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(detail.decision?.candidates ?? []).map((candidate) => {
-                    const chosen = candidate.action === detail?.decision?.chosen_action;
-                    const unmet = !candidate.precondition_met;
-                    const allowed = chosen
-                      ? "yes · chosen, lowest harm"
-                      : candidate.precondition_met
-                        ? "yes"
-                        : `no · ${candidate.unmet_reason ?? "unmet"}`;
-                    return (
-                      <tr
-                        key={candidate.action}
-                        data-testid="candidate-row"
-                        className={`border-t border-line ${chosen ? "bg-ember/10" : ""} ${unmet ? "text-muted opacity-60" : ""}`}
-                      >
-                        <td className="py-1">{actionLabel(candidate.action)}</td>
-                        <td className="py-1">{allowed}</td>
-                        <td className="py-1">{formatRupees(candidate.protected_paise)}</td>
-                        <td
-                          className={`py-1 ${chosen ? "text-ember font-semibold" : ""}`}
-                          data-testid={chosen ? "chosen-candidate-harm" : undefined}
-                        >
-                          {formatRupees(candidate.expected_harm_paise)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {tab === "reasons" && (
-            <ul className="space-y-2 text-sm text-ink" data-testid="reasons-list">
-              {(detail.decision?.reasons ?? []).map((reason, index) => (
-                <li key={index}>{reason}</li>
-              ))}
-              {(detail.decision?.reasons ?? []).length === 0 && <li className="text-muted">No reasons stored.</li>}
-            </ul>
-          )}
-
-          {tab === "appeal" && (
-            <div data-testid="appeal-list">
-                                {(detail.appeals ?? []).length === 0 ? (
-                <p className="text-sm text-muted">No appeals.</p>
-              ) : (
-                <ul className="space-y-2 text-sm">
-                  {(detail.appeals ?? []).map((appeal) => (
-                    <li key={appeal.appeal_id} className="rounded-panel border border-line bg-raised p-3">
-                      <p className="font-mono text-xs text-muted">appeal {appeal.appeal_id} · {appeal.status}</p>
-                      <p className="mt-1 text-ink">{appeal.reason}</p>
-                      <p className="mt-1 text-xs text-muted">opened {formatIstDateTime(appeal.opened_at)}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-        </>
-      )}
-    </div>
   );
 }

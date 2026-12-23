@@ -191,7 +191,8 @@ async def read_actions(
     decision's expected harm, the times in IST and whether an appeal is open.
 
     Bounded by limit (1..200, default 50); truncated says whether older rows were left out. The optional status
-    filter keeps one of the five stored action statuses. Unknown bank -> 404.
+    filter keeps one of the five stored action statuses. totals counts every action row of the bank, ignoring the
+    limit and the filter. Unknown bank -> 404.
     """
     require_known_bank(bank_id)
     pool: asyncpg.Pool = request.app.state.db_pool
@@ -206,7 +207,8 @@ async def read_action_detail(bank_id: str, action_id: int, request: Request) -> 
     Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its
     appeals and its approval task (null when the action needs no analyst).
 
-    Everything is copied from the stored rows; nothing is recomputed. An action this bank did not write, or one
+    Everything is copied from the stored rows; no harm is recomputed. Each candidate also carries the inputs it was
+    priced from, or formula_note says why they are left out. An action this bank did not write, or one
     that does not exist, is a 404 action_not_found; an unknown bank is a 404 too.
     """
     require_known_bank(bank_id)

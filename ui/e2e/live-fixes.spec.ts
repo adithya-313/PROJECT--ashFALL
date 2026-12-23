@@ -492,3 +492,149 @@ for (const width of WIDTHS) {
     expect(sent).toHaveLength(3);
   });
 }
+
+test("the side card scrolls its last explanation row into view at 1280x800", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockApi(page);
+  const features = ["f_one", "f_two", "f_three", "f_four", "f_five", "f_six", "f_seven"];
+  // Registered after mockApi, so it answers the explain call first.
+  await page.route("**/api/**/explain", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        available: true,
+        label: "contribution to the score",
+        contributions: features.map((feature, index) => ({ feature, value: index, contribution: 0.9 - index / 10 })),
+        abs_diff: 0,
+      }),
+    }),
+  );
+  await page.goto("/engine/live?bank=bank_0&payment=pmt_1");
+
+  const card = page.getByTestId("side-card");
+  const last = card.getByTestId("contribution-f_seven-value");
+  await expect(last).toBeAttached();
+  // A real wheel: scrollIntoViewIfNeeded would also move a box the reader cannot scroll.
+  await card.hover();
+  await page.mouse.wheel(0, 3000);
+  await expect(last).toBeInViewport();
+  const [rowBox, cardBox] = [await last.boundingBox(), await card.boundingBox()];
+  expect(rowBox && cardBox && rowBox.y >= cardBox.y && rowBox.y + rowBox.height <= cardBox.y + cardBox.height).toBe(true);
+});
+
+/** One action row for the Actions and Approvals screens. */
+function actionRow(actionId: number, extra: Record<string, unknown> = {}) {
+  return {
+    action_id: actionId,
+    decision_id: actionId,
+    run_id: "run",
+    account_id: `acc_${actionId}`,
+    account_type: "person",
+    action: "lien_on_disputed_amount",
+    complaint_id: `cmp_${actionId}`,
+    amount_paise: 500000,
+    expected_harm_paise: 1162500,
+    status: "active",
+    decided_at: "2026-10-28T11:59:00+05:30",
+    expires_at: "2026-11-27T11:59:00+05:30",
+    released_at: null,
+    has_open_appeal: false,
+    ...extra,
+  };
+}
+
+/** Mocks the two-row action list, its details, and an empty approvals list. */
+async function mockActions(page: Page) {
+  const totals = {
+    active: 4100,
+    pending_approval: 3,
+    released: 0,
+    rejected: 0,
+    expired: 0,
+    open_appeals: 2,
+    expiring_24h: 9,
+  };
+  await page.route("**/api/**", async (route) => {
+    const url = route.request().url();
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (url.includes("/v1/console/banks")) {
+      return json({ banks: ["bank_0"] });
+    }
+    if (url.includes("/approvals")) {
+      return json({ items: [] });
+    }
+    const detail = url.match(/\/actions\/(\d+)/);
+    if (detail) {
+      return json({
+        ...actionRow(Number(detail[1])),
+        decision: {
+          case_id: "case",
+          case_kind: "account",
+          mule_probability: 0.7,
+          balance_paise: 2000000,
+          complaint_ids: ["cmp"],
+          chosen_action: "lien_on_disputed_amount",
+          needs_approval: false,
+          expected_harm_paise: 1162500,
+          reasons: ["r"],
+          formula_note: null,
+          candidates: [
+            {
+              action: "lien_on_disputed_amount",
+              precondition_met: true,
+              unmet_reason: null,
+              protected_paise: 500000,
+              fraud_harm_paise: 1050000,
+              genuine_harm_paise: 112500,
+              review_cost_paise: 0,
+              expected_harm_paise: 1162500,
+              needs_approval: false,
+              formula: {
+                mule_probability: 0.7,
+                at_risk_paise: 2000000,
+                protected_paise: 500000,
+                restriction_days: 30,
+                restriction_day_cost_paise: 50000,
+                segment_weight: 1,
+                share_restricted: 0.25,
+                analyst_cost_paise: null,
+              },
+            },
+          ],
+        },
+        sibling_actions: [],
+        appeals: [],
+        approval_task: null,
+      });
+    }
+    return json({ items: url.includes("status=released") ? [] : [actionRow(1), actionRow(2)], truncated: true, totals });
+  });
+}
+
+test("bug 2: action totals come from the API and rows open by keyboard", async ({ page }) => {
+  await mockActions(page);
+  await page.goto("/engine/actions?bank=bank_0");
+
+  await expect(page.getByTestId("active-count")).toHaveText("4100");
+  await expect(page.getByTestId("formula")).toContainText("70.0% mule × (₹20,000.00 at risk − ₹5,000.00 protected)");
+  for (const [row, key, id] of [
+    [1, "Enter", "2"],
+    [0, "Space", "1"],
+  ] as const) {
+    await page.getByTestId("action-row").nth(row).focus();
+    await page.keyboard.press(key);
+    await expect(page).toHaveURL(new RegExp(`action=${id}`));
+    await expect(page.getByTestId("action-row").nth(row)).toHaveAttribute("aria-selected", "true");
+  }
+});
+
+test("bug 3: active liens show when no approval task is open", async ({ page }) => {
+  await mockActions(page);
+  await page.goto("/engine/approvals?bank=bank_0");
+
+  await expect(page.getByText("No open approvals")).toBeVisible();
+  await expect(page.getByTestId("lien-row")).toHaveCount(1);
+  await expect(page.getByTestId("balance-bar")).toBeVisible();
+});

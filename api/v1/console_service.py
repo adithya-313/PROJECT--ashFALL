@@ -37,11 +37,13 @@ from api.v1.console_models import (
     ActionDetail,
     ActionList,
     ActionSummary,
+    ActionTotals,
     Appeal,
     ApprovalItem,
     ApprovalList,
     ApprovalTask,
     Candidate,
+    CandidateFormula,
     DecisionCountSlice,
     DecisionCountsResponse,
     DecisionDetail,
@@ -67,6 +69,9 @@ from core.decision_spans import (
     STAGE_NAMES,
 )
 from core.event_clock import IST
+from decisions.action_chooser import money_at_risk, restricted_share
+from decisions.action_config import DEFAULT_COSTS_PATH, load_decision_costs
+from decisions.action_store import costs_file_sha256
 
 #: The two buckets a stage is reported in. Stages that wait on another service are one bucket; the stages this
 #: code base runs itself are the other.
@@ -1091,6 +1096,53 @@ def candidates_from_jsonb(raw: Any) -> list[Candidate]:
     return candidates
 
 
+#: Sent instead of the formulas when today's costs file is not the one the decision was priced with.
+COSTS_CHANGED_NOTE = "costs changed since this decision"
+
+
+def candidates_with_formulas(candidates: list[Candidate], row: asyncpg.Record) -> tuple[list[Candidate], str | None]:
+    """
+    WHAT: Adds to each stored candidate the inputs it was priced from.
+
+    WHY: A screen can then show how a harm arose without working it out itself. Today's prices must never be
+    shown beside an older decision, so the costs file has to have the sha256 stored on the decision. The harms
+    themselves stay the stored ones.
+
+    Args:
+        candidates: The stored candidates.
+        row: The decision's mule_probability, case_kind, account_type, balance_paise, payment_amount_paise and
+            costs_sha256.
+
+    Returns:
+        The candidates and None, or the candidates without formulas and the reason why.
+
+    Raises:
+        ValueError: If a stored candidate names an action the matching costs file does not price.
+        OSError: If the costs file cannot be read.
+    """
+    if costs_file_sha256(DEFAULT_COSTS_PATH) != row["costs_sha256"]:
+        return candidates, COSTS_CHANGED_NOTE
+    costs = load_decision_costs(DEFAULT_COSTS_PATH)
+    at_risk_paise = money_at_risk(row["case_kind"], row["payment_amount_paise"], row["balance_paise"])
+    priced: list[Candidate] = []
+    for candidate in candidates:
+        policy = costs.actions.get(candidate.action)
+        if policy is None:
+            raise ValueError(f"stored candidate {candidate.action!r} is not in the costs file")
+        formula = CandidateFormula(
+            mule_probability=row["mule_probability"],
+            at_risk_paise=at_risk_paise,
+            protected_paise=candidate.protected_paise,
+            restriction_days=policy.restriction_days,
+            restriction_day_cost_paise=costs.restriction_day_cost_paise,
+            segment_weight=costs.segment_weights[row["account_type"]],
+            share_restricted=restricted_share(policy, candidate.protected_paise, at_risk_paise),
+            analyst_cost_paise=costs.analyst_cost_paise if candidate.needs_approval else None,
+        )
+        priced.append(candidate.model_copy(update={"formula": formula}))
+    return priced, None
+
+
 def complaint_ids_from_column(raw: Any) -> list[str]:
     """
     WHAT: Reads the stored decisions.complaint_ids TEXT array into a list of strings.
@@ -1143,6 +1195,47 @@ def action_summary_from_row(row: asyncpg.Record) -> ActionSummary:
     )
 
 
+async def count_actions(connection: asyncpg.Connection, bank_id: str) -> ActionTotals:
+    """
+    WHAT: Counts all of one bank's action rows by status, its open appeals and its actives about to expire.
+
+    WHY: The list is cut at a limit, so counting the returned rows would be wrong for a larger bank. "About to
+    expire" is measured from the newest decided_at of the bank, because the data is a simulated world whose
+    clock is not the server's.
+
+    Args:
+        connection: A bank-scoped connection (RLS active for bank_id).
+        bank_id: The bank whose rows are counted.
+
+    Returns:
+        The totals. A bank with no rows gets zeros.
+    """
+    row = await connection.fetchrow(
+        """
+        WITH newest AS (
+            SELECT max(decided_at) AS decided_at FROM decisions WHERE bank_id = $1
+        )
+        SELECT
+            count(*) FILTER (WHERE a.status = 'active') AS active,
+            count(*) FILTER (WHERE a.status = 'pending_approval') AS pending_approval,
+            count(*) FILTER (WHERE a.status = 'released') AS released,
+            count(*) FILTER (WHERE a.status = 'rejected') AS rejected,
+            count(*) FILTER (WHERE a.status = 'expired') AS expired,
+            count(*) FILTER (
+                WHERE a.status = 'active'
+                  AND a.expires_at > newest.decided_at
+                  AND a.expires_at <= newest.decided_at + interval '24 hours'
+            ) AS expiring_24h,
+            (SELECT count(*) FROM appeals WHERE bank_id = $1 AND status = 'open') AS open_appeals
+        FROM actions a
+        CROSS JOIN newest
+        WHERE a.bank_id = $1
+        """,
+        bank_id,
+    )
+    return ActionTotals.model_validate(dict(row))
+
+
 async def list_actions(
     connection: asyncpg.Connection,
     bank_id: str,
@@ -1163,7 +1256,7 @@ async def list_actions(
         limit: How many rows to return, 1..200 (the router enforces the range).
 
     Returns:
-        The page of action summaries and whether older rows were left out.
+        The page of action summaries, whether older rows were left out, and the bank's totals per status.
     """
     rows = await connection.fetch(
         "SELECT "
@@ -1184,6 +1277,7 @@ async def list_actions(
     return ActionList(
         items=[action_summary_from_row(row) for row in kept],
         truncated=truncated,
+        totals=await count_actions(connection, bank_id),
     )
 
 
@@ -1229,7 +1323,7 @@ async def get_action_detail(
         action_id: The actions row id.
 
     Returns:
-        The action detail, copied from the stored rows.
+        The action detail, copied from the stored rows, with each candidate's formula inputs or the note why not.
 
     Raises:
         ApiError: 404 "action_not_found" when this bank has no such action row.
@@ -1239,7 +1333,7 @@ async def get_action_detail(
         "SELECT "
         + ACTION_SUMMARY_COLUMNS
         + ", d.case_id, d.case_kind, d.mule_probability, d.balance_paise, d.complaint_ids, d.chosen_action,"
-        " d.needs_approval, d.reasons, d.candidates"
+        " d.needs_approval, d.reasons, d.candidates, d.payment_amount_paise, d.costs_sha256"
         + ACTION_SUMMARY_FROM
         + """
         WHERE a.bank_id = $1
@@ -1290,6 +1384,8 @@ async def get_action_detail(
     if reasons is None:
         raise ValueError("decisions.reasons must not be NULL")
 
+    candidates, formula_note = candidates_with_formulas(candidates_from_jsonb(row["candidates"]), row)
+
     return ActionDetail(
         **summary.model_dump(),
         decision=ActionDecision(
@@ -1302,7 +1398,8 @@ async def get_action_detail(
             needs_approval=row["needs_approval"],
             expected_harm_paise=row["expected_harm_paise"],
             reasons=reasons,
-            candidates=candidates_from_jsonb(row["candidates"]),
+            candidates=candidates,
+            formula_note=formula_note,
         ),
         sibling_actions=[action_summary_from_row(sibling) for sibling in sibling_rows],
         appeals=[
