@@ -46,6 +46,7 @@ from api.v1.console_models import (
     ExplainResponse,
     ModelResponse,
     OverviewResponse,
+    ShadowLogResponse,
     WhatIfRequest,
     WhatIfResponse,
 )
@@ -61,6 +62,7 @@ from api.v1.console_service import (
     list_decisions,
     require_known_bank,
 )
+from api.v1.console_shadow_log import get_shadow_log
 from api.v1.console_stream import POLL_SECONDS, decision_events
 from api.v1.console_what_if import check_rate_limit, execute_what_if
 from api.v1.errors import ApiError
@@ -312,6 +314,27 @@ async def decide_case(bank_id: str, case_id: int, body: CaseDecisionRequest, req
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await console_cases.record_person_verdict(scoped, bank_id, case_id, body)
+
+
+@router.get("/{bank_id}/shadow-log", response_model=ShadowLogResponse)
+async def read_shadow_log(
+    bank_id: str,
+    request: Request,
+    kind: Literal["payment", "account"] | None = Query(None, description="Only payment or only account decisions."),
+    has_outcome: bool | None = Query(None, description="Only decisions with, or only without, a known outcome."),
+    limit: int = Query(100, ge=1, le=500, description="How many decisions to list at most."),
+) -> ShadowLogResponse:
+    """
+    Returns the bank's decisions newest first, each with the outcome the bank has learned since (null until then).
+
+    The totals count every decision that matches the filters. The outcome of a payment whose receiving account is at
+    another bank stays null, because a bank cannot see another bank's labels. Unknown bank -> 404.
+    """
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await get_shadow_log(scoped, bank_id, kind, has_outcome, limit)
 
 
 @router.get("/{bank_id}/accounts/{account_id}", response_model=AccountResponse)

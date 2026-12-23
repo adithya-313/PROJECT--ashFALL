@@ -566,3 +566,38 @@ class ApprovalDecisionResponse(ConsoleModel):
     action_id: int
     action_status: ActionStatus
     resolved_at: str
+
+
+class ShadowLogItem(ConsoleModel):
+    """One decision with what the bank has learned about it since."""
+
+    #: "payment" for an answer to a payment, "account" for the action chosen for an account.
+    decision_kind: CaseKind
+    run_id: str
+    #: The payment id, or the case reference of an account decision.
+    reference: str
+    #: The sender of the payment, or the account that was decided on.
+    account_id: str
+    decided_at: str
+    #: allow, warn, hold or unscored for a payment; the chosen action for an account.
+    answer: str
+    #: Null for an account decision, and for a payment stored before the path was recorded.
+    decision_path: DecisionPath | None
+    #: The calibrated probability, or null when the payment was not scored by the model.
+    probability: float | None
+    #: The state of the logged features, or null when none were logged.
+    feature_status: str | None
+    #: Null until a label arrives, and always null when the receiving account is at another bank.
+    outcome: CaseVerdict | None
+    outcome_source: str | None
+    outcome_arrived_at: str | None
+
+
+class ShadowLogResponse(ConsoleModel):
+    """A page of one bank's shadow log, newest decision first. The totals ignore the limit."""
+
+    bank_id: str
+    total: int
+    with_outcome: int
+    truncated: bool
+    items: list[ShadowLogItem]
