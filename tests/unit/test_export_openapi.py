@@ -39,3 +39,14 @@ def test_writing_twice_gives_byte_identical_files(tmp_path: Path) -> None:
 
     assert first_engine.read_bytes() == second_engine.read_bytes()
     assert first_testbed.read_bytes() == second_testbed.read_bytes()
+
+
+def test_every_logged_fact_of_the_payment_model_has_a_group_and_a_definition() -> None:
+    """Only payee_risk, the account model's score, is not one of the logged features and so has neither."""
+    from api.v1.console_explain import feature_meaning
+    from decisions.payment_scorer import DEFAULT_FEATURE_ORDER_PATH, load_payment_feature_order
+
+    names = load_payment_feature_order(DEFAULT_FEATURE_ORDER_PATH)["features"]
+    without_meaning = [name for name in names if None in feature_meaning(name)]
+
+    assert without_meaning == ["payee_risk"]

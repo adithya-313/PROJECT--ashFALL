@@ -767,6 +767,10 @@
         "additionalProperties": false,
         "description": "Every open approval task of one bank, oldest first.",
         "properties": {
+          "can_decide": {
+            "title": "Can Decide",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ApprovalItem"
@@ -776,7 +780,8 @@
           }
         },
         "required": [
-          "items"
+          "items",
+          "can_decide"
         ],
         "title": "ApprovalList",
         "type": "object"
@@ -1648,9 +1653,31 @@
             "title": "Contribution",
             "type": "number"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition"
+          },
           "feature": {
             "title": "Feature",
             "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "value": {
             "title": "Value"

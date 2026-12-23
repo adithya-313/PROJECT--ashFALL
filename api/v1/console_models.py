@@ -295,6 +295,10 @@ class ExplainContribution(ConsoleModel):
     feature: str
     value: Any
     contribution: float
+    #: The family the feature belongs to and what it measures, from data/schemas/feature_set_m1.yaml. Null for
+    #: payee_risk, which is the account model's score and not one of the logged features.
+    group: str | None = None
+    definition: str | None = None
 
 
 class ExplainResponse(ConsoleModel):
@@ -462,6 +466,8 @@ class ApprovalList(ConsoleModel):
     """Every open approval task of one bank, oldest first."""
 
     items: list[ApprovalItem]
+    #: True when console writes are switched on, so the tasks can be answered here.
+    can_decide: bool
 
 
 class QueuedCaseItem(ConsoleModel):
