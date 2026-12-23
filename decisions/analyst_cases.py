@@ -1,6 +1,6 @@
 # File: decisions/analyst_cases.py
-# Purpose: Open a case for a decision that needs a second look, and read the cases of one bank in the order they
-#          should be reviewed.
+# Purpose: Open a case for a decision that needs a second look, read the cases of one bank in the order they should
+#          be reviewed, and record the verdict of a reviewer as one label.
 """
 What this file does
     The action chooser decides what to do about an account. When it chose to do something, a reviewer should look
@@ -23,6 +23,11 @@ Capacity
     Reviewers finish a limited number of cases a day. Every open case ranked after that number is overflow, and the
     queue reports how many there are and how much harm they leave waiting.
 
+What a verdict does
+    It closes the case and writes one label about the account, "fraud" or "not_fraud". Nothing else: the actions,
+    approval tasks and appeals stay as they are. Clearing a person therefore does not release their lien, which
+    still needs an appeal.
+
 What it never does
     It never edits a decision or an action, never reads the simulator's hidden truth and never reads a clock: every
     time comes from the stored rows.
@@ -39,17 +44,40 @@ import asyncpg
 
 from core.config_validator import load_yaml
 from decisions.action_chooser import ACCOUNT_KIND, NO_ACTION_NAME
+from features.label_store import LabelRow, insert_labels
 
 __all__ = [
+    "ANALYST_LABEL_SOURCE",
+    "CaseAlreadyDecided",
+    "CaseNotFound",
     "CaseQueue",
+    "PERSON_REVIEWER",
     "QueuedCase",
+    "SIMULATED_REVIEWER",
+    "decide_case_verdict",
     "load_daily_capacity",
+    "newest_event_time",
     "open_case_for_decision",
     "read_case_queue",
 ]
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 CASE_QUEUE_CONFIG_PATH: Path = REPO_ROOT / "config" / "case_queue.yaml"
+
+#: The labels.source value of every verdict written here.
+ANALYST_LABEL_SOURCE: str = "analyst"
+
+#: The two reviewers a case or an approval task can name (migration 0025).
+PERSON_REVIEWER: str = "person"
+SIMULATED_REVIEWER: str = "simulated_analyst"
+
+
+class CaseNotFound(LookupError):
+    """Raised when the bank has no case with the given id, also when the id belongs to another bank."""
+
+
+class CaseAlreadyDecided(ValueError):
+    """Raised when a verdict is given for a case that is already closed, so no case is ever decided twice."""
 
 
 @dataclass(frozen=True)
@@ -320,3 +348,152 @@ async def read_case_queue(
         overflow_count=rows[0]["overflow_count"],
         overflow_harm_paise=rows[0]["overflow_harm_paise"],
     )
+
+
+async def newest_event_time(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    run_id: str,
+    not_before: datetime,
+) -> datetime:
+    """
+    Purpose:
+        Finds the event time a person's decision is given: the newest moment this bank has seen in the run.
+
+    Inputs:
+        connection: An open connection; the caller owns it and sets app.bank_id.
+        bank_id: The bank the person works for.
+        run_id: The run being reviewed.
+        not_before: The earliest allowed answer, normally when the case or the approval task was opened.
+
+    Key logic:
+        A stored run plays in its own time, often weeks away from today. Stamping a verdict with the wall clock
+        would place its label far outside the run, and every cutoff that compares label times would be wrong.
+        The answer is the latest of not_before, the run's action decisions, its payment decision requests and its
+        transactions. Payments carry the run id as the first part of payment_id, which selects the run. GREATEST
+        ignores a source with no rows, so the answer is not_before when the bank has nothing newer.
+
+    Returns:
+        A timezone-aware datetime that is never earlier than not_before.
+
+    Side effects / errors:
+        Reads only. Raises ValueError for a not_before without a timezone.
+
+    Constraints:
+        It scans the bank's payments, which is acceptable once per person's click. The simulated analyst passes
+        its own times and never calls this.
+    """
+    if not_before.utcoffset() is None:
+        raise ValueError(f"not_before must include a timezone, got {not_before!r}")
+    newest: datetime = await connection.fetchval(
+        """
+        SELECT GREATEST(
+            $3::timestamptz,
+            (SELECT max(decided_at) FROM decisions WHERE bank_id = $1 AND run_id = $2),
+            (
+                SELECT max((request->>'event_time')::timestamptz)
+                FROM bank_decision_requests
+                WHERE bank_id = $1 AND starts_with(payment_id, $2 || '-')
+            ),
+            (
+                SELECT max(event_time)
+                FROM transactions
+                WHERE bank_id = $1 AND starts_with(payment_id, $2 || '-')
+            )
+        )
+        """,
+        bank_id,
+        run_id,
+        not_before,
+    )
+    return newest
+
+
+async def decide_case_verdict(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    case_id: int,
+    verdict: str,
+    reason: str,
+    reviewer: str,
+    decided_at: datetime,
+) -> None:
+    """
+    Purpose:
+        Records one reviewer's verdict: closes the case and writes exactly one label about its account.
+
+    Inputs:
+        connection: An open connection; the caller owns it and sets app.bank_id.
+        bank_id: The bank the case belongs to.
+        case_id: The analyst_cases row id.
+        verdict: "fraud" when the account is a mule, "not_fraud" when it is not.
+        reason: Why, 1 to 1000 characters that are not all blank (the database checks it).
+        reviewer: PERSON_REVIEWER or SIMULATED_REVIEWER (the database checks it).
+        decided_at: The event time of the verdict. It becomes the label's arrival time, so it must have a timezone
+            and must not be before the case opened.
+
+    Key logic:
+        1. Lock the case row. Two reviewers deciding at the same moment are handled one after the other, and the
+           second one finds the case closed.
+        2. Refuse a missing case, a closed case or an impossible time.
+        3. Close the case with all four verdict fields at once.
+        4. Insert the label. Its id is built from the case id, so one case can only ever produce one label. It
+           names no payments, because the verdict is about the account, and via carries the reviewer, so a
+           simulated label can always be told from a person's.
+        All of it is one transaction: if the label cannot be written, the case stays open.
+
+    Returns:
+        None.
+
+    Side effects / errors:
+        Updates one case and inserts one label. Raises CaseNotFound, CaseAlreadyDecided, or ValueError for a bad
+        time, a bad verdict or a run id that cannot name a label. Raises RuntimeError when the label already
+        exists although the case was open. Lets asyncpg raise when a CHECK refuses the reason or the reviewer.
+    """
+    if decided_at.utcoffset() is None:
+        raise ValueError(f"decided_at must include a timezone, got {decided_at!r}")
+
+    async with connection.transaction():
+        case = await connection.fetchrow(
+            """
+            SELECT run_id, account_id, status, opened_at
+            FROM analyst_cases
+            WHERE id = $1 AND bank_id = $2
+            FOR UPDATE
+            """,
+            case_id,
+            bank_id,
+        )
+        if case is None:
+            raise CaseNotFound(f"bank {bank_id!r} has no case {case_id}")
+        if case["status"] != "open":
+            raise CaseAlreadyDecided(f"case {case_id} is already closed")
+        if decided_at < case["opened_at"]:
+            raise ValueError(f"decided_at {decided_at} is before case {case_id} opened at {case['opened_at']}")
+
+        label = LabelRow(
+            run_id=case["run_id"],
+            bank_id=bank_id,
+            label_id=f"{case['run_id']}-case-{case_id}",
+            source=ANALYST_LABEL_SOURCE,
+            account_id=case["account_id"],
+            payment_ids=(),
+            verdict=verdict,
+            arrival_time=decided_at,
+            via=reviewer,
+        )
+        await connection.execute(
+            """
+            UPDATE analyst_cases
+            SET status = 'closed', closed_at = $2, verdict = $3, reason = $4, reviewer = $5
+            WHERE id = $1
+            """,
+            case_id,
+            decided_at,
+            verdict,
+            reason,
+            reviewer,
+        )
+        written = await insert_labels(connection, [label])
+        if written != 1:
+            raise RuntimeError(f"label {label.label_id!r} already exists although case {case_id} was open")

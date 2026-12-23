@@ -384,6 +384,9 @@ async def record_approval(
     task_id: int,
     approved: bool,
     resolved_at: datetime,
+    *,
+    reason: str | None = None,
+    reviewer: str | None = None,
 ) -> None:
     """
     Purpose:
@@ -394,13 +397,17 @@ async def record_approval(
         task_id: The approval_tasks row id.
         approved: True to approve, False to reject.
         resolved_at: When the analyst decided; stored on the task.
+        reason: Why, stored on the task; the database requires 1 to 1000 characters that are not all blank. None
+            stores no reason, which is what callers from before Level 22 do.
+        reviewer: 'person' or 'simulated_analyst', stored on the task, or None.
 
     Key logic:
         1. Lock the task row and read its status. A missing task or a task that is not 'open' raises ValueError,
            so a task is never resolved twice.
         2. An approved task becomes 'approved' and its action becomes 'active'.
         3. A rejected task becomes 'rejected' and its action becomes 'rejected'.
-        Both updates run in one transaction.
+        Both updates run in one transaction. No label is written: approving an action is not a verdict about the
+        account (decisions/analyst_cases.py writes those).
 
     Returns:
         None.
@@ -429,10 +436,12 @@ async def record_approval(
         action_status = "active" if approved else "rejected"
 
         await connection.execute(
-            "UPDATE approval_tasks SET status = $2, resolved_at = $3 WHERE id = $1",
+            "UPDATE approval_tasks SET status = $2, resolved_at = $3, reason = $4, reviewer = $5 WHERE id = $1",
             task_id,
             task_status,
             resolved_at,
+            reason,
+            reviewer,
         )
         await connection.execute(
             "UPDATE actions SET status = $2 WHERE id = $1",

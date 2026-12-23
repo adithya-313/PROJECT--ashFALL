@@ -1,6 +1,7 @@
 # File: tests/integration/test_analyst_cases.py
-# Purpose: Prove, on a real Postgres schema, which decisions open a review case and in which order the open cases
-#          are listed. Every case is made by the real chooser and the real store, so the harms are the stored ones.
+# Purpose: Prove, on a real Postgres schema, which decisions open a review case, in which order the open cases are
+#          listed, and that a verdict writes one label and nothing else. Every case is made by the real chooser and
+#          the real store, so the harms are the stored ones.
 
 from datetime import datetime, timedelta, timezone
 
@@ -12,7 +13,16 @@ from decisions.action_chooser import ActionCase, ComplaintRef, choose_action
 from decisions.action_config import DEFAULT_COSTS_PATH, DecisionCosts, load_decision_costs
 from decisions.action_runner import decide_and_store
 from decisions.action_store import costs_file_sha256, record_approval, save_action_choice
-from decisions.analyst_cases import load_daily_capacity, open_case_for_decision, read_case_queue
+from decisions.analyst_cases import (
+    CaseAlreadyDecided,
+    CaseNotFound,
+    decide_case_verdict,
+    load_daily_capacity,
+    newest_event_time,
+    open_case_for_decision,
+    read_case_queue,
+)
+from features.label_store import LabelRow, insert_labels
 from world.analyst import load_analyst_config
 
 pytestmark = pytest.mark.anyio
@@ -82,6 +92,26 @@ async def approval_task_id(connection: asyncpg.Connection) -> int:
     [row] = await connection.fetch("SELECT id FROM approval_tasks")
     task_id: int = row["id"]
     return task_id
+
+
+async def decide(connection: asyncpg.Connection, case_id: int, verdict: str = "not_fraud", bank: str = BANK) -> None:
+    """Gives one person's verdict two hours after the case opened."""
+    await decide_case_verdict(connection, bank, case_id, verdict, "Salary account", "person", RESOLVED_AT)
+
+
+async def add_transaction(connection: asyncpg.Connection, payment_id: str, event_time: datetime) -> None:
+    """Stores one credit transaction of the bank with the given payment id and event time."""
+    await connection.execute(
+        """
+        INSERT INTO transactions (
+            source, account_id, amount, payment_id, bank_id, side, amount_paise, event_time, status
+        )
+        VALUES ('world', 'acc-x', 1, $1, $2, 'credit', 100, $3, 'success')
+        """,
+        payment_id,
+        BANK,
+        event_time,
+    )
 
 
 async def test_only_an_account_decision_that_acts_opens_a_case(isolated_schema) -> None:
@@ -225,3 +255,106 @@ def test_a_capacity_that_is_not_a_positive_whole_number_is_refused(tmp_path, bad
     path.write_text(f"daily_capacity_cases:\n  value: {bad_value}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="daily_capacity_cases"):
         load_daily_capacity(path)
+
+
+@pytest.mark.parametrize("verdict", ["fraud", "not_fraud"])
+async def test_a_verdict_writes_one_label_and_touches_no_action(isolated_schema, verdict: str) -> None:
+    """The bank role can decide a case; the pending freeze and its approval task stay exactly as they were."""
+    connection, _ = isolated_schema
+    case_id = await open_case(connection, freeze_case())
+    before = [await connection.fetch(f"SELECT * FROM {table}") for table in ("actions", "approval_tasks", "decisions")]
+
+    async with bank_scoped_transaction(connection, BANK) as scoped:
+        await decide(scoped, case_id, verdict)
+
+    after = [await connection.fetch(f"SELECT * FROM {table}") for table in ("actions", "approval_tasks", "decisions")]
+    assert after == before
+    case = await connection.fetchrow("SELECT * FROM analyst_cases")
+    assert (case["status"], case["verdict"], case["reason"]) == ("closed", verdict, "Salary account")
+    assert (case["reviewer"], case["closed_at"]) == ("person", RESOLVED_AT)
+    [label] = await connection.fetch("SELECT * FROM labels")
+    assert (label["run_id"], label["bank_id"], label["source"]) == (RUN_ID, BANK, "analyst")
+    assert (label["label_id"], label["account_id"]) == (f"{RUN_ID}-case-{case_id}", "acc-freeze")
+    assert (label["payment_ids"], label["verdict"], label["via"]) == ([], verdict, "person")
+    assert label["arrival_time"] == RESOLVED_AT
+    assert (await read_case_queue(connection, BANK, RUN_ID, 1, 1)).total_open == 0
+
+
+async def test_a_case_is_decided_once_and_only_by_its_own_bank(isolated_schema) -> None:
+    connection, _ = isolated_schema
+    decision_id = await save(connection, lien_case())
+    case_id = await open_case_for_decision(connection, decision_id)
+    assert case_id is not None
+
+    with pytest.raises(CaseNotFound):
+        await decide(connection, case_id, bank="bank_1")
+    await decide(connection, case_id)
+    with pytest.raises(CaseAlreadyDecided):
+        await decide(connection, case_id, "fraud")
+
+    assert await open_case_for_decision(connection, decision_id) == case_id
+    assert await connection.fetchval("SELECT status FROM analyst_cases") == "closed"
+    assert await connection.fetchval("SELECT verdict FROM labels") == "not_fraud"
+    assert await connection.fetchval("SELECT count(*) FROM labels") == 1
+
+
+async def test_the_case_stays_open_when_its_label_cannot_be_written(isolated_schema) -> None:
+    """A label with the same key already exists, so the whole verdict is undone."""
+    connection, _ = isolated_schema
+    case_id = await open_case(connection, lien_case())
+    clash = LabelRow(
+        run_id=RUN_ID, bank_id=BANK, label_id=f"{RUN_ID}-case-{case_id}", source="analyst", account_id="acc-lien",
+        payment_ids=(), verdict="fraud", arrival_time=DECIDED_AT,
+    )
+    await insert_labels(connection, [clash])
+
+    with pytest.raises(RuntimeError, match="already exists"):
+        await decide(connection, case_id)
+
+    assert await connection.fetchval("SELECT status FROM analyst_cases") == "open"
+
+
+async def test_a_verdict_before_the_case_opened_is_refused(isolated_schema) -> None:
+    connection, _ = isolated_schema
+    case_id = await open_case(connection, lien_case())
+    with pytest.raises(ValueError, match="before case"):
+        await decide_case_verdict(
+            connection, BANK, case_id, "fraud", "r", "person", DECIDED_AT - timedelta(seconds=1)
+        )
+    assert await connection.fetchval("SELECT count(*) FROM labels") == 0
+
+
+async def test_a_persons_time_is_the_newest_event_of_the_same_run(isolated_schema) -> None:
+    """A later payment of this run moves the time; a later payment of another run does not."""
+    connection, _ = isolated_schema
+    await open_case(connection, lien_case())
+    not_before = DECIDED_AT + timedelta(minutes=30)
+    assert await newest_event_time(connection, BANK, RUN_ID, not_before) == not_before
+    assert await newest_event_time(connection, BANK, RUN_ID, DECIDED_AT - timedelta(days=1)) == DECIDED_AT
+
+    payment_time = DECIDED_AT + timedelta(hours=5)
+    await add_transaction(connection, f"{RUN_ID}-000001", payment_time)
+    await add_transaction(connection, "ffffffffffffffff-000001", DECIDED_AT + timedelta(days=9))
+    assert await newest_event_time(connection, BANK, RUN_ID, not_before) == payment_time
+
+    request_time = DECIDED_AT + timedelta(hours=6)
+    await connection.execute(
+        "INSERT INTO bank_decision_requests (bank_id, payment_id, request, decision, mode) "
+        "VALUES ($1, $2, jsonb_build_object('event_time', $3::text), 'unscored', 'shadow')",
+        BANK, f"{RUN_ID}-000002", request_time.isoformat(),
+    )
+    assert await newest_event_time(connection, BANK, RUN_ID, not_before) == request_time
+
+
+async def test_an_approval_keeps_its_reason_and_writes_no_label(isolated_schema) -> None:
+    connection, _ = isolated_schema
+    await open_case(connection, freeze_case())
+    task_id = await approval_task_id(connection)
+
+    await record_approval(connection, task_id, True, RESOLVED_AT, reason="Three complaints", reviewer="person")
+
+    task = await connection.fetchrow("SELECT status, reason, reviewer FROM approval_tasks")
+    assert tuple(task) == ("approved", "Three complaints", "person")
+    assert await connection.fetchval("SELECT status FROM actions") == "active"
+    assert await connection.fetchval("SELECT count(*) FROM labels") == 0
+    assert await connection.fetchval("SELECT status FROM analyst_cases") == "open"
