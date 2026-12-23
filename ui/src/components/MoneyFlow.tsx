@@ -110,11 +110,11 @@ function Side({ side, edge, attachX, nodeRadius, middle }: SideProps) {
   const foldedY = firstY + side.payments.length * ROW;
   return (
     <g>
-      <text x={x + outward * 24} y={24} textAnchor={anchor} className="fill-muted text-[13px]">
+      <text x={x + outward * 24} y={24} textAnchor={anchor} className="fill-muted text-[14px]">
         {side.heading}
       </text>
       {count === 0 ? (
-        <text x={x + outward * 24} y={middle + 4} textAnchor={anchor} className="fill-label text-[13px]">
+        <text x={x + outward * 24} y={middle + 4} textAnchor={anchor} className="fill-label text-[14px]">
           {side.none}
         </text>
       ) : null}
@@ -131,10 +131,10 @@ function Side({ side, edge, attachX, nodeRadius, middle }: SideProps) {
                 <StatusIcon decision={payment.decision} />
               </span>
             </foreignObject>
-            <text x={x + outward * 24} y={y - 3} textAnchor={anchor} className="fill-ink font-mono text-[14px]">
+            <text x={x + outward * 24} y={y - 3} textAnchor={anchor} className="fill-ink font-mono text-[15px]">
               {payment.title}
             </text>
-            <text x={x + outward * 24} y={y + 15} textAnchor={anchor} className="fill-muted text-[13px]">
+            <text x={x + outward * 24} y={y + 15} textAnchor={anchor} className="fill-muted text-[14px]">
               {fit(payment.note, 24)}
             </text>
           </Link>
@@ -144,14 +144,14 @@ function Side({ side, edge, attachX, nodeRadius, middle }: SideProps) {
         <Link to={side.folded.to} aria-label={`${side.folded.count} more payments, open the account`} className="flow-link" data-testid="flow-folded">
           <rect x={edge === "left" ? 0 : x - 22} y={foldedY - 26} width={212} height={52} rx={12} fill="transparent" className="flow-hit" />
           <circle cx={x} cy={foldedY} r={17} className="fill-panel stroke-label" strokeWidth={2} />
-          <text x={x} y={foldedY + 5} textAnchor="middle" className="fill-ink text-[13px] font-semibold">
+          <text x={x} y={foldedY + 5} textAnchor="middle" className="fill-ink text-[14px] font-semibold">
             {side.folded.count}
           </text>
-          <text x={x + outward * 26} y={foldedY - 3} textAnchor={anchor} className="fill-ink text-[14px]">
+          <text x={x + outward * 26} y={foldedY - 3} textAnchor={anchor} className="fill-ink text-[15px]">
             more payments
           </text>
-          <text x={x + outward * 26} y={foldedY + 15} textAnchor={anchor} className="fill-muted text-[13px]">
-            See them on the account
+          <text x={x + outward * 26} y={foldedY + 15} textAnchor={anchor} className="fill-muted text-[14px]">
+            Open the account
           </text>
         </Link>
       )}
@@ -175,11 +175,11 @@ function ChainNode({ node, x, y, radius }: { readonly node: FlowNode; readonly x
           </span>
         )}
       </foreignObject>
-      <text x={x} y={y + radius + 22} textAnchor="middle" className="fill-ink font-mono text-[14px]">
-        {fit(node.title, 22)}
+      <text x={x} y={y + radius + 22} textAnchor="middle" className="fill-ink font-mono text-[15px]">
+        {fit(node.title, 17)}
       </text>
-      <text x={x} y={y + radius + 40} textAnchor="middle" className="fill-muted text-[13px]">
-        {fit(node.note, 26)}
+      <text x={x} y={y + radius + 40} textAnchor="middle" className="fill-muted text-[14px]">
+        {fit(node.note, 22)}
       </text>
     </>
   );
@@ -217,7 +217,7 @@ export function MoneyFlow({ label, left, chain, right }: MoneyFlowProps) {
 
   return (
     <div ref={box} className="overflow-x-auto" data-testid="money-flow">
-      <svg viewBox={`0 0 ${WIDTH} ${height}`} className="w-full min-w-[860px]" role="group" aria-label={label}>
+      <svg viewBox={`0 0 ${WIDTH} ${height}`} className="w-full min-w-[800px]" role="group" aria-label={label}>
         <defs>
           {Object.entries(LINE).map(([decision, colour]) => (
             <marker

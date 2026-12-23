@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-23T20:43:00+00:00",
+  "recorded_at": "2026-12-23T20:44:07+00:00",
   "recorded_on": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
   "simulated": true,
   "checks": {
@@ -11,7 +11,7 @@
         "actions": 1,
         "drawnPayments": 8,
         "folded": [
-          "2more paymentsSee them on the account"
+          "2more paymentsOpen the account"
         ],
         "payments_held": 10
       }
@@ -63,11 +63,11 @@
     }
   },
   "screenshots_sha256": {
-    "api-stopped.png": "d08df6a606098acee4e12b7a14725ba5427d30ca9d9dd67a71437ad74e8c5f3f",
+    "api-stopped.png": "54a1f370e5b0bb7df07b641556842c46ac6081e7a71391139ac188aeac17741e",
     "approval-answered.png": "6803880cf5eeabab3af296ca991ccff011ca320aedf4cb4457aafa21be0a7e6f",
-    "case-decided.png": "df59ef31ea52f052e09501ceeff24dbe7b1ff6cc5020e9b808ca29f5aeb0c0f7",
-    "case.png": "be4f0587866288256911c9d6309858ebaa4a26cecbc1edb393ae4ba8c143098f",
-    "investigate.png": "da146958890112c82a7e2eeb592b32a41924526d81adb798e61a02e8b3fdeb48",
+    "case-decided.png": "bf63007298aaaea901c711b2a156cc5e8e1632612c0ec089cd87bfd6aa7345ba",
+    "case.png": "cd2c62a94b98bf234d202067a450c4d68203e66b762250f6cef285483217058b",
+    "investigate.png": "9a92ec850e8a1215474925f97c1ed617918af8fcf150f7c1c8f70588fcf8caa0",
     "queue-empty.png": "c2389e0983cfd615623e73883bf60022c8c4d2b67ed5ab0cf01dffecff14db94",
     "queue-overflow.png": "b5ab1223f292d537a6cca1a448bf5ab1389f6c40cd8690719b9d4a9497f81fd0",
     "shadow-log.png": "7c7523fe718fb766ef5c18b1f3255158b1febb0491af9a5fd422c72777c99176"
@@ -82,7 +82,7 @@
     "ui/src/pages/ShadowLogPage.tsx": "406ad903c5426254c830657614f2b336bb8e9e2124e39fb593b5d33decb4e6f4",
     "ui/src/pages/ApprovalsPage.tsx": "0a6b07862231f813a8b8cadf59db1165d7c101e1426ebded5e1379f21d829209",
     "ui/src/cases/DecidePanel.tsx": "4caa67dd3b0af5e45ab4aeeb6263f4b9f8299046c0cb9a24c16cbd2ef8650a82",
-    "ui/src/components/MoneyFlow.tsx": "e0d90f76ec55c9927d5f37548e571557b1d55a2c08f0298040b4aee2b25c4ecb",
+    "ui/src/components/MoneyFlow.tsx": "b641a2abef8add278a763253f3aa2939877f105b597d85398eb469027d6f3d17",
     "api/v1/console_case_router.py": "1f174989abe4b83ce7f024db877ebc1ab96c67da64879df9269c25cab0c3d238",
     "api/v1/console_cases.py": "09c3980d2d678f05ea7124ff1b65b2232bae96bf028e360516e520754d28c19b",
     "api/v1/console_shadow_log.py": "7c7427f2562b8f2976b756a0d7590e012d53ad2a5d4acb9899abe4e64a73f15f"
