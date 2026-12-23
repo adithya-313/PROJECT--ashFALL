@@ -31,13 +31,14 @@ import pyarrow.parquet as pq
 import xgboost
 import yaml
 
-from decisions.mule_account_model import load_mule_model_config
+from decisions.mule_account_model import POSITIVE_LABEL_VERDICT, load_mule_model_config
 from decisions.payment_encoding import build_matrix, feature_list_sha256, load_payment_feature_order
 from evaluation.dataset_truth_join import join_truth
 from evaluation.hyperparameter_search import OptunaSearchResult, run_optuna_search
 from evaluation.level17_scoring import MULE_ROLES
 from evaluation.payment_oof_risk import validate_dataset_split
 from evaluation.trivial_world import average_precision
+from features.label_store import LABEL_VERDICTS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_PATH = REPO_ROOT / "data" / "schemas" / "feature_set_m1.yaml"
@@ -230,20 +231,26 @@ def _assert_same_keys(left: pa.Table, right: pa.Table, left_name: str, right_nam
 
 def _reported_pairs(dataset_dir: Path) -> set[tuple[str, str]]:
     """
-    WHAT: Returns the (world_id, account_id) pairs reported in one dataset's labels.parquet.
+    WHAT: Returns the (world_id, account_id) pairs that one dataset's labels.parquet reports as fraud.
 
     WHY: The payments label column was built from account ids alone, so it marks a receiver as
     reported in every world that ever used the same id. The builder keeps the world id on every
-    label row; keying on both columns restores the per-world meaning of the label.
+    label row; keying on both columns restores the per-world meaning of the label. A label can also clear
+    an account (verdict "not_fraud"); such a row must not turn the account's payments into positives.
 
     Raises:
-        ValueError: If the label table lacks a key column or holds a null world id or account id.
+        ValueError: If the label table lacks a needed column, holds a null world id, account id or verdict,
+            or holds a verdict outside LABEL_VERDICTS.
     """
-    labels = pq.read_table(dataset_dir / "labels.parquet", columns=["world_id", "account_id"])
-    for name in ("world_id", "account_id"):
+    labels = pq.read_table(dataset_dir / "labels.parquet", columns=["world_id", "account_id", "verdict"])
+    for name in ("world_id", "account_id", "verdict"):
         if labels[name].null_count:
             raise ValueError(f"{dataset_dir} labels hold {labels[name].null_count} null {name!r} values")
-    return set(zip(labels["world_id"].to_pylist(), labels["account_id"].to_pylist(), strict=True))
+    unknown_verdicts = sorted(set(labels["verdict"].to_pylist()) - set(LABEL_VERDICTS))
+    if unknown_verdicts:
+        raise ValueError(f"{dataset_dir} labels hold unknown verdicts {unknown_verdicts}")
+    fraud_labels = labels.filter(pc.equal(labels["verdict"], POSITIVE_LABEL_VERDICT))
+    return set(zip(fraud_labels["world_id"].to_pylist(), fraud_labels["account_id"].to_pylist(), strict=True))
 
 
 def load_split_rows(

@@ -35,13 +35,13 @@ def _snapshot(account_id: str, moment: datetime, value: float) -> dict[str, obje
     }
 
 
-def _label(account_id: str, moment: datetime) -> dict[str, object]:
-    """Builds one bank-visible fraud label row arriving at the given moment."""
+def _label(account_id: str, moment: datetime, verdict: str = "fraud") -> dict[str, object]:
+    """Builds one bank-visible label row, a fraud label unless told otherwise, arriving at the given moment."""
     return {
         "world_id": "world-0",
         "account_id": account_id,
         "source": "complaint",
-        "verdict": "fraud",
+        "verdict": verdict,
         "arrival_time": moment,
     }
 
@@ -87,6 +87,42 @@ def test_snapshot_exactly_at_arrival_time_is_dropped() -> None:
     assert len(matrix) == 1
     assert targets == [1]
     assert [key[3].isoformat() for key in row_keys] == ["2026-09-01"]
+
+
+def test_an_account_the_bank_only_cleared_stays_negative_and_keeps_every_day() -> None:
+    """A not_fraud label must not teach the model that an innocent account is a mule, nor drop its days."""
+    snapshots = [
+        _snapshot("acc_cleared", datetime(2026, 9, day, 12, 0, tzinfo=timezone.utc), float(day)) for day in (1, 2, 3)
+    ]
+    labels = [_label("acc_cleared", datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc), "not_fraud")]
+
+    _, targets, row_keys = build_training_rows(snapshots, labels, label_maturity_days=0)
+
+    assert targets == [0, 0, 0]
+    assert [key[3].day for key in row_keys] == [1, 2, 3]
+
+
+def test_both_verdicts_make_a_positive_cut_at_the_first_fraud_label() -> None:
+    """Cleared on day 2 and reported as fraud on day 4: days 1 to 3 are positive rows, later days are dropped."""
+    snapshots = [
+        _snapshot("acc_both", datetime(2026, 9, day, 12, 0, tzinfo=timezone.utc), float(day)) for day in (1, 2, 3, 4, 5)
+    ]
+    labels = [
+        _label("acc_both", datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc), "not_fraud"),
+        _label("acc_both", datetime(2026, 9, 4, 10, 0, tzinfo=timezone.utc), "fraud"),
+    ]
+
+    _, targets, row_keys = build_training_rows(snapshots, labels, label_maturity_days=0)
+
+    assert targets == [1, 1, 1]
+    assert [key[3].day for key in row_keys] == [1, 2, 3]
+
+
+def test_an_unknown_verdict_is_refused() -> None:
+    """A verdict outside the two allowed words is an error, never silently one or the other."""
+    labels = [_label("acc", datetime(2026, 9, 2, 10, 0, tzinfo=timezone.utc), "maybe")]
+    with pytest.raises(ValueError, match="label verdict must be one of"):
+        build_training_rows([], labels, label_maturity_days=0)
 
 
 def test_unknown_label_cut_is_refused() -> None:
