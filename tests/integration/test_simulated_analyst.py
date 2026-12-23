@@ -65,6 +65,11 @@ def test_full_evidence_is_the_complaint_count_of_the_freeze_rule() -> None:
     assert load_complaints_for_full_evidence() == COSTS.min_complaints_for_freeze
 
 
+def test_part_cases_of_several_analysts_never_add_up_to_an_extra_case() -> None:
+    """Three analysts at 2.4 cases each average 7.2 a day, but only 6 are finished within the shift."""
+    assert whole_cases_per_day(replace(SMALL_TEAM, analysts_on_shift=3)) == 6
+
+
 async def test_a_day_stops_at_whole_cases_inside_the_shift(isolated_schema) -> None:
     """Seven waiting cases, room for four: the four worst are closed in pairs, the last pair within the shift."""
     connection, _ = isolated_schema
