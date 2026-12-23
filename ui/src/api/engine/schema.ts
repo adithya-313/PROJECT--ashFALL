@@ -110,7 +110,8 @@ export interface paths {
          * @description Returns one action row with its stored decision snapshot, the sibling actions of the same decision, its
          *     appeals and its approval task (null when the action needs no analyst).
          *
-         *     Everything is copied from the stored rows; nothing is recomputed. An action this bank did not write, or one
+         *     Everything is copied from the stored rows; no harm is recomputed. Each candidate also carries the inputs it was
+         *     priced from, or formula_note says why they are left out. An action this bank did not write, or one
          *     that does not exist, is a 404 action_not_found; an unknown bank is a 404 too.
          */
         get: operations["read_action_detail_v1_console__bank_id__actions__action_id__get"];
@@ -395,6 +396,8 @@ export interface components {
             complaint_ids: string[];
             /** Expected Harm Paise */
             expected_harm_paise: number;
+            /** Formula Note */
+            formula_note: string | null;
             /** Mule Probability */
             mule_probability: number;
             /** Needs Approval */
@@ -604,6 +607,7 @@ export interface components {
             action: string;
             /** Expected Harm Paise */
             expected_harm_paise: number;
+            formula?: components["schemas"]["CandidateFormula"] | null;
             /** Fraud Harm Paise */
             fraud_harm_paise: number;
             /** Genuine Harm Paise */
@@ -618,6 +622,31 @@ export interface components {
             review_cost_paise: number;
             /** Unmet Reason */
             unmet_reason: string | null;
+        };
+        /**
+         * CandidateFormula
+         * @description The inputs the chooser priced one candidate from, so a screen can show how its harm arose.
+         *
+         *     The values come from the stored decision row and from config/decision_costs.yaml, and are sent only while
+         *     that file is the one the decision was made with. Nothing here is a new result.
+         */
+        CandidateFormula: {
+            /** Analyst Cost Paise */
+            analyst_cost_paise: number | null;
+            /** At Risk Paise */
+            at_risk_paise: number;
+            /** Mule Probability */
+            mule_probability: number;
+            /** Protected Paise */
+            protected_paise: number;
+            /** Restriction Day Cost Paise */
+            restriction_day_cost_paise: number;
+            /** Restriction Days */
+            restriction_days: number;
+            /** Segment Weight */
+            segment_weight: number;
+            /** Share Restricted */
+            share_restricted: number;
         };
         /**
          * DecisionCountSlice

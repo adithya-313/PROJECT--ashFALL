@@ -35,6 +35,7 @@ __all__ = [
     "check_precondition",
     "choose_action",
     "compute_candidate",
+    "money_at_risk",
     "restricted_share",
 ]
 
@@ -319,26 +320,45 @@ def check_precondition(case: ActionCase, policy: ActionPolicy, costs: DecisionCo
     return True, None
 
 
+def money_at_risk(case_kind: str, payment_amount_paise: int | None, balance_paise: int) -> int:
+    """
+    Purpose:
+        The one rule for the money a case can lose: the payment amount for a payment case and the whole balance
+        for an account case. The chooser uses it on a live case and the console on a stored decision.
+
+    Inputs:
+        case_kind: "payment" or "account".
+        payment_amount_paise: The payment amount; required for a payment case.
+        balance_paise: The account balance.
+
+    Returns:
+        The amount in paise.
+
+    Side effects / errors:
+        Raises ValueError when a payment case has no amount, rather than guessing a number.
+    """
+    if case_kind == PAYMENT_KIND:
+        if payment_amount_paise is None:
+            raise ValueError("payment_amount_paise is required for a 'payment' case")
+        return payment_amount_paise
+    return balance_paise
+
+
 def _money_at_risk(case: ActionCase) -> int:
     """
     Purpose:
-        Returns the money this case can lose, which is the payment amount for a payment case and the whole
-        balance for an account case.
+        The money this case can lose, by the money_at_risk rule.
 
     Inputs:
         case: The case to decide.
 
     Returns:
-        The amount in paise. A payment case always has a payment amount, because ActionCase checks that.
+        The amount in paise.
 
     Side effects / errors:
-        Raises ValueError when a payment case somehow has no amount, rather than guessing a number.
+        Raises ValueError when a payment case has no amount.
     """
-    if case.case_kind == PAYMENT_KIND:
-        if case.payment_amount_paise is None:
-            raise ValueError("payment_amount_paise is required for a 'payment' case")
-        return case.payment_amount_paise
-    return case.balance_paise
+    return money_at_risk(case.case_kind, case.payment_amount_paise, case.balance_paise)
 
 
 def _protected_amount(case: ActionCase, policy: ActionPolicy, at_risk_paise: int) -> int:

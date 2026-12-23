@@ -353,6 +353,26 @@ class ActionList(ConsoleModel):
     totals: ActionTotals
 
 
+class CandidateFormula(ConsoleModel):
+    """
+    The inputs the chooser priced one candidate from, so a screen can show how its harm arose.
+
+    The values come from the stored decision row and from config/decision_costs.yaml, and are sent only while
+    that file is the one the decision was made with. Nothing here is a new result.
+    """
+
+    mule_probability: float
+    #: The payment amount for a payment case, the balance for an account case.
+    at_risk_paise: int
+    protected_paise: int
+    restriction_days: float
+    restriction_day_cost_paise: int
+    segment_weight: float
+    share_restricted: float
+    #: Null when this action needs no analyst.
+    analyst_cost_paise: int | None
+
+
 class Candidate(ConsoleModel):
     """One stored candidate action, with exactly the keys the chooser saved in decisions.candidates."""
 
@@ -365,6 +385,8 @@ class Candidate(ConsoleModel):
     review_cost_paise: int
     expected_harm_paise: int
     needs_approval: bool
+    #: Sent by the action detail only; null when the costs file has changed since the decision.
+    formula: CandidateFormula | None = None
 
 
 class ActionDecision(ConsoleModel):
@@ -380,6 +402,8 @@ class ActionDecision(ConsoleModel):
     expected_harm_paise: int
     reasons: list[str]
     candidates: list[Candidate]
+    #: Why every formula is null; null when the formulas are present.
+    formula_note: str | None
 
 
 class Appeal(ConsoleModel):

@@ -878,6 +878,7 @@ async def test_actions_list_and_detail_show_the_worked_example(env: dict[str, An
         "review_cost_paise",
         "expected_harm_paise",
         "needs_approval",
+        "formula",
     }
     assert [sibling["action_id"] for sibling in detail_body["sibling_actions"]] == [action_id]
     assert detail_body["appeals"] == []
@@ -1175,3 +1176,48 @@ async def test_actions_expiring_24h_is_measured_from_the_newest_decision(env: di
 
     assert totals["active"] == 3
     assert totals["expiring_24h"] == 1
+
+
+async def test_action_detail_formula_recomputes_the_stored_lien_harm(env: dict[str, Any]) -> None:
+    """The lien's formula inputs, put together by hand here, give the stored 1,162,500 paise."""
+    case, choice = worked_example_case()
+    [action_id] = await save_case(env["connection"], "run-1", case, choice)
+
+    decision = (await get(env, f"/v1/console/bank_0/actions/{action_id}")).json()["decision"]
+
+    assert decision["formula_note"] is None
+    lien = next(c for c in decision["candidates"] if c["action"] == "lien_on_disputed_amount")
+    formula = lien["formula"]
+    assert formula["restriction_days"] == 30
+    assert formula["share_restricted"] == 0.25
+    assert formula["at_risk_paise"] == 2_000_000
+    assert formula["protected_paise"] == 500_000
+    assert formula["analyst_cost_paise"] is None
+    fraud = round(formula["mule_probability"] * (formula["at_risk_paise"] - formula["protected_paise"]))
+    genuine = round(
+        (1 - formula["mule_probability"])
+        * formula["restriction_days"]
+        * formula["restriction_day_cost_paise"]
+        * formula["segment_weight"]
+        * formula["share_restricted"]
+    )
+    review = 0
+    assert fraud + genuine + review == decision["expected_harm_paise"] == 1_162_500
+
+
+async def test_action_detail_formula_is_null_when_the_costs_file_changed(
+    env: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A costs file with one more line has another sha256, so no formula is sent and the note says why."""
+    case, choice = worked_example_case()
+    [action_id] = await save_case(env["connection"], "run-1", case, choice)
+    changed = tmp_path / "decision_costs.yaml"
+    changed.write_bytes(DEFAULT_COSTS_PATH.read_bytes() + b"\n# changed\n")
+    monkeypatch.setattr(console_service, "DEFAULT_COSTS_PATH", changed)
+
+    decision = (await get(env, f"/v1/console/bank_0/actions/{action_id}")).json()["decision"]
+
+    assert decision["formula_note"] == "costs changed since this decision"
+    assert len(decision["candidates"]) == 8
+    assert [candidate["formula"] for candidate in decision["candidates"]] == [None] * 8
+    assert decision["expected_harm_paise"] == 1_162_500

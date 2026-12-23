@@ -51,6 +51,9 @@ COPY config/serving_limits.yaml config/serving_limits.yaml
 COPY config/rules_tuned.yaml config/rules_tuned.yaml
 COPY config/rules_baseline.yaml config/rules_baseline.yaml
 COPY config/console_what_if_switches.yaml config/console_what_if_switches.yaml
+# The console's action detail shows what each candidate action was priced from (decisions/action_config.py).
+COPY config/decision_costs.yaml config/decision_costs.yaml
+COPY config/legal_actions.yaml config/legal_actions.yaml
 
 
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.
