@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-23T20:44:07+00:00",
+  "recorded_at": "2026-12-23T22:26:25+00:00",
   "recorded_on": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
   "simulated": true,
   "checks": {
@@ -13,6 +13,16 @@
         "folded": [
           "2more paymentsOpen the account"
         ],
+        "payment": {
+          "id": "pay-out-0",
+          "decision": [
+            "Hold"
+          ],
+          "amount": [
+            "₹9,000.00"
+          ],
+          "title": "sim-00000 paid ₹9,000.00 to next-hop-0@upi"
+        },
         "payments_held": 10
       }
     },
@@ -31,11 +41,48 @@
       "status": "PASS",
       "key_number": "1 verdict made 1 label; 1 approval closed 1 task; 2 outcomes known",
       "numbers": {
-        "known": [
-          "2"
-        ],
+        "log": {
+          "total": [
+            "11"
+          ],
+          "known": [
+            "2"
+          ],
+          "rows": [
+            "11 Sept 2026, 17:30 ISTsim-00000account decisionLien on disputed amount68.4%GenuineReviewer, 11 Sept 2026, 17:30 IST",
+            "11 Sept 2026, 16:55 ISTpay-out-2from sim-00000Allow4.0%Unknown",
+            "11 Sept 2026, 16:49 ISTpay-out-1from sim-00000Warn61.0%Unknown",
+            "11 Sept 2026, 16:42 ISTpay-out-0from sim-00000Hold94.0%Unknown",
+            "11 Sept 2026, 16:30 ISTpay-in-6from payer-6Allow17.0%Unknown",
+            "11 Sept 2026, 16:24 ISTpay-in-5from payer-5Allow5.0%Unknown",
+            "11 Sept 2026, 16:19 ISTpay-in-4from payer-4Allow8.0%Unknown",
+            "11 Sept 2026, 16:12 ISTpay-in-3from payer-3Hold88.0%Unknown",
+            "11 Sept 2026, 16:06 ISTpay-in-2from payer-2Allow12.0%Unknown",
+            "11 Sept 2026, 16:00 ISTpay-in-1from payer-1Warn52.0%Unknown",
+            "11 Sept 2026, 15:55 ISTpay-in-0from payer-0Hold91.0%MuleComplaint, 11 Sept 2026, 17:10 IST"
+          ]
+        },
+        "tasks": {
+          "accounts": [
+            "sim-00036",
+            "sim-00065",
+            "sim-00085",
+            "sim-00134",
+            "sim-00138",
+            "sim-00152",
+            "sim-00180"
+          ],
+          "probabilities": [
+            "94.9%",
+            "93.1%",
+            "92.3%",
+            "93.8%",
+            "95.4%",
+            "90.8%",
+            "93.8%"
+          ]
+        },
         "answer": "Task 1, Full account freeze: Active",
-        "before": 7,
         "labels_added": 1,
         "tasks_closed": 1
       }
@@ -73,14 +120,14 @@
     "shadow-log.png": "7c7523fe718fb766ef5c18b1f3255158b1febb0491af9a5fd422c72777c99176"
   },
   "inputs_sha256": {
-    "showcase/level_22_u.py": "70c131c7d824083b957360b28adbfa05d2b770b9b511cd0f6b60c5591016447a",
+    "showcase/level_22_u.py": "36d3f684fdd7f4407743d1585c36c41ca6958be985167c06ecee60e489bfe30f",
     "showcase/level_22_stack.py": "d763e4615ded59a3345fd8b413257887c2847fb727ce107c537d5f20fcdd2547",
-    "ui/e2e/showcase-u22.spec.ts": "9edc25e216b6021b65407ed15c1acdf72fe14ce4cf543755e6df3f19273facd3",
+    "ui/e2e/showcase-u22.spec.ts": "e91e1bfee9543ae31734746bac6985bb27cb621f56669ed0c497510af47954e5",
     "ui/src/pages/CasesPage.tsx": "3b84fe0e1396caa7a08cd560027f02907a8b773f37fc5c42aebe7dbd3d976f9e",
     "ui/src/pages/CasePage.tsx": "0ace8d6b23cb5be41a0672ce33f27d1aa435e4fd09063c4f9acbf21afcd91adb",
     "ui/src/pages/InvestigatePage.tsx": "61909a40db14eece7ec4726acddc770f72d9a038bf7173a9bb9eb9fddc507bed",
     "ui/src/pages/ShadowLogPage.tsx": "406ad903c5426254c830657614f2b336bb8e9e2124e39fb593b5d33decb4e6f4",
-    "ui/src/pages/ApprovalsPage.tsx": "0a6b07862231f813a8b8cadf59db1165d7c101e1426ebded5e1379f21d829209",
+    "ui/src/pages/ApprovalsPage.tsx": "71072209dcbdf3c0fcbdea9d54a8d7268f92e3ed99c0dc855604e0597579ef7c",
     "ui/src/cases/DecidePanel.tsx": "4caa67dd3b0af5e45ab4aeeb6263f4b9f8299046c0cb9a24c16cbd2ef8650a82",
     "ui/src/components/MoneyFlow.tsx": "b641a2abef8add278a763253f3aa2939877f105b597d85398eb469027d6f3d17",
     "api/v1/console_case_router.py": "1f174989abe4b83ce7f024db877ebc1ab96c67da64879df9269c25cab0c3d238",

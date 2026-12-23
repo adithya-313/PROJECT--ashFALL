@@ -185,14 +185,41 @@ async def full_u1(workspace: Any) -> CheckOutcome:
         seen = await use_browser("22u-1")
         detail = await read_api(f"{stack.PREPARED_BANK}/cases/{_STATE['seeded'].case_id}")
         account = await read_api(f"{stack.PREPARED_BANK}/accounts/{detail['account_id']}")
+        shown = seen["payment"]
+        payment = await read_api(f"{stack.PREPARED_BANK}/decisions/{shown['id']}")
     require(seen["labels"] == len(detail["labels"]) > 0, f"the page showed {seen['labels']} reports")
     require(seen["actions"] == len(detail["actions"]) > 0, f"the page showed {seen['actions']} actions")
     # The one folded circle starts with the number of payments that are not drawn one by one.
     folded = sum(int(text.split("more")[0]) for text in seen["folded"])
     held = len(account["received"]) + len(account["sent"])
     require(seen["drawnPayments"] + folded == held, f"{seen['drawnPayments']} + {folded} of {held} payments shown")
+    amount = format_rupees(payment["amount_paise"])
+    require(shown["decision"] == [payment["decision"].capitalize()], f"Investigate said {shown['decision']}")
+    require(shown["amount"] == [amount], f"Investigate showed {shown['amount']}, the API holds {amount}")
+    title = f"{payment['sender_account_id']} paid {amount} to {payment['receiver_vpa']}"
+    require(shown["title"] == title, f"Investigate said '{shown['title']}', the API holds '{title}'")
     key = f"{seen['labels']} report, {seen['actions']} action and all {held} payments of the case are on screen"
     return CheckOutcome(key, {**seen, "payments_held": held})
+
+
+def check_log_values(seen: dict[str, Any], log: dict[str, Any]) -> None:
+    """Compares the shadow log screen with the API: both totals, and in each row the decision it is about."""
+    require(seen["total"] == [str(log["total"])], f"the screen said {seen['total']} decisions, not {log['total']}")
+    require(seen["known"] == [str(log["with_outcome"])], f"the screen said {seen['known']} outcomes are known")
+    require(len(seen["rows"]) == len(log["items"]) > 0, f"the screen listed {len(seen['rows'])} decisions")
+    for text, item in zip(seen["rows"], log["items"], strict=True):
+        name = item["reference"] if item["decision_kind"] == "payment" else item["account_id"]
+        require(name in text, f"a shadow log row shows '{text}', the API holds {name} there")
+        # A row without a known outcome says "Unknown"; one with an outcome never does.
+        require(("Unknown" in text) == (item["outcome"] is None), f"the outcome of {name} differs from the API")
+
+
+def check_task_values(seen: dict[str, Any], tasks: list[dict[str, Any]]) -> None:
+    """Compares the approvals screen with the API: every waiting account, in order, with its mule probability."""
+    accounts = [task["action"]["account_id"] for task in tasks]
+    require(seen["accounts"] == accounts and len(accounts) > 0, "the approvals list differs from the API's")
+    shares = [f"{task['mule_probability'] * 100:.1f}%" for task in tasks]
+    require(seen["probabilities"] == shares, "a mule probability on the approvals screen differs from the API's")
 
 
 async def full_u2(workspace: Any) -> CheckOutcome:
@@ -209,7 +236,8 @@ async def full_u2(workspace: Any) -> CheckOutcome:
     added = len(after["labels"]) - len(before["labels"])
     require(added == 1, f"one verdict on screen made {added} labels")
     require(after["actions"] == before["actions"], "a verdict changed an action")
-    require(seen["known"] == [str(log["with_outcome"])], f"the screen said {seen['known']} outcomes are known")
+    check_log_values(seen["log"], log)
+    check_task_values(seen["tasks"], waiting["items"])
     answered = len(waiting["items"]) - len(still_waiting["items"])
     require(answered == 1, f"one approval on screen closed {answered} tasks")
     key = f"1 verdict made {added} label; 1 approval closed {answered} task; {log['with_outcome']} outcomes known"

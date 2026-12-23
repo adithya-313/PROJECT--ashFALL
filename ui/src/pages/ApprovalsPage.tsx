@@ -155,7 +155,9 @@ function TaskCard({ bank, task, canDecide, onAnswered }: TaskCardProps) {
       <dl className="my-3 flex flex-wrap gap-8">
         <div>
           <dt className="text-small text-muted">Mule probability</dt>
-          <dd className="font-mono text-lg text-ink">{(task.mule_probability * 100).toFixed(1)}%</dd>
+          <dd className="font-mono text-lg text-ink" data-testid="task-probability">
+            {(task.mule_probability * 100).toFixed(1)}%
+          </dd>
         </div>
         <div>
           <dt className="text-small text-muted">Complaints</dt>

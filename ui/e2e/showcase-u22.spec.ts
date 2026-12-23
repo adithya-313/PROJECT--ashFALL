@@ -39,17 +39,26 @@ test("22u-1 the prepared case opens from the queue and shows its evidence", asyn
   await expect(page).toHaveURL(new RegExp(`/engine/cases/${CASE_ID}\\?bank=bank_1$`));
   await expect(page.getByRole("heading", { level: 1, name: ACCOUNT_ID })).toBeVisible();
   await expect(page.getByTestId("decide-panel")).toBeVisible();
-  observed("22u-1", {
+  const evidence = {
     labels: await page.getByTestId("case-labels").locator("li").count(),
     actions: await page.getByTestId("case-actions").locator("li").count(),
     drawnPayments: await page.getByTestId("flow-payment").count(),
     folded: await texts(page, "flow-folded"),
-  });
+  };
   await save(page, "case");
 
   await page.getByTestId("flow-payment").last().click();
   await expect(page).toHaveURL(/\/engine\/payments\//);
   await expect(page.getByTestId("verdict-word")).toBeVisible();
+  observed("22u-1", {
+    ...evidence,
+    payment: {
+      id: decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? ""),
+      decision: await texts(page, "verdict-word"),
+      amount: await texts(page, "amount"),
+      title: ((await page.getByRole("heading", { level: 2 }).first().textContent()) ?? "").trim(),
+    },
+  });
   await save(page, "investigate");
 });
 
@@ -82,16 +91,24 @@ test("22u-2 one verdict and one approval answer are given on screen", async ({ p
 
   await page.goto("/engine/shadow-log?bank=bank_1");
   await expect(page.getByTestId("log-table")).toBeVisible();
-  const known = await texts(page, "log-known");
+  const log = {
+    total: await texts(page, "log-total"),
+    known: await texts(page, "log-known"),
+    rows: await texts(page, "log-row"),
+  };
   await save(page, "shadow-log");
 
   await page.goto("/engine/approvals?bank=bank_0");
   const before = Number(await page.getByTestId("ready-count").textContent());
+  const tasks = {
+    accounts: await page.getByTestId("approval-item").getByRole("link", { name: /^sim-/ }).allTextContents(),
+    probabilities: await texts(page, "task-probability"),
+  };
   await page.getByRole("textbox").first().fill("SIMULATED: two complaints confirmed by phone");
   await page.getByRole("button", { name: "Approve" }).first().click();
   await expect(page.getByTestId("answer-notice")).toContainText("Active");
   await expect(page.getByTestId("ready-count")).toHaveText(String(before - 1));
-  observed("22u-2", { known, answer: (await page.getByTestId("answer-notice").textContent()) ?? "", before });
+  observed("22u-2", { log, tasks, answer: (await page.getByTestId("answer-notice").textContent()) ?? "" });
   await save(page, "approval-answered");
 });
 
