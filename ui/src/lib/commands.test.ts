@@ -8,8 +8,10 @@ import { directCommands, filterRouteCommands } from "@/lib/commands";
 import { ROUTES } from "@/routes";
 
 describe("filterRouteCommands", () => {
-  it("keeps every route for an empty query", () => {
-    expect(filterRouteCommands("")).toHaveLength(ROUTES.length);
+  it("keeps every route that opens without an id for an empty query", () => {
+    const openable = ROUTES.filter((route) => !route.path.includes(":"));
+    expect(openable.length).toBeLessThan(ROUTES.length);
+    expect(filterRouteCommands("").map((command) => command.id)).toEqual(openable.map((route) => route.id));
   });
 
   it("finds a route by part of its label, ignoring case", () => {

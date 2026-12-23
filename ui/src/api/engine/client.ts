@@ -2,7 +2,7 @@
 // Purpose: The only way an engine screen reads the console API. Every type here is taken from the generated
 // OpenAPI schema, so a response model change shows up as a TypeScript error rather than a silent mismatch.
 
-import { ApiError, getJson } from "@/api/http";
+import { ApiError, getJson, postJson } from "@/api/http";
 import type { paths } from "@/api/engine/schema";
 
 /** Extracts the JSON body of one generated response. */
@@ -50,6 +50,24 @@ export type ActionDetailResponse = JsonBody<
 /** The open approval tasks returned by GET /v1/console/{bank_id}/approvals. */
 export type ApprovalListResponse = JsonBody<
   paths["/v1/console/{bank_id}/approvals"]["get"]["responses"][200]
+>;
+
+/** The front of the case queue returned by GET /v1/console/{bank_id}/cases. */
+export type CaseQueueResponse = JsonBody<paths["/v1/console/{bank_id}/cases"]["get"]["responses"][200]>;
+
+/** One case returned by GET /v1/console/{bank_id}/cases/{case_id}. */
+export type CaseDetailResponse = JsonBody<
+  paths["/v1/console/{bank_id}/cases/{case_id}"]["get"]["responses"][200]
+>;
+
+/** A page of the shadow log returned by GET /v1/console/{bank_id}/shadow-log. */
+export type ShadowLogResponse = JsonBody<
+  paths["/v1/console/{bank_id}/shadow-log"]["get"]["responses"][200]
+>;
+
+/** What an approval task and its action became after an answer. */
+export type ApprovalAnswerResponse = JsonBody<
+  paths["/v1/console/{bank_id}/approvals/{task_id}/decision"]["post"]["responses"][200]
 >;
 
 /** A what-if response. */
@@ -249,6 +267,65 @@ export function fetchAction(
 export function fetchApprovals(bankId: string, signal?: AbortSignal): Promise<ApprovalListResponse> {
   return getJson<ApprovalListResponse>(
     `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/approvals`,
+    signal,
+  );
+}
+
+/** Reads the front of one bank's case queue; the totals describe the whole queue. */
+export function fetchCases(bankId: string, limit: number, signal?: AbortSignal): Promise<CaseQueueResponse> {
+  return getJson<CaseQueueResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/cases?limit=${limit}`,
+    signal,
+  );
+}
+
+/** Reads one case with its decision, actions, approval tasks and labels. */
+export function fetchCase(bankId: string, caseId: string, signal?: AbortSignal): Promise<CaseDetailResponse> {
+  return getJson<CaseDetailResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/cases/${encodeURIComponent(caseId)}`,
+    signal,
+  );
+}
+
+/** Records a person's verdict on one case and returns the closed case. */
+export function postCaseVerdict(
+  bankId: string,
+  caseId: number,
+  body: { verdict: "fraud" | "not_fraud"; reason: string },
+): Promise<CaseDetailResponse> {
+  return postJson<CaseDetailResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/cases/${caseId}/decision`,
+    body,
+  );
+}
+
+/** Approves or rejects one approval task. */
+export function postApprovalAnswer(
+  bankId: string,
+  taskId: number,
+  body: { decision: "approve" | "reject"; reason: string },
+): Promise<ApprovalAnswerResponse> {
+  return postJson<ApprovalAnswerResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/approvals/${taskId}/decision`,
+    body,
+  );
+}
+
+/** Reads the newest decisions of one bank with the outcomes learned since. */
+export function fetchShadowLog(
+  bankId: string,
+  options: { kind?: string; hasOutcome?: boolean; limit: number },
+  signal?: AbortSignal,
+): Promise<ShadowLogResponse> {
+  const params = new URLSearchParams({ limit: String(options.limit) });
+  if (options.kind !== undefined) {
+    params.set("kind", options.kind);
+  }
+  if (options.hasOutcome !== undefined) {
+    params.set("has_outcome", String(options.hasOutcome));
+  }
+  return getJson<ShadowLogResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/shadow-log?${params.toString()}`,
     signal,
   );
 }

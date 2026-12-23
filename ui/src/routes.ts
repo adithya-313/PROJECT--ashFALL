@@ -9,7 +9,7 @@ export type ApiSection = "engine" | "testbed" | "none";
 export interface AppRoute {
   /** Stable identifier used by the command menu and by tests. */
   readonly id: string;
-  /** The react-router path, with ":accountId" where a value comes from the URL. */
+  /** The react-router path, with ":accountId", ":caseId" or ":paymentId" where a value comes from the URL. */
   readonly path: string;
   /** Short human label for navigation and the command menu. */
   readonly label: string;
@@ -29,6 +29,30 @@ export const ROUTES: readonly AppRoute[] = [
     label: "Live decisions",
     description: "The bank's newest decisions as they arrive.",
     keywords: ["decisions", "feed", "stream", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-payment",
+    path: "/engine/payments/:paymentId",
+    label: "Investigate",
+    description: "One payment: who it connects, what moved the score and what would change it.",
+    keywords: ["investigate", "payment", "explain", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-cases",
+    path: "/engine/cases",
+    label: "Cases",
+    description: "Accounts waiting for a person, the most harmful wait first.",
+    keywords: ["cases", "queue", "analyst", "review", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-case",
+    path: "/engine/cases/:caseId",
+    label: "Case",
+    description: "One account under review, its evidence and the verdict.",
+    keywords: ["case", "verdict", "decide", "engine"],
     api: "engine",
   },
   {
@@ -61,6 +85,14 @@ export const ROUTES: readonly AppRoute[] = [
     label: "Approvals",
     description: "Open approval tasks and liens by complaint.",
     keywords: ["approvals", "liens", "complaints", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-shadow-log",
+    path: "/engine/shadow-log",
+    label: "Shadow log",
+    description: "Every decision next to what the bank has learned since.",
+    keywords: ["shadow", "log", "outcomes", "labels", "engine"],
     api: "engine",
   },
   {

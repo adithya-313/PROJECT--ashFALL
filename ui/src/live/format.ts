@@ -77,3 +77,21 @@ export function verdictSentence(decision: string, path: string | null, fallback:
   }
   return "No model score was produced for this payment.";
 }
+
+/** The sentence for a model decision, which its raw score's place against the lines explains. */
+const MODEL_REASON: Record<string, string> = {
+  hold: "Held because the raw score is at or above the hold line.",
+  warn: "Warned because the raw score is at or above the warn line and below the hold line.",
+  allow: "Allowed because the raw score is below the warn line.",
+};
+
+/** Why a payment got its answer, in one sentence: the score's place against the lines, or the path that answered. */
+export function reasonSentence(detail: {
+  readonly decision?: string;
+  readonly decision_path?: string | null;
+  readonly fallback_reason?: string | null;
+}): string {
+  const decision = detail.decision ?? "unscored";
+  const fromScore = detail.decision_path === "model" ? MODEL_REASON[decision] : undefined;
+  return fromScore ?? verdictSentence(decision, detail.decision_path ?? null, detail.fallback_reason ?? null);
+}

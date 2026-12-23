@@ -223,6 +223,22 @@
     color: var(--color-muted);
   }
 
+  /* A linked part of the money-flow picture lights up as one area, for a mouse and for the keyboard. */
+  .flow-link {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .flow-link:hover .flow-hit {
+    fill: #ffffff0f;
+  }
+
+  .flow-link:focus-visible .flow-hit {
+    fill: #ffffff0f;
+    stroke: var(--color-ember-text);
+    stroke-width: 2;
+  }
+
   /* On phones the dropdown panel becomes a bottom sheet. */
   @media (max-width: 560px) {
     .dropdown-panel {

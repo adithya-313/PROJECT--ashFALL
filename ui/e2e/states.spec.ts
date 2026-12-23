@@ -41,6 +41,47 @@ function sevenItems(): Array<{ payment_id: string }> {
   return Array.from({ length: 7 }, (_unused, index) => ({ payment_id: `pmt_${index}` }));
 }
 
+/** The marker for "this API answers 404": a page about one payment or case is empty when the bank has no such row. */
+const NOT_FOUND = "answer 404";
+
+/** One stored action decision, shared by the action detail and the case page. */
+const DECISION_SAMPLE = {
+  case_id: "case_0",
+  case_kind: "account",
+  mule_probability: 0.9,
+  balance_paise: 10000,
+  complaint_ids: ["c_0"],
+  chosen_action: "lien_on_disputed_amount",
+  needs_approval: false,
+  expected_harm_paise: 200,
+  reasons: ["sample reason"],
+  formula_note: "costs changed since this decision",
+  candidates: [
+    {
+      action: "lien_on_disputed_amount",
+      precondition_met: true,
+      unmet_reason: null,
+      protected_paise: 10000,
+      fraud_harm_paise: 5000,
+      genuine_harm_paise: 200,
+      review_cost_paise: 0,
+      expected_harm_paise: 200,
+      needs_approval: false,
+    },
+    {
+      action: "no_action",
+      precondition_met: true,
+      unmet_reason: null,
+      protected_paise: 0,
+      fraud_harm_paise: 9000,
+      genuine_harm_paise: 0,
+      review_cost_paise: 0,
+      expected_harm_paise: 9000,
+      needs_approval: false,
+    },
+  ],
+};
+
 /** What each endpoint route answers with. A route without a fixture fails at collection, never silently. */
 const FIXTURES: Record<string, PageFixture> = {
   "engine-live": {
@@ -101,8 +142,9 @@ const FIXTURES: Record<string, PageFixture> = {
     },
   },
   "engine-approvals": {
-    empty: { items: [] },
+    empty: { items: [], can_decide: false },
     ready: {
+      can_decide: true,
       items: Array.from({ length: 7 }, (_unused, index) => ({
         task_id: index + 1,
         created_at: "2026-12-02T16:50:00+05:30",
@@ -129,6 +171,107 @@ const FIXTURES: Record<string, PageFixture> = {
       })),
     },
   },
+  "engine-payment": {
+    empty: NOT_FOUND,
+    // The same body also answers the account request, whose seven sent payments give the ready number.
+    ready: {
+      payment_id: "pmt_0",
+      sender_account_id: "acc_0",
+      receiver_vpa: "shop@bank1",
+      amount_paise: 100,
+      event_time: "2026-10-28T11:59:00+05:30",
+      decision: "allow",
+      decision_path: "rules",
+      fallback_reason: null,
+      score_raw: null,
+      score_calibrated: null,
+      reason_codes: ["R1"],
+      stage_times_ms: null,
+      sent: sevenItems(),
+      received: [],
+      labels: [],
+      recent_payments: [],
+      decisions: [],
+    },
+  },
+  "engine-cases": {
+    empty: { bank_id: "bank_0", run_id: null, capacity: 5, total_open: 0, overflow_count: 0, overflow_harm_paise: 0, items: [] },
+    ready: {
+      bank_id: "bank_0",
+      run_id: "run",
+      capacity: 5,
+      total_open: 7,
+      overflow_count: 2,
+      overflow_harm_paise: 300,
+      items: Array.from({ length: 7 }, (_unused, index) => ({
+        case_id: index + 1,
+        rank: index + 1,
+        over_capacity: index >= 5,
+        account_id: `acc_${index}`,
+        account_type: "person",
+        chosen_action: "lien_on_disputed_amount",
+        mule_probability: 0.9,
+        complaint_count: 1,
+        waiting_harm_paise: (7 - index) * 100,
+        opened_at: "2026-12-02T16:50:00+05:30",
+      })),
+    },
+  },
+  "engine-case": {
+    empty: NOT_FOUND,
+    ready: {
+      case_id: 1,
+      bank_id: "bank_0",
+      run_id: "run",
+      account_id: "acc_0",
+      account_type: "person",
+      status: "open",
+      opened_at: "2026-12-02T16:50:00+05:30",
+      closed_at: null,
+      verdict: null,
+      reason: null,
+      reviewer: null,
+      decision: DECISION_SAMPLE,
+      actions: [],
+      approval_tasks: [],
+      labels: Array.from({ length: 7 }, (_unused, index) => ({
+        source: "complaint",
+        label_id: `run-${index}`,
+        verdict: "fraud",
+        claimed_type: null,
+        payment_ids: [],
+        arrival_time: "2026-12-02T16:50:00+05:30",
+      })),
+      verdict_choices: ["fraud", "not_fraud"],
+      can_decide: true,
+      sent: [],
+      received: [],
+      recent_payments: [],
+    },
+  },
+  "engine-shadow-log": {
+    empty: { bank_id: "bank_0", total: 0, with_outcome: 0, truncated: false, items: [] },
+    ready: {
+      bank_id: "bank_0",
+      total: 7,
+      with_outcome: 0,
+      truncated: false,
+      items: Array.from({ length: 7 }, (_unused, index) => ({
+        decision_kind: "payment",
+        run_id: "run",
+        reference: `pmt_${index}`,
+        account_id: "acc_0",
+        decided_at: "2026-12-02T16:50:00+05:30",
+        answer: "allow",
+        decision_path: "model",
+        probability: 0.1,
+        feature_status: "ok",
+        outcome: null,
+        outcome_source: null,
+        outcome_arrived_at: null,
+      })),
+    },
+  },
   "testbed-proof": {
     empty: { levels: [] },
     ready: { levels: Array.from({ length: 7 }, () => ({ level: 7 })) },
@@ -151,42 +294,7 @@ const ACTION_DETAIL_SAMPLE = {
   expires_at: "2026-12-03T16:50:00+05:30",
   released_at: null,
   has_open_appeal: false,
-  decision: {
-    case_id: "case_0",
-    case_kind: "account",
-    mule_probability: 0.9,
-    balance_paise: 10000,
-    complaint_ids: ["c_0"],
-    chosen_action: "lien_on_disputed_amount",
-    needs_approval: false,
-    expected_harm_paise: 200,
-    reasons: ["sample reason"],
-    formula_note: "costs changed since this decision",
-    candidates: [
-      {
-        action: "lien_on_disputed_amount",
-        precondition_met: true,
-        unmet_reason: null,
-        protected_paise: 10000,
-        fraud_harm_paise: 5000,
-        genuine_harm_paise: 200,
-        review_cost_paise: 0,
-        expected_harm_paise: 200,
-        needs_approval: false,
-      },
-      {
-        action: "no_action",
-        precondition_met: true,
-        unmet_reason: null,
-        protected_paise: 0,
-        fraud_harm_paise: 9000,
-        genuine_harm_paise: 0,
-        review_cost_paise: 0,
-        expected_harm_paise: 9000,
-        needs_approval: false,
-      },
-    ],
-  },
+  decision: DECISION_SAMPLE,
   sibling_actions: [],
   appeals: [],
   approval_task: null,
@@ -201,13 +309,14 @@ const EXPERIMENT_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbe
 const PAST_RUNS_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbed-past-runs");
 
 /**
- * Builds the URL for a route, using a concrete account id where the route has a parameter.
+ * Builds the URL for a route, using a concrete id where the route has a parameter.
  *
  * @param path The route path from routes.ts.
  * @returns An absolute path with a bank selected.
  */
 function concretePath(path: string): string {
-  return `${path.replace(":accountId", "acc_demo_01")}?bank=bank_0`;
+  const concrete = path.replace(":accountId", "acc_demo_01").replace(":paymentId", "pmt_0").replace(":caseId", "1");
+  return `${concrete}?bank=bank_0`;
 }
 
 /**
@@ -246,6 +355,14 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
         status: 503,
         contentType: "application/json",
         body: JSON.stringify({ error: { code: "console_unavailable", message: "unavailable" } }),
+      });
+      return;
+    }
+    if (state === "empty" && fixture.empty === NOT_FOUND) {
+      await route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "not_found", message: "not found" } }),
       });
       return;
     }
