@@ -8,7 +8,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/level-22u-check]
   pull_request:
 
 jobs:
