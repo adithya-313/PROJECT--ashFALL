@@ -515,7 +515,9 @@ test("the side card scrolls its last explanation row into view at 1280x800", asy
   const card = page.getByTestId("side-card");
   const last = card.getByTestId("contribution-f_seven-value");
   await expect(last).toBeAttached();
-  await last.scrollIntoViewIfNeeded();
+  // A real wheel: scrollIntoViewIfNeeded would also move a box the reader cannot scroll.
+  await card.hover();
+  await page.mouse.wheel(0, 3000);
   await expect(last).toBeInViewport();
   const [rowBox, cardBox] = [await last.boundingBox(), await card.boundingBox()];
   expect(rowBox && cardBox && rowBox.y >= cardBox.y && rowBox.y + rowBox.height <= cardBox.y + cardBox.height).toBe(true);
