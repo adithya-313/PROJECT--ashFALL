@@ -307,6 +307,11 @@ NEW_CODE_FILES: list[str] = [
     "showcase/level_21.py",
     "showcase/level_21_checks.py",
     "showcase/level_21_u.py",
+    # Level 22 case queue, simulated analyst and the Level 22 showcase.
+    "decisions/analyst_cases.py",
+    "evaluation/simulated_analyst.py",
+    "showcase/level_22.py",
+    "showcase/level_22_checks.py",
 ]
 
 NEW_FUNCTIONS_IN_OLD_FILES: list[tuple[str, str]] = [

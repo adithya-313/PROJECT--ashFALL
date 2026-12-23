@@ -2051,6 +2051,169 @@
         "title": "QueuedCaseItem",
         "type": "object"
       },
+      "ShadowLogItem": {
+        "additionalProperties": false,
+        "description": "One decision with what the bank has learned about it since.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision_kind": {
+            "enum": [
+              "payment",
+              "account"
+            ],
+            "title": "Decision Kind",
+            "type": "string"
+          },
+          "decision_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unscored",
+                  "model",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Path"
+          },
+          "feature_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Status"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fraud",
+                  "not_fraud"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "outcome_arrived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Arrived At"
+          },
+          "outcome_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Source"
+          },
+          "probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_kind",
+          "run_id",
+          "reference",
+          "account_id",
+          "decided_at",
+          "answer",
+          "decision_path",
+          "probability",
+          "feature_status",
+          "outcome",
+          "outcome_source",
+          "outcome_arrived_at"
+        ],
+        "title": "ShadowLogItem",
+        "type": "object"
+      },
+      "ShadowLogResponse": {
+        "additionalProperties": false,
+        "description": "A page of one bank's shadow log, newest decision first. The totals ignore the limit.",
+        "properties": {
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowLogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "with_outcome": {
+            "title": "With Outcome",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bank_id",
+          "total",
+          "with_outcome",
+          "truncated",
+          "items"
+        ],
+        "title": "ShadowLogResponse",
+        "type": "object"
+      },
       "StageTime": {
         "additionalProperties": false,
         "description": "One stored stage of a decision: its name, the bucket it belongs to, and how long it took.",
@@ -3247,6 +3410,103 @@
           }
         },
         "summary": "Read Overview",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/shadow-log": {
+      "get": {
+        "description": "Returns the bank's decisions newest first, each with the outcome the bank has learned since (null until then).\n\nThe totals count every decision that matches the filters. The outcome of a payment whose receiving account is at\nanother bank stays null, because a bank cannot see another bank's labels. Unknown bank -> 404.",
+        "operationId": "read_shadow_log_v1_console__bank_id__shadow_log_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only payment or only account decisions.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "payment",
+                    "account"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only payment or only account decisions.",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Only decisions with, or only without, a known outcome.",
+            "in": "query",
+            "name": "has_outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only decisions with, or only without, a known outcome.",
+              "title": "Has Outcome"
+            }
+          },
+          {
+            "description": "How many decisions to list at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "How many decisions to list at most.",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowLogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Shadow Log",
         "tags": [
           "console"
         ]

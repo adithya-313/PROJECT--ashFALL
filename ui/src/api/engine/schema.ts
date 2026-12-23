@@ -376,6 +376,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/shadow-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Shadow Log
+         * @description Returns the bank's decisions newest first, each with the outcome the bank has learned since (null until then).
+         *
+         *     The totals count every decision that matches the filters. The outcome of a payment whose receiving account is at
+         *     another bank stays null, because a bank cannot see another bank's labels. Unknown bank -> 404.
+         */
+        get: operations["read_shadow_log_v1_console__bank_id__shadow_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/stream": {
         parameters: {
             query?: never;
@@ -1146,6 +1169,55 @@ export interface components {
             waiting_harm_paise: number;
         };
         /**
+         * ShadowLogItem
+         * @description One decision with what the bank has learned about it since.
+         */
+        ShadowLogItem: {
+            /** Account Id */
+            account_id: string;
+            /** Answer */
+            answer: string;
+            /** Decided At */
+            decided_at: string;
+            /**
+             * Decision Kind
+             * @enum {string}
+             */
+            decision_kind: "payment" | "account";
+            /** Decision Path */
+            decision_path: ("unscored" | "model" | "rules") | null;
+            /** Feature Status */
+            feature_status: string | null;
+            /** Outcome */
+            outcome: ("fraud" | "not_fraud") | null;
+            /** Outcome Arrived At */
+            outcome_arrived_at: string | null;
+            /** Outcome Source */
+            outcome_source: string | null;
+            /** Probability */
+            probability: number | null;
+            /** Reference */
+            reference: string;
+            /** Run Id */
+            run_id: string;
+        };
+        /**
+         * ShadowLogResponse
+         * @description A page of one bank's shadow log, newest decision first. The totals ignore the limit.
+         */
+        ShadowLogResponse: {
+            /** Bank Id */
+            bank_id: string;
+            /** Items */
+            items: components["schemas"]["ShadowLogItem"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+            /** With Outcome */
+            with_outcome: number;
+        };
+        /**
          * StageTime
          * @description One stored stage of a decision: its name, the bucket it belongs to, and how long it took.
          */
@@ -1767,6 +1839,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_shadow_log_v1_console__bank_id__shadow_log_get: {
+        parameters: {
+            query?: {
+                /** @description Only payment or only account decisions. */
+                kind?: ("payment" | "account") | null;
+                /** @description Only decisions with, or only without, a known outcome. */
+                has_outcome?: boolean | null;
+                /** @description How many decisions to list at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShadowLogResponse"];
                 };
             };
             /** @description Validation Error */

@@ -27,6 +27,7 @@ from api.middleware.request_id import RequestIDMiddleware
 from api.models.health import HealthResponse
 from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
+from api.v1.console_case_router import router as console_case_router
 from api.v1.console_router import router as console_router
 from api.v1.decision_scoring import start_payment_scoring
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
@@ -172,7 +173,7 @@ app.include_router(bank_router)
 
 
 def include_console_routes(app: fastapi.FastAPI) -> None:
-    """Mount the console router onto app.
+    """Mount the two console routers onto app.
 
     The console endpoints are unsigned and read every bank's data through RLS, so they must only ever run on a
     local machine; the Compose console profile (round 3) turns console_api_enabled on and binds the API to
@@ -186,6 +187,7 @@ def include_console_routes(app: fastapi.FastAPI) -> None:
 
     console_explain.init_explanations()
     app.include_router(console_router)
+    app.include_router(console_case_router)
 
 
 # The demo console is gated: see include_console_routes and config.console_api_enabled.
