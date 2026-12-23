@@ -183,6 +183,9 @@ for (let index = 0; index < 38; index += 1) {
   });
 }
 
+/** The strip's counts: one slice is enough for a screen test. */
+const COUNTS = { bank_id: "bank_0", window_minutes: 30, slice_seconds: 10, slices: [{ start: null, allow: 1, warn: 0, hold: 1, unscored: 0 }] };
+
 type MockOptions = {
   overview?: OverviewResponse;
   decisions?: DecisionListResponse["decisions"];
@@ -217,6 +220,10 @@ function mockApi(page: Page, options: MockOptions = {}) {
     const url = route.request().url();
     if (url.includes("/v1/console/banks")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ banks: BANKS }) });
+      return;
+    }
+    if (url.includes("/decision-counts")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COUNTS) });
       return;
     }
     if (url.includes("decision=hold")) {
@@ -284,6 +291,7 @@ test("1 p50 and p95 labels sit apart and keep their numbers", async ({ page }) =
 test("2 the time bar's filled width matches the measured total", async ({ page }) => {
   await mockApi(page);
   await page.goto("/engine/live?bank=bank_0&payment=pmt_1");
+  await page.getByRole("tab", { name: "Timing" }).click();
 
   const track = page.getByTestId("time-track");
   await expect(track).toBeVisible();
@@ -316,10 +324,10 @@ test("3 a null logged value offers no switch and a 422 shows the API message", a
     whatIf: { status: 422, body: { detail: message } },
   });
   await page.goto("/engine/live?bank=bank_0&payment=pmt_1");
+  await page.getByRole("tab", { name: "What if" }).click();
 
-  await expect(page.getByTestId("time-track")).toBeVisible();
-  await expect(page.getByText("Null logged feature")).toHaveCount(0);
   await expect(page.getByLabel("Payee first seen")).toHaveCount(1);
+  await expect(page.getByText("Null logged feature")).toHaveCount(0);
 
   await page.getByLabel("Payee first seen").check();
   await expect(page.getByText(message)).toBeVisible();
@@ -333,7 +341,7 @@ test("4 an empty held list shows the message, no header row and no Show more", a
   await visibleValue(section.getByTestId("held-empty"), "No held payments in this window");
   await expect(section.locator("table")).toHaveCount(0);
   await expect(section.locator("thead")).toHaveCount(0);
-  await expect(section.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Show 10 more" })).toHaveCount(0);
 });
 
 test("5 38 null-scored points plot nothing but still mark every lane position", async ({ page }) => {
@@ -407,3 +415,80 @@ test("8 the calibration chart plots every stored point", async ({ page }) => {
   await expect(chart).toHaveAttribute("data-points", String(expected));
   await expect(page.getByTestId("calibration-point")).toHaveCount(expected);
 });
+
+/** The two widths both redesign bugs are checked at. */
+const WIDTHS = [1280, 1440];
+
+/** Two held payments far apart in time and stage time, so a button on the wrong scale lands off its mark. */
+const TWO_HELD: DecisionListResponse["decisions"] = [
+  { ...DECISIONS[0], payment_id: "pmt_1", event_time: "2026-10-28T11:59:00+05:30", measured_stage_ms: 5 },
+  { ...DECISIONS[0], payment_id: "pmt_4", event_time: "2026-10-28T11:58:40+05:30", measured_stage_ms: 60 },
+];
+
+/** The colour the canvas shows under the centre of one held marker, as "r,g,b". */
+async function colourUnder(marker: Locator): Promise<string> {
+  return marker.evaluate((button) => {
+    const canvas = button.parentElement?.querySelector("canvas");
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) {
+      throw new Error("the held marker has no canvas beside it");
+    }
+    const box = button.getBoundingClientRect();
+    const drawn = canvas.getBoundingClientRect();
+    const x = ((box.x + box.width / 2 - drawn.x) / drawn.width) * canvas.width;
+    const y = ((box.y + box.height / 2 - drawn.y) / drawn.height) * canvas.height;
+    return Array.from(context.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)).join(",");
+  });
+}
+
+for (const width of WIDTHS) {
+  test(`bug 1: held markers sit on their marks at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page, { decisions: TWO_HELD, held: TWO_HELD });
+    await page.goto("/engine/live?bank=bank_0&payment=pmt_1");
+
+    const markers = page.getByTestId("held-marker");
+    await expect(markers).toHaveCount(2);
+    for (const marker of await markers.all()) {
+      // The ember mark, #ff6a2b, must be exactly under the middle of its button.
+      await expect.poll(() => colourUnder(marker)).toBe("255,106,43");
+    }
+  });
+
+  test(`bug 4: what-if replays every switched-on change together at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page, {
+      detail: {
+        ...DETAIL,
+        switches: [
+          { feature: "first_payment_to_payee", label: "First payment to payee", change: "flips the logged value" },
+          { feature: "current_balance_paise", label: "Current balance", change: "sets current_balance_paise to 0" },
+        ],
+      },
+    });
+    const sent: unknown[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/what-if")) {
+        sent.push(request.postDataJSON());
+      }
+    });
+    await page.goto("/engine/live?bank=bank_0&payment=pmt_1");
+    await page.getByRole("tab", { name: "What if" }).click();
+
+    await page.getByLabel("First payment to payee").check();
+    await page.getByLabel("Current balance").check();
+    await expect.poll(() => sent.at(-1)).toEqual({
+      changes: { first_payment_to_payee: false, current_balance_paise: 0 },
+      model_unavailable: false,
+    });
+
+    await page.getByLabel("First payment to payee").uncheck();
+    await expect.poll(() => sent.at(-1)).toEqual({ changes: { current_balance_paise: 0 }, model_unavailable: false });
+    await expect(page.getByTestId("whatif-banner")).toBeVisible();
+    await expect(page.getByLabel("Current balance")).toBeChecked();
+
+    await page.getByLabel("Current balance").uncheck();
+    await expect(page.getByTestId("whatif-banner")).toHaveCount(0);
+    expect(sent).toHaveLength(3);
+  });
+}

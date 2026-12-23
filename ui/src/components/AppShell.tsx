@@ -1,6 +1,6 @@
 // File: ui/src/components/AppShell.tsx
-// Purpose: Draws the frame every page sits in: the wordmark, the Engine/Testbed switch, the bank selector, the
-// command menu and the always-visible SIMULATED label that reminds the reader the numbers are not a live bank.
+// Purpose: Draws the frame every page sits in: the glass top bar with the wordmark, the Engine/Testbed switch, the
+// always-visible SIMULATED label (the numbers are not a live bank), the bank dropdown, search and the section tabs.
 
 import type { ReactNode } from "react";
 
@@ -19,22 +19,24 @@ interface AppShellProps {
 /** The shared page frame. */
 export function AppShell({ children }: AppShellProps) {
   return (
-    <div className="min-h-screen bg-ground">
-      <header className="sticky top-0 z-30 border-b border-line bg-ground/95">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-4 px-6 py-3">
-          <Logo />
-          <ModeSwitch />
-          <div className="ml-auto flex flex-wrap items-center gap-3">
-            <BankSelector />
-            <CommandMenu />
-            <span className="rounded-control border border-amber/40 bg-amber/10 px-2 py-1 font-mono text-[11px] tracking-[0.18em] text-amber">
-              SIMULATED
-            </span>
+    <div className="min-h-screen">
+      <header className="glass top-0 z-30 rounded-b-panel sm:sticky">
+        <div className="mx-auto max-w-[1420px] px-5 pt-2.5">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <Logo />
+            <ModeSwitch />
+            <div className="ml-auto flex flex-wrap items-center gap-2.5">
+              <span className="rounded-lg border border-amber/40 bg-amber/10 px-2 py-1 font-mono text-xs tracking-[0.1em] text-amber">
+                SIMULATED
+              </span>
+              <BankSelector />
+              <CommandMenu />
+            </div>
           </div>
+          <SectionNav />
         </div>
       </header>
-      <SectionNav />
-      <main className="mx-auto max-w-[1200px] px-6 py-8">{children}</main>
+      <main className="mx-auto max-w-[1420px] px-5 pb-12 pt-6">{children}</main>
     </div>
   );
 }

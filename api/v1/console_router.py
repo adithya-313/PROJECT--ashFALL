@@ -32,6 +32,7 @@ from api.v1.console_models import (
     ActionStatus,
     ApprovalList,
     BanksResponse,
+    DecisionCountsResponse,
     DecisionDetail,
     DecisionList,
     ExplainResponse,
@@ -44,6 +45,7 @@ from api.v1.console_service import (
     get_account_page,
     get_action_detail,
     get_decision,
+    get_decision_counts,
     get_model_page,
     get_overview,
     list_actions,
@@ -54,6 +56,9 @@ from api.v1.console_service import (
 from api.v1.console_stream import POLL_SECONDS, decision_events
 from api.v1.console_what_if import check_rate_limit, execute_what_if
 from api.v1.errors import ApiError
+
+#: The most slices one decision-counts answer may carry.
+MAX_COUNT_SLICES = 360
 
 router = APIRouter(prefix="/v1/console", tags=["console"])
 
@@ -103,6 +108,28 @@ async def read_overview(
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await get_overview(scoped, bank_id, minutes, window_seconds)
+
+
+@router.get("/{bank_id}/decision-counts", response_model=DecisionCountsResponse)
+async def read_decision_counts(
+    bank_id: str,
+    request: Request,
+    window_minutes: int = Query(30, ge=5, le=180, description="How far back from the newest decision to count."),
+    slice_seconds: int = Query(60, ge=10, le=600, description="The length of one time slice."),
+) -> DecisionCountsResponse:
+    """
+    Returns the bank's decision counts (allow, warn, hold, unscored) for each time slice of a window ending at
+    its newest stored event time.
+
+    A window of more than 360 slices -> 422. Unknown bank -> 404.
+    """
+    if window_minutes * 60 > slice_seconds * MAX_COUNT_SLICES:
+        raise ApiError(422, "invalid_window", f"The window holds more than {MAX_COUNT_SLICES} slices")
+    require_known_bank(bank_id)
+    pool: asyncpg.Pool = request.app.state.db_pool
+    async with pool.acquire() as connection:
+        async with bank_scoped_transaction(connection, bank_id) as scoped:
+            return await get_decision_counts(scoped, bank_id, window_minutes, slice_seconds)
 
 
 @router.get("/{bank_id}/decisions", response_model=DecisionList)

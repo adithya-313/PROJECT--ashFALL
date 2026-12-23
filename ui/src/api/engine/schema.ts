@@ -145,6 +145,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/decision-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Decision Counts
+         * @description Returns the bank's decision counts (allow, warn, hold, unscored) for each time slice of a window ending at
+         *     its newest stored event time.
+         *
+         *     A window of more than 360 slices -> 422. Unknown bank -> 404.
+         */
+        get: operations["read_decision_counts_v1_console__bank_id__decision_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decisions": {
         parameters: {
             query?: never;
@@ -570,6 +593,36 @@ export interface components {
             review_cost_paise: number;
             /** Unmet Reason */
             unmet_reason: string | null;
+        };
+        /**
+         * DecisionCountSlice
+         * @description How one bank answered the payments whose event time falls in one slice of the window.
+         */
+        DecisionCountSlice: {
+            /** Allow */
+            allow: number;
+            /** Hold */
+            hold: number;
+            /** Start */
+            start: string | null;
+            /** Unscored */
+            unscored: number;
+            /** Warn */
+            warn: number;
+        };
+        /**
+         * DecisionCountsResponse
+         * @description Decision counts per time slice, oldest slice first, ending at the bank's newest stored event time.
+         */
+        DecisionCountsResponse: {
+            /** Bank Id */
+            bank_id: string;
+            /** Slice Seconds */
+            slice_seconds: number;
+            /** Slices */
+            slices: components["schemas"]["DecisionCountSlice"][];
+            /** Window Minutes */
+            window_minutes: number;
         };
         /**
          * DecisionDetail
@@ -1061,6 +1114,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_decision_counts_v1_console__bank_id__decision_counts_get: {
+        parameters: {
+            query?: {
+                /** @description How far back from the newest decision to count. */
+                window_minutes?: number;
+                /** @description The length of one time slice. */
+                slice_seconds?: number;
+            };
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionCountsResponse"];
                 };
             };
             /** @description Validation Error */

@@ -29,6 +29,11 @@ export type DecisionDetailResponse = JsonBody<
   paths["/v1/console/{bank_id}/decisions/{payment_id}"]["get"]["responses"][200]
 >;
 
+/** Decision counts per time slice returned by GET /v1/console/{bank_id}/decision-counts. */
+export type DecisionCountsResponse = JsonBody<
+  paths["/v1/console/{bank_id}/decision-counts"]["get"]["responses"][200]
+>;
+
 /** One bank's overview. */
 export type OverviewResponse = JsonBody<paths["/v1/console/{bank_id}/overview"]["get"]["responses"][200]>;
 
@@ -105,6 +110,20 @@ export function fetchOverview(
   const query = params.toString();
   return getJson<OverviewResponse>(
     `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/overview${query === "" ? "" : `?${query}`}`,
+    signal,
+  );
+}
+
+/** Reads one bank's decision counts per time slice, ending at its newest stored event time. */
+export function fetchDecisionCounts(
+  bankId: string,
+  windowMinutes: number,
+  sliceSeconds: number,
+  signal?: AbortSignal,
+): Promise<DecisionCountsResponse> {
+  return getJson<DecisionCountsResponse>(
+    `${ENGINE_BASE}/v1/console/${encodeURIComponent(bankId)}/decision-counts` +
+      `?window_minutes=${windowMinutes}&slice_seconds=${sliceSeconds}`,
     signal,
   );
 }

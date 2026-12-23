@@ -9,25 +9,12 @@ export function ModeSwitch() {
   const location = useLocation();
   const engineActive = location.pathname.startsWith("/engine");
 
-  const baseClass =
-    "flex h-11 items-center rounded-control px-3 text-sm font-medium transition-colors";
-  const activeClass = "bg-raised text-ink";
-  const idleClass = "text-muted hover:text-ink";
-
   return (
-    <nav aria-label="Console mode" className="flex items-center gap-1 rounded-panel border border-line bg-panel p-1">
-      <Link
-        to="/engine/live"
-        aria-current={engineActive ? "page" : undefined}
-        className={`${baseClass} ${engineActive ? activeClass : idleClass}`}
-      >
+    <nav aria-label="Console mode" className="seg">
+      <Link to="/engine/live" aria-current={engineActive ? "page" : undefined} className="seg-item">
         Engine
       </Link>
-      <Link
-        to="/testbed/experiment"
-        aria-current={engineActive ? undefined : "page"}
-        className={`${baseClass} ${engineActive ? idleClass : activeClass}`}
-      >
+      <Link to="/testbed/experiment" aria-current={engineActive ? undefined : "page"} className="seg-item">
         Testbed
       </Link>
     </nav>

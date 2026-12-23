@@ -1,10 +1,12 @@
 // File: ui/src/components/BankSelector.tsx
-// Purpose: Lets the reader choose which bank the console shows. The choice lives in the URL through the bank
-// context; this component only renders the state of the bank list and reports a new choice.
+// Purpose: Lets the reader choose which bank the console shows. The bank names come from the engine API's bank list
+// through the bank context, and the choice lives in the URL. While the list loads, or if it cannot be read, this
+// says so in words instead of offering a menu.
 
+import { Dropdown } from "@/components/ui/Dropdown";
 import { useBank } from "@/context/BankContext";
 
-/** A labelled select of the banks the API offers. */
+/** A dropdown of the banks the API offers. */
 export function BankSelector() {
   const { bank, banks, selectBank } = useBank();
 
@@ -20,20 +22,5 @@ export function BankSelector() {
     return <span className="text-sm text-muted">Banks unavailable</span>;
   }
 
-  return (
-    <label className="flex items-center gap-2 text-sm text-muted">
-      <span className="text-label">Bank</span>
-      <select
-        value={bank}
-        onChange={(event) => selectBank(event.target.value)}
-        className="h-11 rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
-      >
-        {banks.banks.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  return <Dropdown label="Bank" value={bank} options={banks.banks} onChange={selectBank} />;
 }

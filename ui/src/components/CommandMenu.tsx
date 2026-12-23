@@ -45,11 +45,11 @@ export function CommandMenu() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Open command menu"
-        className="flex h-11 items-center gap-2 rounded-control border border-line bg-surface px-3 text-sm text-muted hover:text-ink"
+        className="ctl"
       >
         <Search aria-hidden="true" className="h-4 w-4" />
         <span className="hidden sm:inline">Search</span>
-        <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-label">⌘K</kbd>
+        <kbd className="rounded border border-ink/15 px-1.5 py-0.5 font-mono text-xs text-label">Ctrl K</kbd>
       </button>
 
       <Dialog

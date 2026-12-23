@@ -217,6 +217,13 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
       });
       return;
     }
+    if (state === "loading") {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    if (url.includes("/decision-counts") && (state === "ready" || state === "empty" || state === "loading")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ slices: [] }) });
+      return;
+    }
     if (state === "abort") {
       await route.abort("failed");
       return;
@@ -228,9 +235,6 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
         body: JSON.stringify({ error: { code: "console_unavailable", message: "unavailable" } }),
       });
       return;
-    }
-    if (state === "loading") {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
     }
     // sample data for the action detail endpoint
     if (/\/v1\/console\/[^/]+\/actions\/\d+(?:\?|$)/.test(url)) {
@@ -251,6 +255,12 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
   return (nextState: ForcedState) => {
     state = nextState;
   };
+}
+
+/** Picks a bank from the top bar's dropdown. */
+async function chooseBank(page: Page, bank: string): Promise<void> {
+  await page.getByRole("button", { name: /^Bank:/ }).click();
+  await page.getByRole("option", { name: bank }).click();
 }
 
 /** Saves one screenshot for this route and state. */
@@ -297,7 +307,7 @@ for (const route of ENDPOINT_ROUTES) {
       await expect(page.getByTestId("ready-count")).toHaveText("7");
 
       setState("error");
-      await page.getByLabel("Bank").selectOption("bank_1");
+      await chooseBank(page, "bank_1");
 
       await expect(page.getByText("Data unavailable")).toBeVisible();
       await expect(page.getByTestId("ready-count")).toHaveCount(0);
@@ -311,7 +321,7 @@ for (const route of ENDPOINT_ROUTES) {
       await expect(page.getByTestId("ready-count")).toHaveText("7");
 
       setState("abort");
-      await page.getByLabel("Bank").selectOption("bank_1");
+      await chooseBank(page, "bank_1");
 
       await expect(page.getByText("Data unavailable")).toBeVisible();
       await expect(page.getByTestId("ready-count")).toHaveCount(0);

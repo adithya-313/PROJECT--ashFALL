@@ -1006,3 +1006,100 @@ async def test_action_status_filter_limit_and_422(env: dict[str, Any]) -> None:
 
     bad_status = await get(env, "/v1/console/bank_0/actions?status=bogus")
     assert bad_status.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# decision counts per time slice
+# ---------------------------------------------------------------------------
+
+
+def slice_totals(body: dict[str, Any]) -> list[tuple[int, int, int, int]]:
+    """Each slice as (allow, warn, hold, unscored), oldest first."""
+    return [(item["allow"], item["warn"], item["hold"], item["unscored"]) for item in body["slices"]]
+
+
+async def seed_counted(connection: asyncpg.Connection, bank_id: str, payment_id: str, age_seconds: int,
+                       decision: str) -> None:
+    """Seeds one decision whose event time is age_seconds before NEWEST."""
+    await insert_decision(
+        connection, bank_id, payment_id, event_time=NEWEST - timedelta(seconds=age_seconds), decision=decision
+    )
+
+
+async def test_decision_counts_fall_in_their_slices(env: dict[str, Any]) -> None:
+    """Counts land in the right slice, a slice edge belongs to the older slice, and older rows are left out."""
+    connection = env["connection"]
+    for payment_id, age, decision in (
+        ("pay_now", 0, "hold"),
+        ("pay_same_time", 0, "hold"),
+        ("pay_59", 59, "allow"),
+        ("pay_60", 60, "warn"),
+        ("pay_last_inside", 299, "unscored"),
+        ("pay_window_edge", 300, "allow"),
+        ("pay_long_ago", 4000, "hold"),
+    ):
+        await seed_counted(connection, "bank_0", payment_id, age, decision)
+
+    response = await get(env, "/v1/console/bank_0/decision-counts?window_minutes=5&slice_seconds=60")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["bank_id"], body["window_minutes"], body["slice_seconds"]) == ("bank_0", 5, 60)
+    assert slice_totals(body) == [(0, 0, 0, 1), (0, 0, 0, 0), (0, 0, 0, 0), (0, 1, 0, 0), (1, 0, 2, 0)]
+    assert [item["start"] for item in body["slices"]] == [
+        (NEWEST - timedelta(seconds=seconds)).isoformat() for seconds in (300, 240, 180, 120, 60)
+    ]
+
+
+async def test_decision_counts_shorten_the_oldest_slice(env: dict[str, Any]) -> None:
+    """A window that is not a whole number of slices keeps the newest slices whole and starts at the window."""
+    await seed_counted(env["connection"], "bank_0", "pay_now", 0, "allow")
+    await seed_counted(env["connection"], "bank_0", "pay_oldest", 299, "warn")
+
+    response = await get(env, "/v1/console/bank_0/decision-counts?window_minutes=5&slice_seconds=120")
+
+    body = response.json()
+    assert slice_totals(body) == [(0, 1, 0, 0), (0, 0, 0, 0), (1, 0, 0, 0)]
+    assert body["slices"][0]["start"] == (NEWEST - timedelta(seconds=300)).isoformat()
+
+
+async def test_decision_counts_for_an_empty_bank_are_zeros(env: dict[str, Any]) -> None:
+    """With no decisions there is no world time, so every slice is zero and has no start."""
+    response = await get(env, "/v1/console/bank_0/decision-counts")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["window_minutes"], body["slice_seconds"]) == (30, 60)
+    assert slice_totals(body) == [(0, 0, 0, 0)] * 30
+    assert {item["start"] for item in body["slices"]} == {None}
+
+
+async def test_decision_counts_hide_another_banks_rows(env: dict[str, Any]) -> None:
+    """A newer row of another bank neither counts nor moves the window."""
+    connection = env["connection"]
+    await seed_counted(connection, "bank_0", "pay_mine", 600, "allow")
+    await seed_counted(connection, "bank_1", "pay_theirs", 0, "hold")
+    assert await connection.fetchval("SELECT count(*) FROM bank_decision_requests") == 2
+
+    response = await get(env, "/v1/console/bank_0/decision-counts?window_minutes=5&slice_seconds=300")
+
+    body = response.json()
+    assert slice_totals(body) == [(1, 0, 0, 0)]
+    assert body["slices"][0]["start"] == (NEWEST - timedelta(seconds=900)).isoformat()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "window_minutes=4",
+        "window_minutes=181",
+        "slice_seconds=9",
+        "slice_seconds=601",
+        "window_minutes=180&slice_seconds=29",
+    ],
+)
+async def test_decision_counts_bad_parameters_are_refused(env: dict[str, Any], query: str) -> None:
+    """Out-of-range values, and more than 360 slices, answer 422."""
+    response = await get(env, f"/v1/console/bank_0/decision-counts?{query}")
+
+    assert response.status_code == 422

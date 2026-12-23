@@ -1,33 +1,26 @@
 // File: ui/src/live/chart.ts
-// Purpose: Pure helpers for the measured-stage chart: axis mapping and the canvas drawing inputs. Keeping the
-// mapping here lets the canvas component stay small and testable.
+// Purpose: The one scale of the time chart. The canvas drawing and the buttons over held dots both place a decision
+// with these functions and the same measured width, so a button always sits on its dot.
 
-import { amountDotRadius, logScalePosition } from "@/lib/live";
+/** The chart's height in CSS pixels. */
+export const CHART_HEIGHT = 286;
 
-/** Maps an event time to a horizontal canvas coordinate. */
-export function timeToX(eventTime: string, minTime: number, maxTime: number, width: number): number {
-  const span = Math.max(1, maxTime - minTime);
-  return ((new Date(eventTime).getTime() - minTime) / span) * (width - 40) + 20;
+/** Room kept at the left for the axis numbers and at the right and bottom for text. */
+export const PAD = { left: 36, right: 12, top: 18, bottom: 26 };
+
+/** The log axis runs over this range of milliseconds; values outside are drawn on the edge. */
+const MIN_MS = 0.5;
+const MAX_MS = 200;
+
+/** Maps an event time to a horizontal position inside a chart of this width. */
+export function timeToX(timeMs: number, startMs: number, endMs: number, width: number): number {
+  const span = Math.max(1, endMs - startMs);
+  return PAD.left + ((timeMs - startMs) / span) * (width - PAD.left - PAD.right);
 }
 
-/** Maps a measured stage time to a vertical canvas coordinate on a log scale 0.5-200 ms. */
-export function stageToY(value: number, height: number, _limit: number): number {
-  void _limit;
-  const min = 0.5;
-  const max = 200;
-  const clamped = Math.min(max, Math.max(min, value));
-  const logMin = Math.log10(min);
-  const logMax = Math.log10(max);
-  const pos = (Math.log10(clamped) - logMin) / (logMax - logMin);
-  return height - 20 - pos * (height - 40);
-}
-
-/** Re-exports the shared dot-size helper under a chart-friendly name. */
-export function dotRadius(amountPaise: number): number {
-  return amountDotRadius(amountPaise);
-}
-
-/** Re-exports the shared log-scale helper for the score bar. */
-export function scorePosition(value: number, min: number, max: number): number {
-  return logScalePosition(value, min, max);
+/** Maps a measured stage time to a vertical position on the log axis. */
+export function stageToY(value: number): number {
+  const clamped = Math.min(MAX_MS, Math.max(MIN_MS, value));
+  const fraction = Math.log(clamped / MIN_MS) / Math.log(MAX_MS / MIN_MS);
+  return CHART_HEIGHT - PAD.bottom - fraction * (CHART_HEIGHT - PAD.top - PAD.bottom);
 }

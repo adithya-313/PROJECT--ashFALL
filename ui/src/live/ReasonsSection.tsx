@@ -1,106 +1,101 @@
 // File: ui/src/live/ReasonsSection.tsx
-// Purpose: Section 03 of the X-ray panel: TreeSHAP contributions for model decisions, reason codes for
-// rules decisions, or a plain "none" message otherwise.
+// Purpose: The Why tab: TreeSHAP contributions from POST /explain for a model decision, the stored reason_codes for
+// a rules decision, or "none". An unavailable explanation shows the API's own reason.
 
+import type { DecisionDetailResponse, ExplainResponse } from "@/api/engine/client";
 import { sortContributionsByMagnitude } from "@/lib/live";
-import type { DecisionDetailResponse } from "@/api/engine/client";
-import type { ExplainResponse } from "@/api/engine/client";
+
 import type { LiveModel } from "./types";
 
-type ReasonsSectionProps = {
-  detail: DecisionDetailResponse;
-  model: LiveModel | null;
-  explain: ExplainResponse | null;
-  explainLoading: boolean;
-};
+/** The most contributions listed. */
+const SHOWN = 7;
 
-function ModelReasons({ explain, explainLoading }: { explain: ExplainResponse | null; explainLoading: boolean }) {
+interface ReasonsSectionProps {
+  readonly detail: DecisionDetailResponse;
+  readonly model: LiveModel | null;
+  readonly explain: ExplainResponse | null;
+  readonly explainLoading: boolean;
+}
+
+/** The contributions of a model decision, biggest first. */
+function ModelReasons({ explain, explainLoading }: Pick<ReasonsSectionProps, "explain" | "explainLoading">) {
   if (explainLoading) {
-    return <p className="mt-2 text-sm text-muted">Loading explanation…</p>;
+    return <p className="text-sm text-muted">Loading explanation…</p>;
   }
   if (explain === null) {
-    return <p className="mt-2 text-sm text-muted">explanation unavailable</p>;
+    return <p className="text-sm text-muted">explanation unavailable</p>;
   }
   if (!explain.available) {
     return (
-      <p className="mt-2 text-sm text-muted">
+      <p className="text-sm text-muted">
         explanation unavailable: {explain.reason}
-        {explain.recomputed !== null && explain.recomputed !== undefined
+        {explain.recomputed != null
           ? ` (recomputed ${explain.recomputed.toFixed(6)}, stored ${explain.stored?.toFixed(6)})`
           : ""}
       </p>
     );
   }
-  const sorted = sortContributionsByMagnitude(explain.contributions ?? []).slice(0, 6);
+  const sorted = sortContributionsByMagnitude(explain.contributions ?? []).slice(0, SHOWN);
+  const widest = Math.max(...sorted.map((item) => Math.abs(item.contribution)), Number.EPSILON);
   return (
     <>
-      <p className="mt-2 text-xs text-muted">{explain.label}</p>
-      <div className="mt-3 space-y-2">
-        {sorted.map((contribution) => (
-          <div key={contribution.feature} className="text-xs">
-            <div className="flex justify-between">
-              <span className="text-ink">{contribution.feature}</span>
-              <span className="font-mono text-muted">
-                {String(contribution.value ?? "—")} ·{" "}
-                <span data-testid={`contribution-${contribution.feature}-value`}>{contribution.contribution}</span>
+      <p className="mb-2 text-small text-muted">{explain.label}</p>
+      <p className="flex justify-between text-small">
+        <span className="text-blue-text">towards Allow</span>
+        <span className="text-ember-text">towards Hold</span>
+      </p>
+      <ul>
+        {sorted.map((item) => (
+          <li key={item.feature} className="py-1.5 text-sm">
+            <div className="flex justify-between gap-2">
+              <span className="text-ink">
+                {item.feature.replaceAll("_", " ")}{" "}
+                <span className="text-small text-muted">{String(item.value ?? "—")}</span>
+              </span>
+              <span className="font-mono" data-testid={`contribution-${item.feature}-value`}>
+                {item.contribution >= 0 ? "+" : ""}
+                {item.contribution.toFixed(2)}
               </span>
             </div>
-            <div className="mt-1 h-2 rounded-full bg-raised">
+            <div className="relative mt-1 h-1.5">
               <div
-                className={`h-2 rounded-full ${contribution.contribution >= 0 ? "bg-ember" : "bg-blue"}`}
-                style={{
-                  width: `${Math.min(100, Math.abs(contribution.contribution) * 100)}%`,
-                  marginLeft: contribution.contribution >= 0 ? "50%" : undefined,
-                }}
+                className={`absolute h-1.5 rounded-full ${item.contribution >= 0 ? "left-1/2 bg-ember" : "right-1/2 bg-blue"}`}
+                style={{ width: `${(Math.abs(item.contribution) / widest) * 50}%` }}
               />
             </div>
-          </div>
+          </li>
         ))}
-      </div>
-      <p className="mt-2 text-xs text-muted" data-testid="explanation-check">
+      </ul>
+      <p className="mt-2 text-small text-label" data-testid="explanation-check">
         check: |recomputed − stored| = {explain.abs_diff?.toFixed(6) ?? "—"}
       </p>
     </>
   );
 }
 
-function RulesReasons({ detail }: { detail: DecisionDetailResponse }) {
-  return (
-    <div className="mt-2">
-      <p className="text-xs text-muted">reason codes at decision time (rules path)</p>
-      <ul className="mt-1 space-y-1 text-sm text-ink">
-        {(detail.reason_codes ?? []).map((code) => (
-          <li key={code}>{code}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
+/** What moved this decision. */
 export function ReasonsSection({ detail, model, explain, explainLoading }: ReasonsSectionProps) {
   if (detail.decision_path === "model") {
     return (
-      <section className="rounded-panel border border-line bg-panel p-4">
-        <p className="text-xs font-semibold text-label">03 WHAT MOVED THE SCORE</p>
+      <>
         <ModelReasons explain={explain} explainLoading={explainLoading} />
-        {model !== null && model.explanations.enabled === false ? (
-          <p className="mt-2 text-xs text-muted">Explanations disabled: {model.explanations.reason}</p>
+        {model?.explanations?.enabled === false ? (
+          <p className="mt-2 text-small text-muted">Explanations disabled: {model.explanations.reason}</p>
         ) : null}
-      </section>
+      </>
     );
   }
   if (detail.decision_path === "rules") {
     return (
-      <section className="rounded-panel border border-line bg-panel p-4">
-        <p className="text-xs font-semibold text-label">03 WHAT MOVED THE SCORE</p>
-        <RulesReasons detail={detail} />
-      </section>
+      <>
+        <p className="text-small text-muted">reason codes at decision time (rules path)</p>
+        <ul className="mt-1 space-y-1 font-mono text-sm text-ink">
+          {(detail.reason_codes ?? []).map((code) => (
+            <li key={code}>{code}</li>
+          ))}
+        </ul>
+      </>
     );
   }
-  return (
-    <section className="rounded-panel border border-line bg-panel p-4">
-      <p className="text-xs font-semibold text-label">03 WHAT MOVED THE SCORE</p>
-      <p className="mt-2 text-sm text-muted">none</p>
-    </section>
-  );
+  return <p className="text-sm text-muted">none</p>;
 }
