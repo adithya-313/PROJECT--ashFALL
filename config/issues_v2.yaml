@@ -290,15 +290,16 @@ issues:
   12-4:
     title: "The analyst needed a queue and a score that don't exist yet"
     origin: revision_2
-    status: partial
+    status: built
     levels: [12, 22]
-    parts: [12e]
+    parts: [12e, 22b]
     evidence:
       - {kind: amendment, id: A-022}
       - {kind: config, file: config/analyst.yaml, name: analyst}
       - {kind: test, file: tests/unit/world/test_analyst.py, name: test_decide_case_is_pure_and_uses_no_global_random_state}
       - {kind: test, file: tests/unit/world/test_analyst.py, name: test_drawing_parameters_takes_exactly_six_draws_whatever_the_config}
-    later_work: ["Level 22: wire the analyst to the real case queue"]
+      - {kind: test, file: tests/integration/test_simulated_analyst.py, name: test_a_day_stops_at_whole_cases_inside_the_shift}
+      - {kind: test, file: tests/integration/test_simulated_analyst.py, name: test_score_evidence_and_load_reach_the_analyst}
   12-5:
     title: "Registry-report ownership with Level 13 was unclear"
     origin: revision_2
@@ -753,7 +754,7 @@ issues:
       - {kind: amendment, id: A-036}
     later_work:
       - "Level 18: leakage checklist for label-based features, run automatically (plan section 22)"
-      - "Level 22: feedback-loop handling (analyst labels exist only for cases ashFALL queued); bias measured in Level 28"
+      - "Level 28: measure the feedback-loop bias (analyst labels exist only for cases ashFALL queued); since Level 22 every such label carries source analyst and its reviewer in via, so it can be separated"
   15-7:
     title: "Global event order; feature_log size"
     origin: revision_2
@@ -942,9 +943,9 @@ issues:
   L4:
     title: "Analyst accuracy depends on evidence, load and score"
     origin: level_11
-    status: partial
-    levels: [12]
-    parts: [12e]
+    status: built
+    levels: [12, 22]
+    parts: [12e, 22b]
     v1_status: built
     evidence:
       - {kind: config, file: config/analyst.yaml, name: analyst}
@@ -952,7 +953,8 @@ issues:
       - {kind: test, file: tests/unit/world/test_analyst.py, name: test_measured_accuracy_matches_the_formula}
       - {kind: test, file: tests/unit/world/test_analyst.py, name: test_automation_bias_copies_the_score_and_a_zero_share_ignores_it}
       - {kind: doc, file: docs/research/amendments.md, text: "## A-022"}
-    later_work: ["Level 22: wire the analyst to the real case queue"]
+      - {kind: test, file: tests/integration/test_simulated_analyst.py, name: test_a_day_stops_at_whole_cases_inside_the_shift}
+      - {kind: test, file: tests/integration/test_simulated_analyst.py, name: test_score_evidence_and_load_reach_the_analyst}
   L5:
     title: "Bulk-label events"
     origin: level_11
@@ -1098,7 +1100,7 @@ issues:
     status: planned
     levels: [21]
     parts: []
-    later_work: ["Level 22: the world does not yet generate disputes or revokes; the engine-side appeal path exists (Level 21)."]
+    later_work: ["Level 22: was not among this level's tasks, so a later level must take it; the world does not generate disputes or revokes, and only the engine-side appeal path exists (Level 21)."]
   16-8:
     title: "Registry coverage by mule depth (N2) not implemented; one uniform reporting share"
     origin: revision_2
@@ -1167,7 +1169,15 @@ issues:
     status: partial
     levels: [20]
     parts: []
-    later_work: ["Level 22: writing reason codes at decision time was not part of Level 21."]
+    later_work: ["Level 22: was not among this level's tasks, so a later level must take it; reason codes are still not written at decision time for model decisions."]
     evidence:
       - {kind: doc, file: api/v1/console_explain.py, text: "Level 18 model card not available or missing the model hashes"}
       - {kind: test, file: tests/integration/test_console_explain.py, name: test_model_card_missing_or_incomplete_disables_explanations}
+  22-1:
+    title: "Held payments do not become analyst cases"
+    origin: revision_2
+    status: deferred
+    levels: [22]
+    parts: [22a]
+    reason: "A payment case names the sender, who may be the victim, so a fraud verdict could label a victim as a mule."
+    later_work: ["Level 22: open a case on the receiving account when it belongs to the same bank; not scheduled yet"]

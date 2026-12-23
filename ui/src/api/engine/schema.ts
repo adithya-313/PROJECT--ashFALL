@@ -147,6 +147,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/approvals/{task_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Approval
+         * @description Approves or rejects one open approval task, which makes its action active or rejected. Writes no label.
+         *
+         *     Writes switched off -> 403; not sent as JSON -> 415; no such task for this bank -> 404; already answered -> 409;
+         *     a blank reason -> 422.
+         */
+        post: operations["decide_approval_v1_console__bank_id__approvals__task_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Cases
+         * @description Returns the bank's open cases in review order: the case leaving the most harm waiting comes first.
+         *
+         *     Cases ranked beyond the daily capacity are marked, and the overflow totals cover the whole queue, not only the
+         *     listed cases. A bank without cases answers a null run and zero totals. Unknown bank -> 404.
+         */
+        get: operations["read_cases_v1_console__bank_id__cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Case
+         * @description Returns one case with its stored decision, the actions and approval tasks of that decision, the labels the bank
+         *     holds for the account, and whether it can be decided now.
+         *
+         *     A case of another bank, or one that does not exist, is a 404 case_not_found.
+         */
+        get: operations["read_case_v1_console__bank_id__cases__case_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/cases/{case_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Case
+         * @description Records a person's verdict: closes the case and writes exactly one label. No action changes.
+         *
+         *     Writes switched off -> 403; not sent as JSON -> 415; no such case for this bank -> 404; already decided, or a
+         *     run whose id cannot name a label -> 409; a blank reason -> 422. Returns the closed case.
+         */
+        post: operations["decide_case_v1_console__bank_id__cases__case_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decision-counts": {
         parameters: {
             query?: never;
@@ -276,6 +368,29 @@ export interface paths {
          *     get_overview() for why the wall clock is not used. Unknown bank -> 404.
          */
         get: operations["read_overview_v1_console__bank_id__overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/shadow-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Shadow Log
+         * @description Returns the bank's decisions newest first, each with the outcome the bank has learned since (null until then).
+         *
+         *     The totals count every decision that matches the filters. The outcome of a payment whose receiving account is at
+         *     another bank stays null, because a bank cannot see another bank's labels. Unknown bank -> 404.
+         */
+        get: operations["read_shadow_log_v1_console__bank_id__shadow_log_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -547,6 +662,41 @@ export interface components {
             status: "open" | "upheld" | "released";
         };
         /**
+         * ApprovalDecisionRequest
+         * @description A reviewer's answer to one approval task.
+         */
+        ApprovalDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ApprovalDecisionResponse
+         * @description What the approval task and its action became.
+         */
+        ApprovalDecisionResponse: {
+            /** Action Id */
+            action_id: number;
+            /**
+             * Action Status
+             * @enum {string}
+             */
+            action_status: "pending_approval" | "active" | "rejected" | "released" | "expired";
+            /** Resolved At */
+            resolved_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "approved" | "rejected";
+            /** Task Id */
+            task_id: number;
+        };
+        /**
          * ApprovalItem
          * @description One open approval task with the case facts and the alternative the chooser did not take.
          */
@@ -647,6 +797,99 @@ export interface components {
             segment_weight: number;
             /** Share Restricted */
             share_restricted: number;
+        };
+        /**
+         * CaseApprovalTask
+         * @description One approval task of the case's decision, so the page can link to it.
+         */
+        CaseApprovalTask: {
+            /** Action Id */
+            action_id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "approved" | "rejected";
+            /** Task Id */
+            task_id: number;
+        };
+        /**
+         * CaseDecisionRequest
+         * @description A reviewer's verdict on one case.
+         */
+        CaseDecisionRequest: {
+            /** Reason */
+            reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "fraud" | "not_fraud";
+        };
+        /**
+         * CaseDetail
+         * @description Everything a case page shows: the case, the decision it came from, its evidence and what may be done.
+         */
+        CaseDetail: {
+            /** Account Id */
+            account_id: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "person" | "shop";
+            /** Actions */
+            actions: components["schemas"]["ActionSummary"][];
+            /** Approval Tasks */
+            approval_tasks: components["schemas"]["CaseApprovalTask"][];
+            /** Bank Id */
+            bank_id: string;
+            /** Can Decide */
+            can_decide: boolean;
+            /** Case Id */
+            case_id: number;
+            /** Closed At */
+            closed_at: string | null;
+            decision: components["schemas"]["ActionDecision"];
+            /** Labels */
+            labels: components["schemas"]["AccountLabel"][];
+            /** Opened At */
+            opened_at: string;
+            /** Reason */
+            reason: string | null;
+            /** Reviewer */
+            reviewer: ("person" | "simulated_analyst") | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Verdict */
+            verdict: ("fraud" | "not_fraud") | null;
+            /** Verdict Choices */
+            verdict_choices: ("fraud" | "not_fraud")[];
+        };
+        /**
+         * CaseQueueResponse
+         * @description The front of one bank's case queue. The totals describe the whole queue, not only the listed cases.
+         */
+        CaseQueueResponse: {
+            /** Bank Id */
+            bank_id: string;
+            /** Capacity */
+            capacity: number;
+            /** Items */
+            items: components["schemas"]["QueuedCaseItem"][];
+            /** Overflow Count */
+            overflow_count: number;
+            /** Overflow Harm Paise */
+            overflow_harm_paise: number;
+            /** Run Id */
+            run_id: string | null;
+            /** Total Open */
+            total_open: number;
         };
         /**
          * DecisionCountSlice
@@ -895,6 +1138,84 @@ export interface components {
             window_minutes?: number | null;
             /** Window Seconds */
             window_seconds?: number | null;
+        };
+        /**
+         * QueuedCaseItem
+         * @description One open case at its place in the queue.
+         */
+        QueuedCaseItem: {
+            /** Account Id */
+            account_id: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "person" | "shop";
+            /** Case Id */
+            case_id: number;
+            /** Chosen Action */
+            chosen_action: string;
+            /** Complaint Count */
+            complaint_count: number;
+            /** Mule Probability */
+            mule_probability: number;
+            /** Opened At */
+            opened_at: string;
+            /** Over Capacity */
+            over_capacity: boolean;
+            /** Rank */
+            rank: number;
+            /** Waiting Harm Paise */
+            waiting_harm_paise: number;
+        };
+        /**
+         * ShadowLogItem
+         * @description One decision with what the bank has learned about it since.
+         */
+        ShadowLogItem: {
+            /** Account Id */
+            account_id: string;
+            /** Answer */
+            answer: string;
+            /** Decided At */
+            decided_at: string;
+            /**
+             * Decision Kind
+             * @enum {string}
+             */
+            decision_kind: "payment" | "account";
+            /** Decision Path */
+            decision_path: ("unscored" | "model" | "rules") | null;
+            /** Feature Status */
+            feature_status: string | null;
+            /** Outcome */
+            outcome: ("fraud" | "not_fraud") | null;
+            /** Outcome Arrived At */
+            outcome_arrived_at: string | null;
+            /** Outcome Source */
+            outcome_source: string | null;
+            /** Probability */
+            probability: number | null;
+            /** Reference */
+            reference: string;
+            /** Run Id */
+            run_id: string;
+        };
+        /**
+         * ShadowLogResponse
+         * @description A page of one bank's shadow log, newest decision first. The totals ignore the limit.
+         */
+        ShadowLogResponse: {
+            /** Bank Id */
+            bank_id: string;
+            /** Items */
+            items: components["schemas"]["ShadowLogItem"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+            /** With Outcome */
+            with_outcome: number;
         };
         /**
          * StageTime
@@ -1181,6 +1502,146 @@ export interface operations {
             };
         };
     };
+    decide_approval_v1_console__bank_id__approvals__task_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_cases_v1_console__bank_id__cases_get: {
+        parameters: {
+            query?: {
+                /** @description The run to show; the run of the bank's newest case by default. */
+                run_id?: string | null;
+                /** @description How many cases to list at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseQueueResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_case_v1_console__bank_id__cases__case_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_case_v1_console__bank_id__cases__case_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_decision_counts_v1_console__bank_id__decision_counts_get: {
         parameters: {
             query?: {
@@ -1378,6 +1839,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_shadow_log_v1_console__bank_id__shadow_log_get: {
+        parameters: {
+            query?: {
+                /** @description Only payment or only account decisions. */
+                kind?: ("payment" | "account") | null;
+                /** @description Only decisions with, or only without, a known outcome. */
+                has_outcome?: boolean | null;
+                /** @description How many decisions to list at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShadowLogResponse"];
                 };
             };
             /** @description Validation Error */

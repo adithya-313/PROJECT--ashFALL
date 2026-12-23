@@ -1,5 +1,5 @@
 # File: api/v1/console_models.py
-# Purpose: The response shapes of the read-only demo console (/v1/console/...).
+# Purpose: The request and response shapes of the demo console (/v1/console/...).
 #
 # What this file is for, in plain English:
 #   Every console endpoint answers with one of the models below. FastAPI turns these models into the OpenAPI
@@ -17,7 +17,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 #: The four answers a stored decision can carry (migration 0021 widened the old "unscored" check).
 DecisionAction = Literal["unscored", "allow", "warn", "hold"]
@@ -36,6 +36,15 @@ AppealStatus = Literal["open", "upheld", "released"]
 
 #: The three states an approval task can carry.
 ApprovalTaskStatus = Literal["open", "approved", "rejected"]
+
+#: The two states a review case can be in (migrations/0025_create_analyst_cases.sql).
+CaseStatus = Literal["open", "closed"]
+
+#: The two verdicts a reviewer can give about an account.
+CaseVerdict = Literal["fraud", "not_fraud"]
+
+#: Who reviewed: a real person, or the simulated analyst of a simulated run.
+Reviewer = Literal["person", "simulated_analyst"]
 
 #: The two case kinds the chooser answers.
 CaseKind = Literal["payment", "account"]
@@ -453,3 +462,142 @@ class ApprovalList(ConsoleModel):
     """Every open approval task of one bank, oldest first."""
 
     items: list[ApprovalItem]
+
+
+class QueuedCaseItem(ConsoleModel):
+    """One open case at its place in the queue."""
+
+    case_id: int
+    #: 1 is reviewed first.
+    rank: int
+    #: True when the rank is beyond the daily capacity, so the case will not be reached today.
+    over_capacity: bool
+    account_id: str
+    account_type: AccountType
+    chosen_action: str
+    mule_probability: float
+    complaint_count: int
+    #: The harm that keeps running while the case waits, in paise. The queue is ordered by it.
+    waiting_harm_paise: int
+    opened_at: str
+
+
+class CaseQueueResponse(ConsoleModel):
+    """The front of one bank's case queue. The totals describe the whole queue, not only the listed cases."""
+
+    bank_id: str
+    #: The run whose cases are shown, or null when the bank has no case at all.
+    run_id: str | None
+    #: How many cases the bank's reviewers finish in a day (config/case_queue.yaml).
+    capacity: int
+    total_open: int
+    overflow_count: int
+    overflow_harm_paise: int
+    items: list[QueuedCaseItem]
+
+
+class CaseApprovalTask(ConsoleModel):
+    """One approval task of the case's decision, so the page can link to it."""
+
+    task_id: int
+    action_id: int
+    status: ApprovalTaskStatus
+
+
+class CaseDetail(ConsoleModel):
+    """Everything a case page shows: the case, the decision it came from, its evidence and what may be done."""
+
+    case_id: int
+    bank_id: str
+    run_id: str
+    account_id: str
+    account_type: AccountType
+    status: CaseStatus
+    opened_at: str
+    #: These four are null while the case is open and filled together when it closes.
+    closed_at: str | None
+    verdict: CaseVerdict | None
+    reason: str | None
+    reviewer: Reviewer | None
+    decision: ActionDecision
+    actions: list[ActionSummary]
+    approval_tasks: list[CaseApprovalTask]
+    #: The labels this bank holds for the account in this run, newest first, at most 200.
+    labels: list[AccountLabel]
+    verdict_choices: list[CaseVerdict]
+    #: True only while the case is open and console writes are switched on.
+    can_decide: bool
+
+
+class ReasonedRequest(ConsoleModel):
+    """The base of the two write requests: both must say why."""
+
+    reason: str = Field(max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_must_say_something(cls, value: str) -> str:
+        """Trims the reason and refuses one that is blank or holds a NUL character, which Postgres cannot store."""
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("reason must not be blank")
+        if "\x00" in trimmed:
+            raise ValueError("reason must not contain a NUL character")
+        return trimmed
+
+
+class CaseDecisionRequest(ReasonedRequest):
+    """A reviewer's verdict on one case."""
+
+    verdict: CaseVerdict
+
+
+class ApprovalDecisionRequest(ReasonedRequest):
+    """A reviewer's answer to one approval task."""
+
+    decision: Literal["approve", "reject"]
+
+
+class ApprovalDecisionResponse(ConsoleModel):
+    """What the approval task and its action became."""
+
+    task_id: int
+    status: ApprovalTaskStatus
+    action_id: int
+    action_status: ActionStatus
+    resolved_at: str
+
+
+class ShadowLogItem(ConsoleModel):
+    """One decision with what the bank has learned about it since."""
+
+    #: "payment" for an answer to a payment, "account" for the action chosen for an account.
+    decision_kind: CaseKind
+    run_id: str
+    #: The payment id, or the case reference of an account decision.
+    reference: str
+    #: The sender of the payment, or the account that was decided on.
+    account_id: str
+    decided_at: str
+    #: allow, warn, hold or unscored for a payment; the chosen action for an account.
+    answer: str
+    #: Null for an account decision, and for a payment stored before the path was recorded.
+    decision_path: DecisionPath | None
+    #: The calibrated probability, or null when the payment was not scored by the model.
+    probability: float | None
+    #: The state of the logged features, or null when none were logged.
+    feature_status: str | None
+    #: Null until a label arrives, and always null when the receiving account is at another bank.
+    outcome: CaseVerdict | None
+    outcome_source: str | None
+    outcome_arrived_at: str | None
+
+
+class ShadowLogResponse(ConsoleModel):
+    """A page of one bank's shadow log, newest decision first. The totals ignore the limit."""
+
+    bank_id: str
+    total: int
+    with_outcome: int
+    truncated: bool
+    items: list[ShadowLogItem]

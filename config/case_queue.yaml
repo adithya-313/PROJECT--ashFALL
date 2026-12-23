@@ -1,0 +1,29 @@
+# =====================================================================
+# CASE QUEUE: how many cases reviewers can finish, and when evidence is strong
+# =====================================================================
+#
+# What this file is
+#   The case queue holds more cases than people can review. Cases ranked
+#   after this number are reported as overflow, with the harm they leave
+#   waiting, so the shortfall is visible instead of hidden. The second
+#   entry says how many complaints count as full evidence for the
+#   simulated analyst, whose accuracy falls when evidence is weak.
+#
+# Who reads it
+#   daily_capacity_cases: decisions/analyst_cases.py, for the case API. A
+#   simulated day does not use it: there, the capacity comes from the
+#   simulated analyst drawn for that world (world/analyst.py).
+#   complaints_for_full_evidence: evaluation/simulated_analyst.py.
+# =====================================================================
+
+daily_capacity_cases:
+  label: policy
+  value: 144
+  reason: "The number of cases a typical review team finishes in one day, so the queue can say which cases will not be reached."
+  derived_from: "midpoints of the training ranges in config/analyst.yaml: 6 analysts on shift x 480 shift minutes / 20 minutes per case"
+
+complaints_for_full_evidence:
+  label: policy
+  value: 2
+  reason: "Two independent complaints are treated as complete evidence in a simulated review, the same count that allows the most severe action."
+  derived_from: "config/decision_costs.yaml, preconditions.min_complaints_for_freeze"

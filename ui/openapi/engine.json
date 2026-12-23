@@ -633,6 +633,78 @@
         "title": "Appeal",
         "type": "object"
       },
+      "ApprovalDecisionRequest": {
+        "additionalProperties": false,
+        "description": "A reviewer's answer to one approval task.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "decision"
+        ],
+        "title": "ApprovalDecisionRequest",
+        "type": "object"
+      },
+      "ApprovalDecisionResponse": {
+        "additionalProperties": false,
+        "description": "What the approval task and its action became.",
+        "properties": {
+          "action_id": {
+            "title": "Action Id",
+            "type": "integer"
+          },
+          "action_status": {
+            "enum": [
+              "pending_approval",
+              "active",
+              "rejected",
+              "released",
+              "expired"
+            ],
+            "title": "Action Status",
+            "type": "string"
+          },
+          "resolved_at": {
+            "title": "Resolved At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "action_id",
+          "action_status",
+          "resolved_at"
+        ],
+        "title": "ApprovalDecisionResponse",
+        "type": "object"
+      },
       "ApprovalItem": {
         "additionalProperties": false,
         "description": "One open approval task with the case facts and the alternative the chooser did not take.",
@@ -896,6 +968,270 @@
           "analyst_cost_paise"
         ],
         "title": "CandidateFormula",
+        "type": "object"
+      },
+      "CaseApprovalTask": {
+        "additionalProperties": false,
+        "description": "One approval task of the case's decision, so the page can link to it.",
+        "properties": {
+          "action_id": {
+            "title": "Action Id",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "action_id",
+          "status"
+        ],
+        "title": "CaseApprovalTask",
+        "type": "object"
+      },
+      "CaseDecisionRequest": {
+        "additionalProperties": false,
+        "description": "A reviewer's verdict on one case.",
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "fraud",
+              "not_fraud"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "verdict"
+        ],
+        "title": "CaseDecisionRequest",
+        "type": "object"
+      },
+      "CaseDetail": {
+        "additionalProperties": false,
+        "description": "Everything a case page shows: the case, the decision it came from, its evidence and what may be done.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_type": {
+            "enum": [
+              "person",
+              "shop"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "approval_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/CaseApprovalTask"
+            },
+            "title": "Approval Tasks",
+            "type": "array"
+          },
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "can_decide": {
+            "title": "Can Decide",
+            "type": "boolean"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ActionDecision"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/AccountLabel"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "opened_at": {
+            "title": "Opened At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "simulated_analyst"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fraud",
+                  "not_fraud"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "verdict_choices": {
+            "items": {
+              "enum": [
+                "fraud",
+                "not_fraud"
+              ],
+              "type": "string"
+            },
+            "title": "Verdict Choices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_id",
+          "bank_id",
+          "run_id",
+          "account_id",
+          "account_type",
+          "status",
+          "opened_at",
+          "closed_at",
+          "verdict",
+          "reason",
+          "reviewer",
+          "decision",
+          "actions",
+          "approval_tasks",
+          "labels",
+          "verdict_choices",
+          "can_decide"
+        ],
+        "title": "CaseDetail",
+        "type": "object"
+      },
+      "CaseQueueResponse": {
+        "additionalProperties": false,
+        "description": "The front of one bank's case queue. The totals describe the whole queue, not only the listed cases.",
+        "properties": {
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "capacity": {
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedCaseItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "overflow_count": {
+            "title": "Overflow Count",
+            "type": "integer"
+          },
+          "overflow_harm_paise": {
+            "title": "Overflow Harm Paise",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "total_open": {
+            "title": "Total Open",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bank_id",
+          "run_id",
+          "capacity",
+          "total_open",
+          "overflow_count",
+          "overflow_harm_paise",
+          "items"
+        ],
+        "title": "CaseQueueResponse",
         "type": "object"
       },
       "DecisionCountSlice": {
@@ -1651,6 +1987,233 @@
         "title": "OverviewResponse",
         "type": "object"
       },
+      "QueuedCaseItem": {
+        "additionalProperties": false,
+        "description": "One open case at its place in the queue.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_type": {
+            "enum": [
+              "person",
+              "shop"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "chosen_action": {
+            "title": "Chosen Action",
+            "type": "string"
+          },
+          "complaint_count": {
+            "title": "Complaint Count",
+            "type": "integer"
+          },
+          "mule_probability": {
+            "title": "Mule Probability",
+            "type": "number"
+          },
+          "opened_at": {
+            "title": "Opened At",
+            "type": "string"
+          },
+          "over_capacity": {
+            "title": "Over Capacity",
+            "type": "boolean"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "waiting_harm_paise": {
+            "title": "Waiting Harm Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "rank",
+          "over_capacity",
+          "account_id",
+          "account_type",
+          "chosen_action",
+          "mule_probability",
+          "complaint_count",
+          "waiting_harm_paise",
+          "opened_at"
+        ],
+        "title": "QueuedCaseItem",
+        "type": "object"
+      },
+      "ShadowLogItem": {
+        "additionalProperties": false,
+        "description": "One decision with what the bank has learned about it since.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision_kind": {
+            "enum": [
+              "payment",
+              "account"
+            ],
+            "title": "Decision Kind",
+            "type": "string"
+          },
+          "decision_path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unscored",
+                  "model",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Path"
+          },
+          "feature_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Status"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fraud",
+                  "not_fraud"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "outcome_arrived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Arrived At"
+          },
+          "outcome_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Source"
+          },
+          "probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_kind",
+          "run_id",
+          "reference",
+          "account_id",
+          "decided_at",
+          "answer",
+          "decision_path",
+          "probability",
+          "feature_status",
+          "outcome",
+          "outcome_source",
+          "outcome_arrived_at"
+        ],
+        "title": "ShadowLogItem",
+        "type": "object"
+      },
+      "ShadowLogResponse": {
+        "additionalProperties": false,
+        "description": "A page of one bank's shadow log, newest decision first. The totals ignore the limit.",
+        "properties": {
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowLogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "with_outcome": {
+            "title": "With Outcome",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bank_id",
+          "total",
+          "with_outcome",
+          "truncated",
+          "items"
+        ],
+        "title": "ShadowLogResponse",
+        "type": "object"
+      },
       "StageTime": {
         "additionalProperties": false,
         "description": "One stored stage of a decision: its name, the bucket it belongs to, and how long it took.",
@@ -2182,6 +2745,257 @@
         ]
       }
     },
+    "/v1/console/{bank_id}/approvals/{task_id}/decision": {
+      "post": {
+        "description": "Approves or rejects one open approval task, which makes its action active or rejected. Writes no label.\n\nWrites switched off -> 403; not sent as JSON -> 415; no such task for this bank -> 404; already answered -> 409;\na blank reason -> 422.",
+        "operationId": "decide_approval_v1_console__bank_id__approvals__task_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Approval",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/cases": {
+      "get": {
+        "description": "Returns the bank's open cases in review order: the case leaving the most harm waiting comes first.\n\nCases ranked beyond the daily capacity are marked, and the overflow totals cover the whole queue, not only the\nlisted cases. A bank without cases answers a null run and zero totals. Unknown bank -> 404.",
+        "operationId": "read_cases_v1_console__bank_id__cases_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The run to show; the run of the bank's newest case by default.",
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The run to show; the run of the bank's newest case by default.",
+              "title": "Run Id"
+            }
+          },
+          {
+            "description": "How many cases to list at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many cases to list at most.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseQueueResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Cases",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/cases/{case_id}": {
+      "get": {
+        "description": "Returns one case with its stored decision, the actions and approval tasks of that decision, the labels the bank\nholds for the account, and whether it can be decided now.\n\nA case of another bank, or one that does not exist, is a 404 case_not_found.",
+        "operationId": "read_case_v1_console__bank_id__cases__case_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Case",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/cases/{case_id}/decision": {
+      "post": {
+        "description": "Records a person's verdict: closes the case and writes exactly one label. No action changes.\n\nWrites switched off -> 403; not sent as JSON -> 415; no such case for this bank -> 404; already decided, or a\nrun whose id cannot name a label -> 409; a blank reason -> 422. Returns the closed case.",
+        "operationId": "decide_case_v1_console__bank_id__cases__case_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Case",
+        "tags": [
+          "console"
+        ]
+      }
+    },
     "/v1/console/{bank_id}/decision-counts": {
       "get": {
         "description": "Returns the bank's decision counts (allow, warn, hold, unscored) for each time slice of a window ending at\nits newest stored event time.\n\nA window of more than 360 slices -> 422. Unknown bank -> 404.",
@@ -2596,6 +3410,103 @@
           }
         },
         "summary": "Read Overview",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/shadow-log": {
+      "get": {
+        "description": "Returns the bank's decisions newest first, each with the outcome the bank has learned since (null until then).\n\nThe totals count every decision that matches the filters. The outcome of a payment whose receiving account is at\nanother bank stays null, because a bank cannot see another bank's labels. Unknown bank -> 404.",
+        "operationId": "read_shadow_log_v1_console__bank_id__shadow_log_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only payment or only account decisions.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "payment",
+                    "account"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only payment or only account decisions.",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Only decisions with, or only without, a known outcome.",
+            "in": "query",
+            "name": "has_outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only decisions with, or only without, a known outcome.",
+              "title": "Has Outcome"
+            }
+          },
+          {
+            "description": "How many decisions to list at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "How many decisions to list at most.",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowLogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Shadow Log",
         "tags": [
           "console"
         ]

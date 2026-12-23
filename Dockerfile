@@ -54,6 +54,8 @@ COPY config/console_what_if_switches.yaml config/console_what_if_switches.yaml
 # The console's action detail shows what each candidate action was priced from (decisions/action_config.py).
 COPY config/decision_costs.yaml config/decision_costs.yaml
 COPY config/legal_actions.yaml config/legal_actions.yaml
+# The case queue route reads how many cases reviewers finish in a day from this file.
+COPY config/case_queue.yaml config/case_queue.yaml
 
 
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.

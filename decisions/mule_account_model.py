@@ -7,7 +7,7 @@ police bulk reports and registry reports), never from hidden simulation truth, s
 lives in decisions/ and must not import evaluation.truth.
 
 TERM: account-day: one account's latest snapshot on one IST calendar day.
-TERM: positive account: an account with at least one bank-visible label in its world.
+TERM: positive account: an account with at least one bank-visible label whose verdict is "fraud" in its world.
 TERM: label day: the IST calendar date of a label's arrival_time.
 
 Inputs are plain snapshot and label rows. Missing or malformed required fields raise ValueError;
@@ -32,6 +32,7 @@ import yaml
 from core.event_clock import IST
 from decisions.anomaly_config import load_anomaly_detector_config
 from features.account_snapshots import account_feature_names
+from features.label_store import LABEL_VERDICTS
 
 __all__ = [
     "ALLOWED_DATA_PATHS",
@@ -54,6 +55,8 @@ ALLOWED_DATA_PATHS: frozenset[str] = frozenset({"rows", "compact"})
 #: Feature rows in account_model_feature_names() order: plain Python rows or a numpy array.
 FeatureRows = list[list[float]] | numpy.ndarray
 ALLOWED_LABEL_CUTS: frozenset[str] = frozenset({"arrival_time", "label_day"})
+#: The only verdict that marks an account as a mule in training. A "not_fraud" verdict clears it instead.
+POSITIVE_LABEL_VERDICT: str = "fraud"
 ALLOWED_PU_METHODS: frozenset[str] = frozenset({"none", "bagging", "elkan_noto"})
 ALLOWED_HYPERPARAMETER_SEARCHES: frozenset[str] = frozenset({"off", "optuna"})
 #: Parameters the Optuna search tunes, in the order the config lists them.
@@ -867,7 +870,7 @@ def build_training_rows(
     Args:
         snapshot_rows: Raw snapshot rows carrying world_id, bank_id, account_id, snapshot_time and
             snapshot_kind, plus the account features.
-        label_rows: Bank-visible label rows carrying world_id, account_id and arrival_time.
+        label_rows: Bank-visible label rows carrying world_id, account_id, source, verdict and arrival_time.
         label_cut: "arrival_time" keeps a positive account's snapshots only strictly before the
             exact moment of its first label; "label_day" is the legacy cut after the IST day of that
             label. Defaults to the value in config/mule_model.yaml.
@@ -878,11 +881,14 @@ def build_training_rows(
     Returns:
         (matrix, targets, row_keys) where matrix rows follow account_model_feature_names() order and
         contain floats with NaN for missing values, targets are 1 for positive accounts and 0 for
-        unlabelled accounts, and row_keys are (world_id, bank_id, account_id, IST day) per kept row.
+        accounts without a "fraud" label, and row_keys are (world_id, bank_id, account_id, IST day) per kept row.
 
     Key logic:
         One row per account-day is selected inside each world, because account identifiers repeat
-        across simulated worlds. A positive account keeps only snapshots up to its first label:
+        across simulated worlds. Only a label with verdict "fraud" makes an account positive. A "not_fraud"
+        label is skipped: an account that was only ever cleared keeps every day with target 0, exactly like
+        an unlabelled one, and an account with both verdicts is positive from its first "fraud" label.
+        A positive account keeps only snapshots up to its first label:
         under "arrival_time" the bank sees nothing at or after that instant, while "label_day"
         keeps the whole IST day and exists only to reproduce the first pilot dataset. The maturity window is
         measured per world against that world's own last snapshot day.
@@ -907,9 +913,16 @@ def build_training_rows(
     verdicts = sorted({_require_string(row, "verdict", "build_training_rows") for row in label_rows})
     print(f"Label values: source={sources} verdict={verdicts}")
 
+    unknown_verdicts = [verdict for verdict in verdicts if verdict not in LABEL_VERDICTS]
+    if unknown_verdicts:
+        raise ValueError(f"label verdict must be one of {LABEL_VERDICTS}; got {unknown_verdicts}")
+
     first_label_day: dict[tuple[str, str], date] = {}
     first_label_arrival: dict[tuple[str, str], datetime] = {}
     for row in label_rows:
+        # A review can clear an account. Counting that row would teach the model an innocent person as a mule.
+        if row["verdict"] != POSITIVE_LABEL_VERDICT:
+            continue
         world_id = _require_string(row, "world_id", "build_training_rows")
         account_id = _require_string(row, "account_id", "build_training_rows")
         arrival_time = _require_datetime(row, "arrival_time", "build_training_rows")

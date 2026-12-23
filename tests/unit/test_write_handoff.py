@@ -27,6 +27,16 @@ def test_architect_line_present() -> None:
     assert "Level 21's preflight decides where it is built" in document
 
 
+def test_level_22_lists_its_own_key_endpoints_and_limits() -> None:
+    document = build_document(22)
+    keys = document.split("## Config keys added in Level 22")[1].split("##")[0]
+    assert keys.split() == ["-", "`console_writes_enabled`"]
+    assert "- `/v1/console/{bank_id}/shadow-log`" in document
+    assert "- `22-1` (deferred)" in document
+    assert "clearing a person does not release their lien" in document
+    assert "Account-level risk is not live" not in document
+
+
 def test_config_keys_exist_in_core_config() -> None:
     document = build_document(21)
     config_text = (REPO_ROOT / "core" / "config.py").read_text(encoding="utf-8")
