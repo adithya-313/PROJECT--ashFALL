@@ -3,7 +3,7 @@
 """
 WHAT: Level 22 turns account decisions into review cases. This showcase works a SIMULATED day, floods the queue,
 counts the analyst's mistakes, proves the shadow log costs the decision path nothing, and decides one case through
-the real API. Checks 22-1 to 22-4 belong to part b, check 22-5 to part a; the screens arrive in part u.
+the real API. Checks 22-1 to 22-4 belong to part b, check 22-5 to part a, and the screens to part u.
 
 WHY: People cannot review everything and are sometimes wrong. Both facts have to be visible in the labels and in the
 harm left waiting, or later levels would train and measure on a world where review is free and perfect.
@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from showcase import level_22_checks as c
+from showcase import level_22_u as u
 from showcase.framework import CheckDefinition
 from showcase.isolation import get_showcase_database_url
 from showcase.preconditions import check_database
@@ -30,18 +31,20 @@ WHAT_YOU_SAW = (
     "human: some mules were cleared and some genuine customers accused, and those wrong verdicts went into the "
     "labels as they would in real life. The shadow log is a view over rows that are already stored, so a decision "
     "sends the same SQL whether it exists or not. Finally one case was opened and decided through the API: refused "
-    "while console writes were switched off, accepted once, and refused the second time, leaving one label."
+    "while console writes were switched off, accepted once, and refused the second time, leaving one label. "
+    "The screens were then used in a real browser: a case opened and decided, an approval answered, and every "
+    "number compared with the API. In quick mode that part is read from the committed record of a full run."
 )
 
 
 async def find_missing_preconditions() -> list[str]:
-    """Says what is missing before any check runs: Level 22 needs Postgres only."""
+    """Says what is missing before any check runs: Postgres, and for a full run the UI's packages."""
     problem = await check_database(get_showcase_database_url(), "docker compose up -d postgres")
-    return [] if problem is None else [problem]
+    return ([] if problem is None else [problem]) + u.find_missing_ui_tools()
 
 
 def get_checks(quick: bool = False) -> list[CheckDefinition]:
-    """Returns the five Level 22 checks; quick mode runs the same five, because they take seconds."""
+    """Returns the Level 22 checks; quick mode changes part u only, because the others take seconds."""
     del quick
 
     def d(name: str, kind: str, proves: str, run: Any, cause: str, where: str, part: str) -> CheckDefinition:
@@ -101,4 +104,5 @@ def get_checks(quick: bool = False) -> list[CheckDefinition]:
             "api/v1/console_cases.py, decisions/analyst_cases.py (decide_case_verdict)",
             "a",
         ),
+        *u.get_checks(),
     ]

@@ -56,12 +56,19 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "Nothing outside the showcases and tests creates account decisions yet, so a running system has no cases "
         "until a later level calls decisions/action_runner.py (decide_and_store).",
         "No traces table and no trace on the case page yet: Level 23 adds both.",
-        "Not built here: the screens (part 22u), which wait for Console v2 round 3 and its mockups.",
+        "Screens (part 22u): the case queue, the case page with the verdict panel, Investigate for one payment, the "
+        "approvals with their answers and the shadow log. Investigate follows Console v2 round 3; the queue and the "
+        "shadow log had no mockup and are built from the same design system.",
+        "On Investigate, other payments to the same receiver come from the bank's newest 500 decisions only, because "
+        "no endpoint searches by receiver. The page says so.",
+        "The part 22u evidence (reports/showcase/level_22/part_u/evidence.json) names the machine it was recorded on. "
+        "Its full run needs Postgres, Node and a browser, but no Docker.",
     ),
 }
 LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {
     22: (
         "py -3.12 -m showcase --level 22",
+        "py -3.12 -m showcase --level 22 --part u",
         "py -3.12 -m pytest -q -p no:cacheprovider tests/integration/test_analyst_cases.py "
         "tests/integration/test_console_cases.py tests/integration/test_shadow_log.py "
         "tests/integration/test_simulated_analyst.py",
