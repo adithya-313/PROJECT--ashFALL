@@ -39,6 +39,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 import asyncpg
 
@@ -105,7 +106,7 @@ class QueuedCase:
     rank: int
     over_capacity: bool
     account_id: str
-    account_type: str
+    account_type: Literal["person", "shop"]
     chosen_action: str
     mule_probability: float
     complaint_count: int
