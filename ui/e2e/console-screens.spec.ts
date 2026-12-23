@@ -43,8 +43,8 @@ test("account screen shows stored values", async ({ page }) => {
   });
 
   await page.goto("/engine/accounts/acc_1");
-  await visibleValue(page.getByTestId("account-verdict"), "hold");
-  await visibleValue(page.getByTestId("account-score"), "0.9100");
+  await visibleValue(page.getByTestId("account-verdict"), "Hold");
+  await visibleValue(page.getByTestId("account-score"), "91.0%");
   await visibleValue(page.getByTestId("truncated-note"), "showing the latest 2000");
   await expect(page.getByTestId("account-reason-codes")).toContainText("r1");
 });

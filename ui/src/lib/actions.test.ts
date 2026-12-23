@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import { groupLiensByDecision, segmentWidths } from "./actions";
-import { accountTail, actionLabel, actionLengthDays, countExpiringSoon, expiryLabel, statusLabel } from "./actions";
+import { accountTail, actionLabel, actionLengthDays, expiryLabel, statusLabel } from "./actions";
 
 describe("groupLiensByDecision", () => {
   it("returns an empty list for no actions", () => {
@@ -84,22 +84,6 @@ describe("accountTail", () => {
 
   it("returns an id without an underscore unchanged", () => {
     expect(accountTail("acc1")).toBe("acc1");
-  });
-});
-
-describe("countExpiringSoon", () => {
-  it("counts active actions within 24 h after the newest decided_at only", () => {
-    const rows = [
-      { status: "active", decided_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-01T12:00:00Z", released_at: null },
-      { status: "active", decided_at: "2026-09-30T00:00:00Z", expires_at: "2026-10-02T00:00:00Z", released_at: null },
-      { status: "active", decided_at: "2026-09-29T00:00:00Z", expires_at: "2026-10-02T01:00:00Z", released_at: null },
-      { status: "released", decided_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-01T06:00:00Z", released_at: "2026-10-01T07:00:00Z" },
-    ];
-    expect(countExpiringSoon(rows)).toBe(2);
-  });
-
-  it("returns zero when the list is empty", () => {
-    expect(countExpiringSoon([])).toBe(0);
   });
 });
 

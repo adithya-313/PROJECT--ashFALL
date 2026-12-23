@@ -25,6 +25,17 @@ interface PageFixture {
   readonly ready: unknown;
 }
 
+/** The action totals a list answer carries. */
+const ACTION_TOTALS = {
+  active: 7,
+  pending_approval: 0,
+  released: 0,
+  rejected: 0,
+  expired: 0,
+  open_appeals: 0,
+  expiring_24h: 0,
+};
+
 /** Seven placeholder items for a ready answer. */
 function sevenItems(): Array<{ payment_id: string }> {
   return Array.from({ length: 7 }, (_unused, index) => ({ payment_id: `pmt_${index}` }));
@@ -67,8 +78,9 @@ const FIXTURES: Record<string, PageFixture> = {
     },
   },
   "engine-actions": {
-    empty: { items: [] },
+    empty: { items: [], truncated: false, totals: { ...ACTION_TOTALS, active: 0 } },
     ready: {
+      totals: ACTION_TOTALS,
       items: Array.from({ length: 7 }, (_unused, index) => ({
         action_id: index + 1,
         decision_id: 1,
@@ -149,6 +161,7 @@ const ACTION_DETAIL_SAMPLE = {
     needs_approval: false,
     expected_harm_paise: 200,
     reasons: ["sample reason"],
+    formula_note: "costs changed since this decision",
     candidates: [
       {
         action: "lien_on_disputed_amount",

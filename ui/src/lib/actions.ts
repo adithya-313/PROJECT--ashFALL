@@ -130,26 +130,6 @@ export function expiryLabel(row: ExpiryRow): string {
 }
 
 /**
- * Counts active actions whose expiry is within 24 hours after the newest decided_at in the list.
- *
- * @param rows The action rows currently in the list.
- * @returns The number of active actions that expire in that 24-hour world-time window.
- */
-export function countExpiringSoon(rows: ReadonlyArray<ExpiryRow>): number {
-  const decidedTimes = rows
-    .map((row) => Date.parse(row.decided_at))
-    .filter((time) => Number.isFinite(time));
-  if (decidedTimes.length === 0) return 0;
-  const newestDecided = Math.max(...decidedTimes);
-  return rows.filter((row) => {
-    if (row.status !== "active") return false;
-    const expires = Date.parse(row.expires_at);
-    if (!Number.isFinite(expires)) return false;
-    return expires >= newestDecided && expires - newestDecided <= DAY_MS;
-  }).length;
-}
-
-/**
  * Returns the mockup wording for one action key.
  *
  * @param action The action key from the console API.
