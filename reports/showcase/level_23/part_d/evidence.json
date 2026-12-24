@@ -1,0 +1,89 @@
+{
+  "recorded_at": "2026-12-24T22:14:54+00:00",
+  "recorded_on": "Windows-11-10.0.26300-SP0",
+  "simulated": true,
+  "checks": {
+    "23d-3": {
+      "status": "PASS",
+      "key_number": "c8e7e230ce7f, 928 payments",
+      "numbers": {
+        "content_hash": "c8e7e230ce7fac04279dbde09e8c201acf819fba4c572873dc0ec7d360c1caf1",
+        "row_counts": {
+          "payments": 928,
+          "snapshots": 941,
+          "labels": 4
+        },
+        "complaints_traced": false
+      }
+    },
+    "23d-4": {
+      "status": "PASS",
+      "key_number": "decision made with the live score of 2026-09-02T12:51:00+05:30",
+      "numbers": {
+        "live_scores": true,
+        "complaint": {
+          "complaint_id": "4eb7d5e0bc9fd6fe-L000001",
+          "victim_bank": "bank_1",
+          "accused_bank": "bank_0",
+          "accused_account": "acc_person_000000",
+          "received_at": "2026-09-02T14:54:00+05:30"
+        },
+        "disputed_paise": 2802370,
+        "first_activity": "2026-09-02T12:51:00+05:30",
+        "traced_at": "2026-09-02T15:50:00+05:30",
+        "day_close_scores": 19,
+        "accused_day_close_score": null,
+        "accused_live_score": {
+          "moment": "2026-09-02T12:51:00+05:30",
+          "raw_score": 0.797191321849823,
+          "rules_fired": 0
+        },
+        "scored_at": "2026-09-02T14:46:00+05:30",
+        "trace_states": {
+          "bank_0": [
+            "complete"
+          ],
+          "bank_1": [
+            "complete"
+          ],
+          "bank_2": []
+        },
+        "proposal": {
+          "account_id": "acc_person_000000",
+          "held_paise": 2802370,
+          "asked_paise": 2802370,
+          "decision_id": 1,
+          "skip_reason": null,
+          "traced_paise": 2802370
+        },
+        "queue": [
+          [
+            "acc_person_000000",
+            "lien_on_disputed_amount"
+          ]
+        ],
+        "risk_source": "live",
+        "risk_scored_at": "2026-09-02T12:51:00+05:30"
+      }
+    }
+  },
+  "inputs_sha256": {
+    "showcase/level_23_d.py": "7e74fb42118fce06dd2fc3c4cd647eff6c1439591e6673951dba56e1b573d7ec",
+    "showcase/level_23_c.py": "527effb0d7a877a1a3109285100d2e6da1bbe7954ad2c93e36f7bc970d3ae359",
+    "showcase/level_23_live_day.py": "e702eb042d2a097a9fb267fe737d04522858448565e7c098831b6cf02d684eaf",
+    "showcase/fixtures/level_23/gang_same_day_complaint.yaml": "bd4f33cff13050aa90c5121d311114dadca5be786036aa72e2a77b5d3096b402",
+    "replay/engine_day.py": "5d9f8166569d2b0266713f4fe8a8eca5d7860c16c9eba1d4ea57ecd93025038b",
+    "replay/runner.py": "c38ac321e632bcc0f80de84f2c8522a1e215320f6503f95190f0fccb8c9a1d5e",
+    "replay/dataset_builder.py": "8ef4fe7811679edf18cd1a4977fa8a07c09e57aa8c99ea4ec4f9babac0dbbaa3",
+    "api/v1/bank_service.py": "fc3730b7d875545ec34af372b657f01b6aec640539b3934395e439ce3d06f1f4",
+    "features/account_stream.py": "2ddf0f60ae83afe3c0a8d9595a42261dc5d98467109245b866b2dac4f964b902",
+    "features/account_labels.py": "9a877402708820d887c99ae05dd0b60d3ef6caa20a7632f890115c4ed5ed6021",
+    "features/ingest_watermark.py": "f34ad75bfb15eaa772eb7fa6f6410d80088900edda35ceb8b38ea2206d59f049",
+    "features/live_account_risk.py": "a31fb922aba3c968b0e8b0470efb93cbb522d8d8c106c3b248136c4ea8ba443a",
+    "features/live_risk_store.py": "8c529522fd86154d36fdee92ef9ab4d670008f768b2cb9fa6625110db6799a52",
+    "features/payee_risk_store.py": "b491140d8800c9daf80d91e7e9700bb2111cc8fd7d1c0b872f209b6535f3b464",
+    "decisions/action_cases.py": "715675cf1017e0ca38cd4a270311d459e6b3d18ee95d4ff7f4a826b4ec771040",
+    "decisions/action_store.py": "052b3f95eb7f53bcee68e3be0a2d119eb2b8d97ffb226fa2679554cf5550e2da",
+    "decisions/trace_actions.py": "1117e9b5e89fb815f2f466887c4839b4f0b8709583400d8b631067b4185b6ca1"
+  }
+}
