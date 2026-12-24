@@ -312,7 +312,8 @@ async def run_trace(
             )
         async with session() as connection:
             ledger = StoredLedger(connection, bank_id, trace.run_id, trace.as_of)
-            result = await walk_money(ledger, bank_id, await ledger.seeds(trace.disputed), policy)
+            victims = await ledger.victims(trace.complaint_id)
+            result = await walk_money(ledger, bank_id, await ledger.seeds(trace.disputed), policy, victims)
         return await _store_result(session, trace, result, policy, follow_up)
     except LedgerGap as gap:
         await _mark_failed(session, trace_id, str(gap))

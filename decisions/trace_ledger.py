@@ -139,6 +139,32 @@ class StoredLedger:
         )
         return SHOP_TYPE if is_shop else PERSON_TYPE
 
+    async def victims(self, complaint_id: str) -> frozenset[str]:
+        """
+        Purpose:
+            The accounts of this bank whose owner made the complaint.
+
+        Key logic:
+            A hold request does not say who the victim is. When the stolen money comes back to the victim's own bank,
+            that bank knows it from its own trace of the same complaint: the victim sent the disputed payments. For
+            any other bank the answer is empty.
+        """
+        rows = await self.connection.fetch(
+            """
+            SELECT DISTINCT t.account_id
+            FROM traces c
+            CROSS JOIN LATERAL jsonb_array_elements(c.seeds) AS seed
+            JOIN transactions t
+              ON t.bank_id = c.bank_id AND t.payment_id = seed->>'payment_id' AND t.side = 'debit'
+            WHERE c.bank_id = $1 AND c.complaint_id = $2 AND c.origin = 'complaint'
+              AND starts_with(t.payment_id, $3)
+            """,
+            self.bank_id,
+            complaint_id,
+            self.run_prefix,
+        )
+        return frozenset(row["account_id"] for row in rows)
+
     async def seeds(self, disputed: Sequence[Disputed]) -> list[TraceSeed]:
         """
         Purpose:

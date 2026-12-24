@@ -106,6 +106,24 @@ async def test_the_walk_stops_at_a_shop_but_not_at_the_shop_the_victim_named() -
     assert [hop.ref for hop in result.hops] == ["theft", "gold"]
 
 
+async def test_money_paid_back_to_the_victim_is_refunded_and_never_followed() -> None:
+    """
+    An investment scam: the victim pays, gets a small "profit" to win trust, and pays much more. The victim's account
+    is never opened, and the second payment is counted once although it may contain the refund.
+    """
+    book = LedgerBook(START, {"victim": 5000, "a": 0})
+    book.pay(0, "first", "victim", "a", 1000)
+    book.pay(5, "profit", "a", "victim", 300)
+    book.pay(9, "second", "victim", "a", 4000)
+    result = await book.trace("first", "second")
+    assert result.disputed == Amounts(5000, 5000)
+    assert result.stopped["refunded"] == Amounts(300, 300)
+    assert still_there(result) == {"a": (4700, 4700)}
+    assert [(hop.ref, hop.kind) for hop in result.hops] == [
+        ("first", "account"), ("profit", "refunded"), ("second", "account"),
+    ]
+
+
 async def test_money_that_leaves_the_bank_stops_with_the_other_bank_named() -> None:
     """Only the other bank can follow it further."""
     book = LedgerBook(START, {"a": 500})

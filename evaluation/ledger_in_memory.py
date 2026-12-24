@@ -56,21 +56,34 @@ class MemoryLedger:
         }
         self.account_types = account_types
         self.as_of = as_of
+        self.receivers: dict[str, str] | None = None
 
     def at(self, as_of: datetime) -> MemoryLedger:
         """The same ledger seen at another moment. The rows are shared, so this costs nothing."""
         view = MemoryLedger.__new__(MemoryLedger)
         view.rows, view.account_types, view.as_of = self.rows, self.account_types, as_of
+        view.receivers = self.receivers
         return view
+
+    def visible(self, account_id: str) -> list[Movement]:
+        """The account's rows up to this ledger's moment."""
+        return [row for row in self.rows.get(account_id, []) if self.as_of is None or row.at <= self.as_of]
 
     async def movements(self, account_id: str, since: datetime) -> list[Movement]:
         """See LedgerReader."""
-        rows = self.rows.get(account_id, [])
-        return [row for row in rows if row.at >= since and (self.as_of is None or row.at <= self.as_of)]
+        return [row for row in self.visible(account_id) if row.at >= since]
 
     async def account_type(self, account_id: str) -> str:
         """See LedgerReader."""
         return self.account_types.get(account_id, PERSON_TYPE)
+
+    def receiver_of(self, payment_id: str) -> str:
+        """The account of this bank that received a payment."""
+        if self.receivers is None:
+            self.receivers = {
+                row.ref: account for account, rows in self.rows.items() for row in rows if row.kind == CREDIT
+            }
+        return self.receivers[payment_id]
 
     def balance_at(self, account_id: str, moment: datetime) -> int:
         """The recorded balance after the account's last row at or before moment; 0 when it has none."""
