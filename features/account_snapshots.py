@@ -36,6 +36,7 @@ __all__ = [
     "SnapshotSettings",
     "account_feature_names",
     "account_feature_names_sha256",
+    "compute_snapshot_values",
     "full_snapshot_due",
     "load_snapshot_settings",
     "select_all_accounts",
@@ -340,6 +341,48 @@ async def select_all_accounts(
     return sorted(list(accounts))
 
 
+def compute_snapshot_values(
+    redis: Any,
+    *,
+    run_id: str,
+    bank_id: str,
+    account_id: str,
+    snapshot_time: datetime,
+    arrival_cutoff: datetime,
+    settings: AccountFeaturesSettings,
+) -> list[Any]:
+    """
+    Purpose:
+        Computes one account's features as they stood at one moment, in the order a snapshot row stores them.
+        The day close and live scoring (A-079) both call this, so they cannot compute different features.
+
+    Inputs:
+        redis: Client holding the account state that ingestion keeps up to date.
+        run_id, bank_id, account_id: Which account, in which run and bank.
+        snapshot_time: The moment to look at. Events with a later event time are left out.
+        arrival_cutoff: The ingestion watermark. Events that arrived later are left out.
+        settings: Account feature settings.
+
+    Returns:
+        One value per name in account_feature_names(), in that order. None means the value is not known.
+
+    Side effects / errors:
+        Only reads Redis. Raises when the feature code did not return one of the account features.
+    """
+    features = compute_account_features(
+        client=redis,
+        run_id=run_id,
+        bank_id=bank_id,
+        account_id=account_id,
+        decision_time=_ensure_utc(snapshot_time),
+        arrival_cutoff=arrival_cutoff,
+        settings=settings,
+        groups=tuple(SUPPORTED_GROUPS),
+        screener=None,
+    )
+    return [features[name] for name in account_feature_names()]
+
+
 async def write_account_snapshots(
     pg: Any,
     redis: Any,
@@ -389,11 +432,9 @@ async def write_account_snapshots(
 
     acct_settings: AccountFeaturesSettings = get_default_settings() if settings is None else settings
 
-    account_groups = tuple(SUPPORTED_GROUPS)
     snap_time = _ensure_utc(snapshot_time)
     feature_set_version = FEATURE_SET_VERSION
     feature_names_sha = account_feature_names_sha256()
-    names = account_feature_names()
 
     query = """
     INSERT INTO account_snapshots (
@@ -418,18 +459,15 @@ async def write_account_snapshots(
     now_utc = datetime.now(timezone.utc)
 
     for acc_id in account_ids:
-        feats = compute_account_features(
-            client=redis,
+        ordered_vals = compute_snapshot_values(
+            redis,
             run_id=run_id,
             bank_id=bank_id,
             account_id=acc_id,
-            decision_time=snap_time,
+            snapshot_time=snap_time,
             arrival_cutoff=arrival_cutoff,
             settings=acct_settings,
-            groups=account_groups,
-            screener=None,
         )
-        ordered_vals = [feats[name] for name in names]
         vals_json = orjson.dumps(ordered_vals).decode("utf-8")
 
         res = await pg.execute(
