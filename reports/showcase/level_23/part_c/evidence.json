@@ -1,0 +1,105 @@
+{
+  "recorded_at": "2026-12-24T19:10:19+00:00",
+  "recorded_on": "Windows-11-10.0.26300-SP0",
+  "simulated": true,
+  "checks": {
+    "23c-1": {
+      "status": "PASS",
+      "key_number": "complaint 14:54, live raw score 0.797, Rs 28,023.70 held and in the queue, 9.1 h before the day closes",
+      "numbers": {
+        "live_scores": true,
+        "complaint": {
+          "complaint_id": "9f8e7588013023b5-L000001",
+          "victim_bank": "bank_1",
+          "accused_bank": "bank_0",
+          "accused_account": "acc_person_000000",
+          "received_at": "2026-09-02T14:54:00+05:30"
+        },
+        "disputed_paise": 2802370,
+        "first_activity": "2026-09-02T12:51:00+05:30",
+        "traced_at": "2026-09-02T15:50:00+05:30",
+        "day_close_scores": 19,
+        "accused_day_close_score": null,
+        "accused_live_score": {
+          "moment": "2026-09-02T12:51:00+05:30",
+          "raw_score": 0.797191321849823,
+          "rules_fired": 0
+        },
+        "scored_at": "2026-09-02T14:46:00+05:30",
+        "trace_states": {
+          "bank_0": [
+            "complete"
+          ],
+          "bank_1": [
+            "complete"
+          ],
+          "bank_2": []
+        },
+        "proposal": {
+          "account_id": "acc_person_000000",
+          "held_paise": 2802370,
+          "asked_paise": 2802370,
+          "decision_id": 1,
+          "skip_reason": null,
+          "traced_paise": 2802370
+        },
+        "queue": [
+          [
+            "acc_person_000000",
+            "lien_on_disputed_amount"
+          ]
+        ],
+        "hours_before_day_close": 9.1
+      }
+    },
+    "23c-2": {
+      "status": "PASS",
+      "key_number": "no_prior_day_score, nothing held, no case",
+      "numbers": {
+        "live_scores": false,
+        "complaint": {
+          "complaint_id": "9f8e7588013023b5-L000001",
+          "victim_bank": "bank_1",
+          "accused_bank": "bank_0",
+          "accused_account": "acc_person_000000",
+          "received_at": "2026-09-02T14:54:00+05:30"
+        },
+        "disputed_paise": 2802370,
+        "first_activity": "2026-09-02T12:51:00+05:30",
+        "traced_at": "2026-09-02T15:50:00+05:30",
+        "day_close_scores": 19,
+        "accused_day_close_score": null,
+        "accused_live_score": null,
+        "scored_at": null,
+        "trace_states": {
+          "bank_0": [
+            "complete"
+          ],
+          "bank_1": [
+            "complete"
+          ],
+          "bank_2": []
+        },
+        "proposal": {
+          "account_id": "acc_person_000000",
+          "held_paise": 0,
+          "asked_paise": 0,
+          "decision_id": null,
+          "skip_reason": "no_prior_day_score",
+          "traced_paise": 2802370
+        },
+        "queue": []
+      }
+    }
+  },
+  "inputs_sha256": {
+    "showcase/level_23_c.py": "5b80c4fff132cb321cf69707fba6012099dcfadbf930e8644e592e3f85dd0658",
+    "showcase/level_23_live_day.py": "1943954ac8bdf8cb5bda31dce89f8549837baf2c7b16f55b957ad2a9c530d07b",
+    "showcase/fixtures/level_23/gang_same_day_complaint.yaml": "bd4f33cff13050aa90c5121d311114dadca5be786036aa72e2a77b5d3096b402",
+    "features/live_account_risk.py": "a31fb922aba3c968b0e8b0470efb93cbb522d8d8c106c3b248136c4ea8ba443a",
+    "features/live_risk_store.py": "24165b47e9854c89e7e1c912acbd33b623e098ed79aff6dcdce20958018d2105",
+    "features/day_close.py": "04edadaf55e058a38dc8b6080e5bbe74b3414c5a5b1fa73503280e8b31d12a20",
+    "decisions/action_cases.py": "44c50c2876a69050573767807a27f80d8ce7a4a1dd1b05843a34836c01120c55",
+    "decisions/trace_actions.py": "1117e9b5e89fb815f2f466887c4839b4f0b8709583400d8b631067b4185b6ca1"
+  }
+}
