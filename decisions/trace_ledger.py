@@ -15,6 +15,7 @@ Two rules every query here keeps
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 import asyncpg
@@ -30,11 +31,28 @@ from decisions.money_trace import (
     order_by_balance,
 )
 
-__all__ = ["StoredLedger"]
+__all__ = ["Disputed", "StoredLedger"]
 
 PERSON_TYPE: str = "person"
 #: transactions.payee_type of a payment to a shop (config/bank_feed.yaml).
 MERCHANT_PAYEE: str = "merchant"
+
+
+@dataclass(frozen=True)
+class Disputed:
+    """
+    Purpose:
+        One payment a trace starts from, as it was named to the bank.
+
+    Fields:
+        payment_id: The payment.
+        traced: How much of it is the victim's money, or None for all of it (the victim's own payment).
+        depth: How many payments away from the victim it is.
+    """
+
+    payment_id: str
+    traced: Amounts | None = None
+    depth: int = 1
 
 
 class StoredLedger:
@@ -121,13 +139,13 @@ class StoredLedger:
         )
         return SHOP_TYPE if is_shop else PERSON_TYPE
 
-    async def seeds(self, disputed: Sequence[tuple[str, Amounts | None]]) -> list[TraceSeed]:
+    async def seeds(self, disputed: Sequence[Disputed]) -> list[TraceSeed]:
         """
         Purpose:
             Turns the named payments into starting points of the walk.
 
         Inputs:
-            disputed: Each payment_id with how much of it is the victim's money, or None for all of it.
+            disputed: The payments a complaint or a hold request named.
 
         Returns:
             One seed per payment, in the given order.
@@ -148,19 +166,20 @@ class StoredLedger:
             ) sides
             """,
             self.bank_id,
-            [payment_id for payment_id, _ in disputed],
+            [payment.payment_id for payment in disputed],
             self.as_of,
             self.run_prefix,
         )
         sides = {(row["payment_id"], row["side"]): row for row in rows}
         seeds: list[TraceSeed] = []
-        for payment_id, claimed in disputed:
+        for payment in disputed:
+            payment_id = payment.payment_id
             debit, credit = sides.get((payment_id, "debit")), sides.get((payment_id, CREDIT))
             known = credit or debit
             if known is None:
                 raise LedgerGap(f"payment {payment_id} is not among this bank's successful payments")
             amount: int = known["amount_paise"]
-            traced = Amounts(amount, amount) if claimed is None else claimed
+            traced = Amounts(amount, amount) if payment.traced is None else payment.traced
             if max(traced.fifo, traced.proportional) > amount:
                 raise LedgerGap(f"payment {payment_id} moved {amount} paise, less than the {traced} claimed")
             seeds.append(
@@ -172,6 +191,7 @@ class StoredLedger:
                     from_account=None if debit is None else debit["account_id"],
                     to_account=None if credit is None else credit["account_id"],
                     to_bank_id=known["receiver_bank_id"],
+                    depth=payment.depth,
                 )
             )
         return seeds

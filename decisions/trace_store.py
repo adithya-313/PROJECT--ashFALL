@@ -23,8 +23,8 @@ The four states
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -32,8 +32,9 @@ from typing import Any
 import asyncpg
 import orjson
 
+from api.v1.bank_scope import bank_scoped_transaction
 from decisions.money_trace import Amounts, LedgerGap, TracePolicy, TraceResult, walk_money
-from decisions.trace_ledger import StoredLedger
+from decisions.trace_ledger import Disputed, StoredLedger
 
 __all__ = [
     "BankSession",
@@ -45,6 +46,7 @@ __all__ = [
     "RUNNING",
     "StoredTrace",
     "TraceFollowUp",
+    "bank_session",
     "load_trace",
     "resume_traces",
     "run_trace",
@@ -70,8 +72,20 @@ CONNECTION_ERRORS: tuple[type[Exception], ...] = (
     asyncio.TimeoutError,
 )
 
-#: Opens one transaction scoped to the bank. api.v1.bank_scope.bank_scoped_transaction on a pool gives this.
+#: Opens one transaction scoped to the bank; bank_session makes one from a pool.
 BankSession = Callable[[], AbstractAsyncContextManager[asyncpg.Connection]]
+
+
+def bank_session(pool: asyncpg.Pool, bank_id: str) -> BankSession:
+    """Opens transactions with the rights of one bank on connections of the pool."""
+
+    @asynccontextmanager
+    async def session() -> AsyncIterator[asyncpg.Connection]:
+        """One transaction; a broken connection is dropped by the pool, so the next one is fresh."""
+        async with pool.acquire() as connection, bank_scoped_transaction(connection, bank_id) as scoped:
+            yield scoped
+
+    return session
 
 
 @dataclass(frozen=True)
@@ -84,7 +98,8 @@ class StoredTrace:
     complaint_id: str
     origin: str
     origin_ref: str
-    disputed: tuple[tuple[str, Amounts | None], ...]
+    from_bank_id: str | None
+    disputed: tuple[Disputed, ...]
     as_of: datetime
     status: str
     attempts: int
@@ -100,6 +115,11 @@ TraceFollowUp = Callable[[asyncpg.Connection, StoredTrace, TraceResult], Awaitab
 def _amounts_document(amounts: Amounts) -> dict[str, int]:
     """One amount as it is stored: always both rules."""
     return {"fifo_paise": amounts.fifo, "proportional_paise": amounts.proportional}
+
+
+def _amounts_from(document: dict[str, int]) -> Amounts:
+    """The opposite of _amounts_document."""
+    return Amounts(document["fifo_paise"], document["proportional_paise"])
 
 
 def trace_document(result: TraceResult, policy: TracePolicy) -> dict[str, Any]:
@@ -150,9 +170,9 @@ async def start_trace(
     run_id: str,
     bank_id: str,
     complaint_id: str,
-    disputed: Sequence[tuple[str, Amounts | None]],
+    disputed: Sequence[Disputed],
     as_of: datetime,
-    origin_ref: str = "",
+    from_bank_id: str | None = None,
 ) -> int:
     """
     Purpose:
@@ -161,35 +181,45 @@ async def start_trace(
     Inputs:
         connection: An open connection, scoped to the bank by the caller.
         run_id, bank_id, complaint_id: Which complaint, of which bank and run.
-        disputed: Each payment with how much of it is the victim's money, or None for all of it.
+        disputed: The payments the walk starts from.
         as_of: The moment the trace looks at: when the complaint or the hold request arrived, in event time.
-        origin_ref: The payment another bank named in a hold request, or "" for the bank's own complaint.
+        from_bank_id: The bank whose hold request this is, or None for the bank's own complaint. A hold request
+            names exactly one payment.
 
     Returns:
         The new id, or the id of the trace that already exists for the same origin; that one is not changed.
 
     Side effects / errors:
-        Writes at most one row. Raises ValueError without a payment or for a time without a timezone.
+        Writes at most one row. Raises ValueError without a payment, for a hold request with more than one, or for a
+        time without a timezone.
     """
     if not disputed:
         raise ValueError("a trace needs at least one disputed payment")
+    if from_bank_id is not None and len(disputed) != 1:
+        raise ValueError(f"a hold request names one payment, got {len(disputed)}")
     if as_of.utcoffset() is None:
         raise ValueError(f"as_of must include a timezone, got {as_of!r}")
     seeds = [
-        {"payment_id": payment_id, "traced": None if traced is None else _amounts_document(traced)}
-        for payment_id, traced in disputed
+        {
+            "payment_id": payment.payment_id,
+            "traced": None if payment.traced is None else _amounts_document(payment.traced),
+            "depth": payment.depth,
+        }
+        for payment in disputed
     ]
-    origin = FROM_HOLD_REQUEST if origin_ref else FROM_COMPLAINT
+    origin = FROM_COMPLAINT if from_bank_id is None else FROM_HOLD_REQUEST
+    origin_ref = "" if from_bank_id is None else disputed[0].payment_id
     key = (run_id, bank_id, complaint_id, origin, origin_ref)
     await connection.execute(
         """
-        INSERT INTO traces (run_id, bank_id, complaint_id, origin, origin_ref, seeds, as_of)
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+        INSERT INTO traces (run_id, bank_id, complaint_id, origin, origin_ref, seeds, as_of, from_bank_id)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
         ON CONFLICT (run_id, bank_id, complaint_id, origin, origin_ref) DO NOTHING
         """,
         *key,
         orjson.dumps(seeds).decode(),
         as_of,
+        from_bank_id,
     )
     trace_id: int = await connection.fetchval(
         """
@@ -211,11 +241,10 @@ async def load_trace(
     if row is None:
         return None
     disputed = tuple(
-        (
-            seed["payment_id"],
-            None
-            if seed["traced"] is None
-            else Amounts(seed["traced"]["fifo_paise"], seed["traced"]["proportional_paise"]),
+        Disputed(
+            payment_id=seed["payment_id"],
+            traced=None if seed["traced"] is None else _amounts_from(seed["traced"]),
+            depth=seed["depth"],
         )
         for seed in orjson.loads(row["seeds"])
     )
@@ -226,6 +255,7 @@ async def load_trace(
         complaint_id=row["complaint_id"],
         origin=row["origin"],
         origin_ref=row["origin_ref"],
+        from_bank_id=row["from_bank_id"],
         disputed=disputed,
         as_of=row["as_of"],
         status=row["status"],

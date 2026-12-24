@@ -178,6 +178,9 @@ class TraceSeed:
         from_account: The sender when it is at this bank, otherwise None.
         to_account: The receiver when it is at this bank, otherwise None.
         to_bank_id: The receiver's bank.
+        depth: How many payments away from the victim this one is: 1 for the victim's own payment. A bank that got a
+            hold request goes on counting where the other bank stopped, so money sent back and forth between two
+            banks still reaches the limit.
     """
 
     payment_id: str
@@ -187,6 +190,7 @@ class TraceSeed:
     from_account: str | None
     to_account: str | None
     to_bank_id: str
+    depth: int = 1
 
 
 @dataclass(frozen=True)
@@ -421,12 +425,12 @@ class _Walk:
             if seed.to_bank_id == self.bank_id:
                 raise LedgerGap(f"payment {seed.payment_id} stayed in this bank, but no account received it")
             self.stop(
-                TraceHop(seed.payment_id, seed.at, 1, TO_OTHER_BANK, seed.amount_paise, seed.traced, seed.from_account,
-                         None, seed.to_bank_id)
+                TraceHop(seed.payment_id, seed.at, seed.depth, TO_OTHER_BANK, seed.amount_paise, seed.traced,
+                         seed.from_account, None, seed.to_bank_id)
             )
             return
         await self.pass_on(seed.payment_id, seed.at, seed.amount_paise, seed.traced, seed.from_account,
-                           seed.to_account, depth=1)
+                           seed.to_account, seed.depth)
 
     async def pass_on(
         self, ref: str, at: datetime, amount: int, traced: Amounts, sender: str | None, receiver: str, depth: int

@@ -12,15 +12,30 @@ feed once and tracing in memory gives the same amounts as Postgres, and one inte
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from decisions.money_trace import CASH_OUT, CREDIT, DEBIT, SHOP_TYPE, Movement, order_by_balance
+from decisions.money_trace import (
+    CASH_OUT,
+    CREDIT,
+    DEBIT,
+    SHOP_TYPE,
+    Amounts,
+    Movement,
+    TracePolicy,
+    TraceResult,
+    TraceSeed,
+    order_by_balance,
+    walk_money,
+)
 from world.bank_feed import BankFeed, BankFeedPaymentSide
 
-__all__ = ["MemoryLedger", "ledgers_from_feed"]
+__all__ = ["LedgerBook", "MemoryLedger", "NO_LIMITS", "ledgers_from_feed"]
 
 PERSON_TYPE: str = "person"
 MERCHANT_PAYEE: str = "merchant"
+
+#: No limit gets in the way, and one paisa is still followed: for hand-built chains.
+NO_LIMITS: TracePolicy = TracePolicy(hold_rule="fifo", max_hops=50, max_accounts=50, min_followed_paise=1)
 
 
 class MemoryLedger:
@@ -65,6 +80,65 @@ class MemoryLedger:
                 break
             balance = row.balance_after_paise or 0
         return balance
+
+
+class LedgerBook:
+    """Books payments at one bank by hand and keeps every balance, so a test or a showcase states only what happened."""
+
+    def __init__(
+        self, start: datetime, opening: Mapping[str, int], shops: tuple[str, ...] = (), bank: str = "bank_0"
+    ) -> None:
+        """
+        Args:
+            start: The moment every minute below is counted from.
+            opening: Each account's balance before the first payment.
+            shops: The accounts the bank sees as shops.
+            bank: This bank.
+        """
+        self.start = start
+        self.bank = bank
+        self.balance = dict(opening)
+        self.shops = shops
+        self.rows: dict[str, list[Movement]] = {name: [] for name in opening}
+
+    def add(
+        self, name: str, minute: int, kind: str, ref: str, amount: int, other: str | None, bank: str | None
+    ) -> None:
+        """Books one row."""
+        self.balance[name] += amount if kind == "credit" else -amount
+        payee = name if kind == "credit" else other
+        self.rows[name].append(
+            Movement(self.start + timedelta(minutes=minute), kind, ref, amount, self.balance[name], other, bank,
+                     payee in self.shops)
+        )
+
+    def pay(self, minute: int, ref: str, sender: str, receiver: str, amount: int) -> None:
+        """A payment between two accounts of this bank."""
+        self.add(sender, minute, "debit", ref, amount, receiver, self.bank)
+        self.add(receiver, minute, "credit", ref, amount, sender, self.bank)
+
+    def pay_in(self, minute: int, ref: str, receiver: str, amount: int, bank: str = "bank_1") -> None:
+        """A payment that arrives from another bank."""
+        self.add(receiver, minute, "credit", ref, amount, None, bank)
+
+    def pay_away(self, minute: int, ref: str, sender: str, amount: int, bank: str = "bank_1") -> None:
+        """A payment to another bank."""
+        self.add(sender, minute, "debit", ref, amount, None, bank)
+
+    def withdraw(self, minute: int, ref: str, name: str, amount: int) -> None:
+        """Cash at an ATM."""
+        self.add(name, minute, "cash_out", ref, amount, None, None)
+
+    async def trace(self, *refs: str, policy: TracePolicy = NO_LIMITS) -> TraceResult:
+        """Traces the named incoming payments, all of whose money is the victim's."""
+        seeds = []
+        for ref in refs:
+            credits = ((name, row) for name, rows in self.rows.items() for row in rows if row.kind == "credit")
+            name, row = next((name, row) for name, row in credits if row.ref == ref)
+            whole = Amounts(row.amount_paise, row.amount_paise)
+            seeds.append(TraceSeed(ref, row.at, row.amount_paise, whole, row.other_account, name, self.bank))
+        types = {shop: "shop" for shop in self.shops}
+        return await walk_money(MemoryLedger(self.rows, types), self.bank, seeds, policy)
 
 
 def ledgers_from_feed(feed: BankFeed) -> dict[str, MemoryLedger]:

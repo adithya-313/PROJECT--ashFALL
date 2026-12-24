@@ -14,10 +14,10 @@ import pytest
 
 from api.v1.bank_scope import bank_scoped_transaction
 from decisions.money_trace import Amounts, TracePolicy, TraceResult, walk_money
-from decisions.trace_ledger import StoredLedger
+from decisions.trace_ledger import Disputed, StoredLedger
 from decisions.trace_store import StoredTrace, load_trace, resume_traces, run_trace, start_trace, trace_document
+from evaluation.ledger_in_memory import LedgerBook
 from tests.integration.conftest import get_test_database_url
-from tests.unit.decisions.test_money_trace import Book
 
 pytestmark = pytest.mark.anyio
 
@@ -30,9 +30,10 @@ COMPLAINT = f"{RUN}-L000001"
 THEFT = f"{RUN}-theft"
 
 
-def sample_book() -> Book:
+def sample_book() -> LedgerBook:
     """A victim at this bank pays a mule: a circle, a merge, cash, a jeweller and a payment to another bank."""
-    book = Book({"victim": 90_000, "a": 1_000, "b": 0, "c": 700, "jeweller": 50_000}, shops=("jeweller",))
+    opening = {"victim": 90_000, "a": 1_000, "b": 0, "c": 700, "jeweller": 50_000}
+    book = LedgerBook(START, opening, shops=("jeweller",))
     book.pay(0, THEFT, "victim", "a", 60_000)
     book.pay(5, f"{RUN}-1", "a", "b", 30_000)
     book.pay(5, f"{RUN}-2", "a", "c", 20_000)
@@ -43,7 +44,7 @@ def sample_book() -> Book:
     return book
 
 
-async def store_book(connection: asyncpg.Connection, book: Book, bank: str = BANK) -> None:
+async def store_book(connection: asyncpg.Connection, book: LedgerBook, bank: str = BANK) -> None:
     """Writes a hand-built book into the bank's tables, the way the bank feed would."""
     for account, rows in book.rows.items():
         for row in rows:
@@ -87,7 +88,7 @@ async def bank_session(schema: str, bank: str = BANK) -> AsyncIterator[asyncpg.C
         await connection.close()
 
 
-async def begin(schema: str, disputed: Any = ((THEFT, None),), as_of: datetime = LATER, bank: str = BANK) -> int:
+async def begin(schema: str, disputed: Any = (Disputed(THEFT),), as_of: datetime = LATER, bank: str = BANK) -> int:
     """Starts the sample trace and returns its id."""
     async with bank_session(schema, bank) as connection:
         return await start_trace(connection, RUN, bank, COMPLAINT, disputed, as_of)
@@ -129,7 +130,7 @@ async def test_only_this_banks_run_moment_and_successful_rows_are_read(isolated_
     await add_payment(owner, BANK, f"{RUN}-6", "debit", "a", 333, LATER + timedelta(minutes=1), 5)
     async with bank_session(schema) as connection:
         ledger = StoredLedger(connection, BANK, RUN, LATER)
-        result = await walk_money(ledger, BANK, await ledger.seeds([(THEFT, None)]), POLICY)
+        result = await walk_money(ledger, BANK, await ledger.seeds([Disputed(THEFT)]), POLICY)
     assert result == await book.trace(THEFT, policy=POLICY)
 
 
@@ -150,11 +151,11 @@ async def test_the_moment_of_the_trace_decides_what_is_still_there(isolated_sche
 async def test_a_partly_stolen_payment_starts_with_the_amounts_the_other_bank_sent(isolated_schema) -> None:
     """A hold request names 400 and 300 of a 1,000 payment. More than the payment moved is refused."""
     owner, schema = isolated_schema
-    book = Book({"a": 0})
+    book = LedgerBook(START, {"a": 0})
     book.pay_in(0, THEFT, "a", 1_000)
     book.pay_away(3, f"{RUN}-1", "a", 500)
     await store_book(owner, book)
-    trace_id = await begin(schema, ((THEFT, Amounts(400, 300)),))
+    trace_id = await begin(schema, (Disputed(THEFT, Amounts(400, 300)),))
     await run_trace(lambda: bank_session(schema), BANK, trace_id, POLICY)
     trace = await read(schema, trace_id)
     assert trace is not None and trace.result is not None
@@ -162,7 +163,8 @@ async def test_a_partly_stolen_payment_starts_with_the_amounts_the_other_bank_se
     assert trace.result["present"] == {"fifo_paise": 0, "proportional_paise": 150}
 
     async with bank_session(schema) as connection:
-        greedy = await start_trace(connection, RUN, BANK, COMPLAINT, [(THEFT, Amounts(1_001, 1))], LATER, THEFT)
+        too_much = [Disputed(THEFT, Amounts(1_001, 1), 3)]
+        greedy = await start_trace(connection, RUN, BANK, COMPLAINT, too_much, LATER, OTHER)
     assert await run_trace(lambda: bank_session(schema), BANK, greedy, POLICY) == "failed"
 
 
