@@ -18,11 +18,17 @@ LEVEL_TITLES: dict[int, str] = {
     20: "console foundation",
     21: "the action chooser",
     22: "analyst queue, shadow log, simulated analyst and case API",
+    23: "the money tracer",
 }
 #: The commit each level's config keys are compared with. Levels not named here keep the Level 19 base.
 DEFAULT_BASE_REF = "origin/level-19"
 LEVEL_BASE_REFS: dict[int, str] = {
     22: "3e7b8ae9c4d3a70ba7da345dd8674f600cef5794",
+    23: "0cc05d4eb679a8a881ddf7734ab1b31e7b1cd75c",
+}
+#: The commit a finished level ended with, so later keys are not listed as its own. Others are compared with HEAD.
+LEVEL_END_REFS: dict[int, str] = {
+    22: "0cc05d4eb679a8a881ddf7734ab1b31e7b1cd75c",
 }
 ARCHITECT_LINE = (
     "Account-level risk is not live: Level 19's task 'streaming recomputation of account risk' was not built; "
@@ -64,6 +70,31 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "The part 22u evidence (reports/showcase/level_22/part_u/evidence.json) names the machine it was recorded on. "
         "Its full run needs Postgres, Node and a browser, but no Docker.",
     ),
+    23: (
+        "A trace starts with a complaint (POST /v1/bank/complaints) or with another bank's hold request, and only when "
+        "MONEY_TRACER_ENABLED=true. The switch is off by default; without it nothing changes.",
+        "The walk (decisions/money_trace.py) keeps every amount under FIFO and proportional. The hold rule in "
+        "config/money_tracer.yaml (fifo) decides how much is held; the other rule is for comparison.",
+        "Inside one mixed payment the victim's part counts first. No Indian rule on the method was found, so this is a "
+        "policy choice.",
+        "A trace looks at one moment, the arrival of the complaint or the request. It is stored in one transaction with "
+        "its liens and hold requests, so a trace that lost its connection starts again and never asks twice.",
+        "Rows that do not add up make the trace failed, with no amounts. A wrong amount could hold a stranger's money.",
+        "The walk stops at genuine shops, cash, another bank, and at the victim's own account. The disputed payment's "
+        "receiver is followed even when it is a shop, because the complaint names it.",
+        "Between banks a payment is named, never an account (docs/interfaces/national_systems.md).",
+        "Liens go through the Level 21 chooser and are capped at the victim's part and at the free balance, so two "
+        "complaints never hold the same rupee.",
+        "Held is not returned (L3). ashFALL records no return; the returned share exists only in the SIMULATED result.",
+        "Recovery (reports/level_23/recovery.json, 120 test worlds): the tracer is clearly better than one hop only when "
+        "the victim calls about 12 hours or more after the theft. Within 6 hours the difference is within chance.",
+        "The baseline and the tracer are compared on the victim's own money. The baseline also holds other money on the "
+        "account; that share is stored beside it (one_hop_any_money_share). This distinction was made after a first look "
+        "at 10 test worlds, because two victims were counted for the same rupee.",
+        "Not built: a crypto exchange in the world (23-1) and live account risk, without which a live trace proposes no "
+        "liens (23-2).",
+        "asyncpg is 0.32.0. Up to 0.31.0 a connection ended by Postgres could keep its pool place for ever.",
+    ),
 }
 LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {
     22: (
@@ -73,6 +104,13 @@ LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {
         "tests/integration/test_console_cases.py tests/integration/test_shadow_log.py "
         "tests/integration/test_simulated_analyst.py",
     ),
+    23: (
+        "py -3.12 -m showcase --level 23",
+        "py -3.12 -m evaluation.tracing_time --computer \"author's laptop\" --out reports/level_23/tracing_time.json",
+        "py -3.12 -m pytest -q -p no:cacheprovider tests/integration/test_money_traces.py "
+        "tests/integration/test_trace_actions.py tests/integration/test_console_traces.py",
+        "py -3.12 -m pytest -q -p no:cacheprovider tests/unit/decisions/test_money_trace.py",
+    ),
 }
 
 
@@ -81,8 +119,8 @@ def output_path(level: int) -> Path:
     return HANDOFF_DIR / f"level_{level:02d}.md"
 
 
-def config_keys_added(base_ref: str = DEFAULT_BASE_REF) -> list[str]:
-    """The config keys added in the diff of core/config.py against the given base commit."""
+def config_keys_added(base_ref: str = DEFAULT_BASE_REF, end_ref: str = "HEAD") -> list[str]:
+    """The config keys added to core/config.py between the base commit and the end commit."""
     merge_base = subprocess.run(
         ["git", "merge-base", "HEAD", base_ref],
         cwd=REPO_ROOT,
@@ -91,7 +129,7 @@ def config_keys_added(base_ref: str = DEFAULT_BASE_REF) -> list[str]:
         check=True,
     ).stdout.strip()
     diff = subprocess.run(
-        ["git", "diff", f"{merge_base}..HEAD", "--", "core/config.py"],
+        ["git", "diff", f"{merge_base}..{end_ref}", "--", "core/config.py"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -138,7 +176,7 @@ def build_document(level: int) -> str:
 
     lines.append(f"## Config keys added in Level {level}")
     lines.append("")
-    for key in config_keys_added(LEVEL_BASE_REFS.get(level, DEFAULT_BASE_REF)):
+    for key in config_keys_added(LEVEL_BASE_REFS.get(level, DEFAULT_BASE_REF), LEVEL_END_REFS.get(level, "HEAD")):
         lines.append(f"- `{key}`")
     lines.append("")
 

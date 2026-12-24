@@ -69,7 +69,6 @@ from nationalsim.hold_flow import (
     compute_hold_latency,
     decide_one_hop_forwarding,
 )
-from scripts.build_level_16_datasets import plan_blocks
 from world.bank_feed import project_run
 from world.bank_feed_config import load_bank_feed_config
 from world.config_reader import draw_in_range, get_parameter_entry
@@ -78,7 +77,7 @@ from world.interactive_records import InteractiveWorldOutput
 from world.label_builder import build_label_events
 from world.sampled_world import run_sampled_world
 from world.world_configs import read_world_configs
-from world.world_sampler import load_sampler_config
+from world.world_sampler import load_sampler_config, sample_block
 
 __all__ = ["DELAYS_MINUTES", "Case", "CaseResult", "HoldDraws", "curve_point", "follow_with_tracer", "hold_one_hop"]
 
@@ -466,7 +465,8 @@ async def run(worlds: int | None = None) -> dict[str, Any]:
     policy = load_trace_policy()
     sampler = load_sampler_config()
     ranges = read_world_configs().world_ranges
-    specs = plan_blocks({"test": list(TEST_BLOCKS)}, SAMPLER_SEED, sampler, ranges)["test"][:worlds]
+    specs = [spec for block in TEST_BLOCKS for spec in sample_block("test", block, SAMPLER_SEED, sampler, ranges)]
+    specs = specs[:worlds]
     by_delay: dict[int, list[tuple[WorldPoint, float]]] = {delay: [] for delay in DELAYS_MINUTES}
     complaints = left_out = 0
     first_worlds: list[dict[str, Any]] = []

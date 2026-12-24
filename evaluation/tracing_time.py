@@ -1,4 +1,4 @@
-# File: scripts/measure_tracing_time.py
+# File: evaluation/tracing_time.py
 # Purpose: Measure how long the money tracer needs for one trace on this computer, with ten simulated worlds in
 #          Postgres. The worlds are SIMULATED; the times are real and belong to the computer that ran the script.
 """
@@ -7,7 +7,7 @@ Random payments between people are then traced through the real path: start the 
 scoped to one bank, store the result. Each stored result is compared with the same walk over the feed in memory, so a
 fast but wrong tracer cannot give a good number.
 
-HOW:  python scripts/measure_tracing_time.py --computer "author's laptop" --out reports/level_23/tracing_time.json
+HOW:  python -m evaluation.tracing_time --computer "author's laptop" --out reports/level_23/tracing_time.json
       Postgres must run. Nothing outside the throwaway schema is touched.
 """
 
@@ -18,30 +18,25 @@ import asyncio
 import json
 import platform
 import random
-import sys
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+import asyncpg
+import numpy as np
 
-import asyncpg  # noqa: E402
-import numpy as np  # noqa: E402
-
-from decisions.money_trace import Amounts, TracePolicy, TraceSeed, load_trace_policy, walk_money  # noqa: E402
-from decisions.trace_ledger import Disputed  # noqa: E402
-from decisions.trace_store import bank_session, load_trace, run_trace, start_trace, trace_document  # noqa: E402
-from evaluation.ledger_in_memory import MemoryLedger, ledgers_from_feed  # noqa: E402
-from scripts.build_level_16_datasets import plan_blocks  # noqa: E402
-from showcase.isolation import cleanup_workspace, create_workspace  # noqa: E402
-from world.bank_feed import BankFeed, BankFeedPaymentSide, project_run  # noqa: E402
-from world.label_builder import build_label_events  # noqa: E402
-from world.sampled_world import run_sampled_world  # noqa: E402
-from world.world_configs import read_world_configs  # noqa: E402
-from world.world_sampler import load_sampler_config  # noqa: E402
+from decisions.money_trace import Amounts, TracePolicy, TraceSeed, load_trace_policy, walk_money
+from decisions.trace_ledger import Disputed
+from decisions.trace_store import bank_session, load_trace, run_trace, start_trace, trace_document
+from evaluation.ledger_in_memory import MemoryLedger, ledgers_from_feed
+from showcase.isolation import cleanup_workspace, create_workspace
+from world.bank_feed import BankFeed, BankFeedPaymentSide, project_run
+from world.label_builder import build_label_events
+from world.sampled_world import run_sampled_world
+from world.world_configs import read_world_configs
+from world.world_sampler import load_sampler_config, sample_block
 
 PAYMENT_COLUMNS: tuple[str, ...] = (
     "source", "account_id", "amount", "payment_id", "bank_id", "side", "counterparty_bank_id", "amount_paise",
@@ -57,7 +52,7 @@ SAMPLE_SEED: int = 23
 def make_worlds(count: int) -> list[BankFeed]:
     """The first training worlds of the Level 16 plan, as the banks see them."""
     sampler = load_sampler_config()
-    specs = plan_blocks({"training": [0]}, 1, sampler, read_world_configs().world_ranges)["training"][:count]
+    specs = sample_block("training", 0, 1, sampler, read_world_configs().world_ranges)[:count]
     feeds = []
     for spec in specs:
         output = run_sampled_world(spec, "small", None, sampler, "level-23-timing")
@@ -196,4 +191,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
