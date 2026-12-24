@@ -4,7 +4,7 @@
 #          deliberately simple model that marks every single paisa.
 
 import random
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -20,66 +20,13 @@ from decisions.money_trace import (
     order_by_balance,
     walk_money,
 )
-from evaluation.ledger_in_memory import MemoryLedger
+from evaluation.ledger_in_memory import NO_LIMITS, LedgerBook, MemoryLedger
 
 pytestmark = pytest.mark.anyio
 
 BANK = "bank_0"
 OTHER = "bank_1"
 START = datetime(2026, 9, 10, 10, 0, tzinfo=timezone.utc)
-#: No limit gets in the way, and one paisa is still followed.
-OPEN_POLICY = TracePolicy(hold_rule="fifo", max_hops=50, max_accounts=50, min_followed_paise=1)
-
-
-class Book:
-    """Books payments at one bank by hand and keeps each account's balance, so tests state only what happened."""
-
-    def __init__(self, opening: dict[str, int], shops: tuple[str, ...] = ()) -> None:
-        """opening is each account's balance before the first payment."""
-        self.balance = dict(opening)
-        self.shops = shops
-        self.rows: dict[str, list[Movement]] = {name: [] for name in opening}
-
-    def add(
-        self, name: str, minute: int, kind: str, ref: str, amount: int, other: str | None, bank: str | None
-    ) -> None:
-        """Books one row."""
-        self.balance[name] += amount if kind == "credit" else -amount
-        payee = name if kind == "credit" else other
-        self.rows[name].append(
-            Movement(START + timedelta(minutes=minute), kind, ref, amount, self.balance[name], other, bank,
-                     payee in self.shops)
-        )
-
-    def pay(self, minute: int, ref: str, sender: str, receiver: str, amount: int) -> None:
-        """A payment between two accounts of this bank."""
-        self.add(sender, minute, "debit", ref, amount, receiver, BANK)
-        self.add(receiver, minute, "credit", ref, amount, sender, BANK)
-
-    def pay_in(self, minute: int, ref: str, receiver: str, amount: int) -> None:
-        """A payment that arrives from another bank."""
-        self.add(receiver, minute, "credit", ref, amount, None, OTHER)
-
-    def pay_away(self, minute: int, ref: str, sender: str, amount: int) -> None:
-        """A payment to another bank."""
-        self.add(sender, minute, "debit", ref, amount, None, OTHER)
-
-    def withdraw(self, minute: int, ref: str, name: str, amount: int) -> None:
-        """Cash at an ATM."""
-        self.add(name, minute, "cash_out", ref, amount, None, None)
-
-    async def trace(self, *refs: str, policy: TracePolicy = OPEN_POLICY) -> TraceResult:
-        """Traces the named incoming payments, all of whose money is the victim's."""
-        seeds = []
-        for ref in refs:
-            credits = ((name, row) for name, rows in self.rows.items() for row in rows if row.kind == "credit")
-            name, row = next((name, row) for name, row in credits if row.ref == ref)
-            whole = Amounts(row.amount_paise, row.amount_paise)
-            seeds.append(TraceSeed(ref, row.at, row.amount_paise, whole, row.other_account, name, BANK))
-        types = {shop: "shop" for shop in self.shops}
-        return await walk_money(MemoryLedger(self.rows, types), BANK, seeds, policy)
-
-
 def carried(result: TraceResult, ref: str) -> tuple[int, int]:
     """The victim's part of one payment: (fifo, proportional)."""
     hop = next(hop for hop in result.hops if hop.ref == ref)
@@ -93,7 +40,7 @@ def still_there(result: TraceResult) -> dict[str, tuple[int, int]]:
 
 async def test_old_money_leaves_first_under_fifo_and_mixes_under_proportional() -> None:
     """The worked example of the module: 1,000 old, 3,000 stolen, 2,000 paid on."""
-    book = Book({"a": 1000, "b": 0})
+    book = LedgerBook(START, {"a": 1000, "b": 0})
     book.pay_in(0, "theft", "a", 3000)
     book.pay(10, "next", "a", "b", 2000)
     result = await book.trace("theft")
@@ -105,7 +52,7 @@ async def test_old_money_leaves_first_under_fifo_and_mixes_under_proportional() 
 
 async def test_split_then_merge() -> None:
     """a splits the money to b and c, and both pay d, which already had 500."""
-    book = Book({"a": 0, "b": 100, "c": 0, "d": 500})
+    book = LedgerBook(START, {"a": 0, "b": 100, "c": 0, "d": 500})
     book.pay_in(0, "theft", "a", 1000)
     book.pay(1, "to-b", "a", "b", 600)
     book.pay(2, "to-c", "a", "c", 400)
@@ -122,7 +69,7 @@ async def test_split_then_merge() -> None:
 
 async def test_a_circle_counts_the_money_once() -> None:
     """a pays b, b pays a back, and a pays on. The money is never counted twice."""
-    book = Book({"a": 0, "b": 200, "c": 0})
+    book = LedgerBook(START, {"a": 0, "b": 200, "c": 0})
     book.pay_in(0, "theft", "a", 1000)
     book.pay(1, "there", "a", "b", 1000)
     book.pay(2, "back", "b", "a", 600)  # fifo 200 old + 400 stolen; proportional 600 x 1,000 / 1,200 = 500
@@ -137,7 +84,7 @@ async def test_a_circle_counts_the_money_once() -> None:
 
 async def test_partial_withdrawal_is_not_recoverable_and_the_rest_stays() -> None:
     """300 old and 700 stolen; 500 is withdrawn at an ATM."""
-    book = Book({"a": 300})
+    book = LedgerBook(START, {"a": 300})
     book.pay_in(0, "theft", "a", 700)
     book.withdraw(5, "atm-1", "a", 500)
     result = await book.trace("theft")
@@ -148,7 +95,7 @@ async def test_partial_withdrawal_is_not_recoverable_and_the_rest_stays() -> Non
 
 async def test_the_walk_stops_at_a_shop_but_not_at_the_shop_the_victim_named() -> None:
     """A jeweller who sold goods keeps the money; a fake shop the victim paid is followed like anybody else."""
-    book = Book({"fake-shop": 0, "jeweller": 9000, "b": 0}, shops=("fake-shop", "jeweller"))
+    book = LedgerBook(START, {"fake-shop": 0, "jeweller": 9000, "b": 0}, shops=("fake-shop", "jeweller"))
     book.pay_in(0, "theft", "fake-shop", 1000)
     book.pay(1, "gold", "fake-shop", "jeweller", 700)
     book.pay(2, "rent", "jeweller", "b", 5000)
@@ -159,9 +106,27 @@ async def test_the_walk_stops_at_a_shop_but_not_at_the_shop_the_victim_named() -
     assert [hop.ref for hop in result.hops] == ["theft", "gold"]
 
 
+async def test_money_paid_back_to_the_victim_is_refunded_and_never_followed() -> None:
+    """
+    An investment scam: the victim pays, gets a small "profit" to win trust, and pays much more. The victim's account
+    is never opened, and the second payment is counted once although it may contain the refund.
+    """
+    book = LedgerBook(START, {"victim": 5000, "a": 0})
+    book.pay(0, "first", "victim", "a", 1000)
+    book.pay(5, "profit", "a", "victim", 300)
+    book.pay(9, "second", "victim", "a", 4000)
+    result = await book.trace("first", "second")
+    assert result.disputed == Amounts(5000, 5000)
+    assert result.stopped["refunded"] == Amounts(300, 300)
+    assert still_there(result) == {"a": (4700, 4700)}
+    assert [(hop.ref, hop.kind) for hop in result.hops] == [
+        ("first", "account"), ("profit", "refunded"), ("second", "account"),
+    ]
+
+
 async def test_money_that_leaves_the_bank_stops_with_the_other_bank_named() -> None:
     """Only the other bank can follow it further."""
-    book = Book({"a": 500})
+    book = LedgerBook(START, {"a": 500})
     book.pay_in(0, "theft", "a", 1000)
     book.pay_away(3, "away", "a", 900)
     result = await book.trace("theft")
@@ -172,7 +137,7 @@ async def test_money_that_leaves_the_bank_stops_with_the_other_bank_named() -> N
 
 async def test_split_legs_are_kept_apart_by_payment_id() -> None:
     """Two legs of one split transfer reach the same account in the same minute with the same amount."""
-    book = Book({"a": 0, "b": 0})
+    book = LedgerBook(START, {"a": 0, "b": 0})
     book.pay_in(0, "theft", "a", 1000)
     book.pay(1, "leg-1", "a", "b", 500)
     book.pay(1, "leg-2", "a", "b", 500)
@@ -183,7 +148,7 @@ async def test_split_legs_are_kept_apart_by_payment_id() -> None:
 
 async def test_two_disputed_payments_of_one_complaint() -> None:
     """The victim paid twice; the second payment arrives after the first has partly left."""
-    book = Book({"a": 0, "b": 0})
+    book = LedgerBook(START, {"a": 0, "b": 0})
     book.pay_in(0, "first", "a", 1000)
     book.pay(5, "next", "a", "b", 800)
     book.pay_in(9, "second", "a", 400)
@@ -194,7 +159,7 @@ async def test_two_disputed_payments_of_one_complaint() -> None:
 
 async def test_equal_minutes_are_put_in_the_order_the_balances_prove() -> None:
     """In one minute a pays b, and b pays c. The rows are handed over in the wrong order."""
-    book = Book({"a": 0, "b": 0, "c": 0})
+    book = LedgerBook(START, {"a": 0, "b": 0, "c": 0})
     book.pay_in(0, "theft", "a", 1000)
     book.pay(0, "a-b", "a", "b", 1000)
     book.pay(0, "b-c", "b", "c", 1000)
@@ -206,7 +171,7 @@ async def test_equal_minutes_are_put_in_the_order_the_balances_prove() -> None:
 
 async def test_a_payment_booked_just_before_the_theft_in_the_same_minute_carries_nothing() -> None:
     """a spends its own 500, then the theft arrives. Only the balances show which came first."""
-    book = Book({"a": 500})
+    book = LedgerBook(START, {"a": 500})
     book.pay_away(0, "own-money", "a", 500)
     book.pay_in(0, "theft", "a", 1000)
     result = await book.trace("theft")
@@ -216,7 +181,7 @@ async def test_a_payment_booked_just_before_the_theft_in_the_same_minute_carries
 
 async def test_money_reaching_an_open_account_through_a_new_one_in_the_same_minute() -> None:
     """z is only opened in minute 5, and pays the already open a in that same minute."""
-    book = Book({"b": 0, "a": 0, "z": 0})
+    book = LedgerBook(START, {"b": 0, "a": 0, "z": 0})
     book.pay_in(0, "theft", "b", 1000)
     book.pay(1, "b-a", "b", "a", 400)
     book.pay(5, "b-z", "b", "z", 600)
@@ -227,7 +192,7 @@ async def test_money_reaching_an_open_account_through_a_new_one_in_the_same_minu
 
 async def test_limits_report_the_money_as_not_followed() -> None:
     """Each limit stops the walk with its own reason, and the money still counts."""
-    book = Book({"a": 0, "b": 0, "c": 0})
+    book = LedgerBook(START, {"a": 0, "b": 0, "c": 0})
     book.pay_in(0, "theft", "a", 1000)
     book.pay(1, "a-b", "a", "b", 900)
     book.pay(2, "b-c", "b", "c", 500)
@@ -241,14 +206,14 @@ async def test_limits_report_the_money_as_not_followed() -> None:
 
 async def test_the_ranking_follows_the_hold_rule_then_the_latest_arrival() -> None:
     """a keeps more under fifo, b more under proportional; equal amounts are ordered by the later arrival."""
-    book = Book({"a": 1000, "b": 0, "c": 0})
+    book = LedgerBook(START, {"a": 1000, "b": 0, "c": 0})
     book.pay_in(0, "theft", "a", 1000)
     book.pay(1, "a-b", "a", "b", 1100)  # fifo 100, proportional 550
     fifo = await book.trace("theft")
     proportional = await book.trace("theft", policy=TracePolicy("proportional", 50, 50, 1))
     assert [a.account_id for a in fifo.accounts] == ["a", "b"]
     assert [a.account_id for a in proportional.accounts] == ["b", "a"]
-    tie = Book({"a": 0, "b": 0})
+    tie = LedgerBook(START, {"a": 0, "b": 0})
     tie.pay_in(0, "theft", "a", 1000)
     tie.pay(1, "half", "a", "b", 500)
     assert [a.account_id for a in (await tie.trace("theft")).accounts] == ["b", "a"]
@@ -256,7 +221,7 @@ async def test_the_ranking_follows_the_hold_rule_then_the_latest_arrival() -> No
 
 async def test_rows_that_do_not_add_up_are_refused() -> None:
     """A payment out that the known rows cannot explain means a row is missing, so no amount would be safe."""
-    book = Book({"a": 0})
+    book = LedgerBook(START, {"a": 0})
     book.pay_in(0, "theft", "a", 1000)
     book.balance["a"] += 5000  # a credit the bank never sent
     book.pay_away(1, "away", "a", 4000)
@@ -269,11 +234,11 @@ async def test_an_unrecorded_balance_is_refused_not_guessed() -> None:
     row = Movement(START, "credit", "theft", 1000, None, None, OTHER)
     seed = TraceSeed("theft", START, 1000, Amounts(1000, 1000), None, "a", BANK)
     with pytest.raises(LedgerGap, match="no usable balance"):
-        await walk_money(MemoryLedger({"a": [row]}, {}), BANK, [seed], OPEN_POLICY)
+        await walk_money(MemoryLedger({"a": [row]}, {}), BANK, [seed], NO_LIMITS)
     with pytest.raises(LedgerGap, match="no credit row"):
-        await walk_money(MemoryLedger({}, {}), BANK, [seed], OPEN_POLICY)
+        await walk_money(MemoryLedger({}, {}), BANK, [seed], NO_LIMITS)
     with pytest.raises(ValueError, match="at least one"):
-        await walk_money(MemoryLedger({}, {}), BANK, [], OPEN_POLICY)
+        await walk_money(MemoryLedger({}, {}), BANK, [], NO_LIMITS)
 
 
 def test_order_by_balance_without_recorded_balances_puts_credits_first() -> None:
@@ -315,7 +280,7 @@ async def test_random_ledgers_agree_with_the_paisa_by_paisa_model(seed: int) -> 
     rng = random.Random(seed)
     names = ["a", "b", "c", "d"]
     opening = {name: rng.randrange(0, 60) for name in names}
-    book = Book(opening)
+    book = LedgerBook(START, opening)
     theft = rng.randrange(1, 120)
     book.pay_in(0, "theft", "a", theft)
     payments: list[tuple[str, str | None, int]] = []

@@ -20,7 +20,7 @@
 -- 1. Table: traces
 -- ---------------------------------------------------------------------------
 -- origin_ref is '' for the bank's own complaint. For a hold request it is the payment the other bank named, so two
--- requests about one complaint make two traces. as_of is event time: rows after it are not part of the trace.
+-- requests about one complaint make two traces. from_bank_id is the bank that asked and gets the answer. as_of is event time: rows after it are not part of the trace.
 CREATE TABLE IF NOT EXISTS traces (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   run_id TEXT NOT NULL,
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS traces (
   complaint_id TEXT NOT NULL,
   origin TEXT NOT NULL CHECK (origin IN ('complaint', 'hold_request')),
   origin_ref TEXT NOT NULL,
+  from_bank_id TEXT NULL,
   seeds JSONB NOT NULL CHECK (jsonb_typeof(seeds) = 'array' AND jsonb_array_length(seeds) >= 1),
   as_of TIMESTAMPTZ NOT NULL,
   status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'interrupted', 'complete', 'failed')),
@@ -37,6 +38,7 @@ CREATE TABLE IF NOT EXISTS traces (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT uq_traces_origin UNIQUE (run_id, bank_id, complaint_id, origin, origin_ref),
   CONSTRAINT ck_traces_origin_ref CHECK ((origin = 'complaint') = (origin_ref = '')),
+  CONSTRAINT ck_traces_from_bank CHECK ((origin = 'hold_request') = (from_bank_id IS NOT NULL)),
   CONSTRAINT ck_traces_result CHECK ((status = 'complete') = (result IS NOT NULL)),
   CONSTRAINT ck_traces_failure CHECK ((status = 'failed') = (failure_reason IS NOT NULL))
 );

@@ -16,8 +16,10 @@ What this file does
 How the walk works
     Accounts that hold the victim's money are "open". The walk always handles the earliest unread row of all open
     accounts, so an account that receives the money twice, or gets it back in a circle, is handled in true time
-    order. A payment to another account of this bank opens that account. The walk stops at four places:
+    order. A payment to another account of this bank opens that account. The walk stops at five places:
 
+    refunded       it went back to the victim. Scammers do this to win trust before they ask for more. The victim's
+                   own account must never be followed or held
     other_bank     the money left this bank; only a hold request can follow it
     shop           goods were bought, so the shopkeeper earned it
     cash_out       cash was taken out at an ATM or a branch; it cannot be held
@@ -25,7 +27,7 @@ How the walk works
 
 What always holds
     Under each rule, every paise of the disputed amount is counted exactly once: still present in an account, or in
-    one of the four stops. walk_money checks this itself and raises when it is not so.
+    one of the five stops. walk_money checks this itself and raises when it is not so.
 
 Inside one payment
     When a payment carries both the victim's and other money, the victim's part counts as arriving first in the next
@@ -75,7 +77,8 @@ TO_ACCOUNT: str = "account"
 TO_OTHER_BANK: str = "other_bank"
 TO_SHOP: str = "shop"
 TO_NOT_FOLLOWED: str = "not_followed"
-STOP_KINDS: tuple[str, ...] = (TO_OTHER_BANK, TO_SHOP, CASH_OUT, TO_NOT_FOLLOWED)
+TO_VICTIM: str = "refunded"
+STOP_KINDS: tuple[str, ...] = (TO_VICTIM, TO_OTHER_BANK, TO_SHOP, CASH_OUT, TO_NOT_FOLLOWED)
 
 SHOP_TYPE: str = "shop"
 
@@ -178,6 +181,9 @@ class TraceSeed:
         from_account: The sender when it is at this bank, otherwise None.
         to_account: The receiver when it is at this bank, otherwise None.
         to_bank_id: The receiver's bank.
+        depth: How many payments away from the victim this one is: 1 for the victim's own payment. A bank that got a
+            hold request goes on counting where the other bank stopped, so money sent back and forth between two
+            banks still reaches the limit.
     """
 
     payment_id: str
@@ -187,6 +193,7 @@ class TraceSeed:
     from_account: str | None
     to_account: str | None
     to_bank_id: str
+    depth: int = 1
 
 
 @dataclass(frozen=True)
@@ -399,8 +406,9 @@ class _OpenAccount:
 class _Walk:
     """The state of one walk: the open accounts, the money between two accounts, and what was recorded so far."""
 
-    def __init__(self, reader: LedgerReader, bank_id: str, policy: TracePolicy) -> None:
+    def __init__(self, reader: LedgerReader, bank_id: str, policy: TracePolicy, victims: frozenset[str]) -> None:
         """Starts with no open account."""
+        self.victims = victims
         self.reader = reader
         self.bank_id = bank_id
         self.policy = policy
@@ -421,12 +429,18 @@ class _Walk:
             if seed.to_bank_id == self.bank_id:
                 raise LedgerGap(f"payment {seed.payment_id} stayed in this bank, but no account received it")
             self.stop(
-                TraceHop(seed.payment_id, seed.at, 1, TO_OTHER_BANK, seed.amount_paise, seed.traced, seed.from_account,
-                         None, seed.to_bank_id)
+                TraceHop(seed.payment_id, seed.at, seed.depth, TO_OTHER_BANK, seed.amount_paise, seed.traced,
+                         seed.from_account, None, seed.to_bank_id)
+            )
+            return
+        if seed.to_account in self.victims:
+            self.stop(
+                TraceHop(seed.payment_id, seed.at, seed.depth, TO_VICTIM, seed.amount_paise, seed.traced,
+                         seed.from_account, seed.to_account, seed.to_bank_id)
             )
             return
         await self.pass_on(seed.payment_id, seed.at, seed.amount_paise, seed.traced, seed.from_account,
-                           seed.to_account, depth=1)
+                           seed.to_account, seed.depth)
 
     async def pass_on(
         self, ref: str, at: datetime, amount: int, traced: Amounts, sender: str | None, receiver: str, depth: int
@@ -514,6 +528,8 @@ class _Walk:
         """
         if row.kind == CASH_OUT:
             return CASH_OUT, ""
+        if row.other_account in self.victims:
+            return TO_VICTIM, ""
         if row.other_account in self.accounts:
             return TO_ACCOUNT, ""
         if row.payee_is_shop:
@@ -532,7 +548,11 @@ class _Walk:
 
 
 async def walk_money(
-    reader: LedgerReader, bank_id: str, seeds: Sequence[TraceSeed], policy: TracePolicy
+    reader: LedgerReader,
+    bank_id: str,
+    seeds: Sequence[TraceSeed],
+    policy: TracePolicy,
+    victims: frozenset[str] = frozenset(),
 ) -> TraceResult:
     """
     Purpose:
@@ -543,6 +563,8 @@ async def walk_money(
         bank_id: This bank.
         seeds: The disputed payments, at least one.
         policy: The hold rule and the limits.
+        victims: The victim's own accounts at this bank, when the seeds do not name them. The sender of a disputed
+            payment is always one of them.
 
     Key logic:
         1. Take whichever comes first: the next disputed payment, or the next unread row of an open account.
@@ -560,7 +582,8 @@ async def walk_money(
     """
     if not seeds:
         raise ValueError("a trace needs at least one disputed payment")
-    walk = _Walk(reader, bank_id, policy)
+    senders = frozenset(seed.from_account for seed in seeds if seed.from_account is not None and seed.depth == 1)
+    walk = _Walk(reader, bank_id, policy, victims | senders)
     unstarted = deque(sorted(seeds, key=lambda seed: (seed.at, seed.payment_id)))
     while True:
         account = walk.next_account()

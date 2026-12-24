@@ -3,10 +3,9 @@
 #          bank, run and moment, and that a connection killed at ANY query of a trace neither loses nor repeats work.
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from datetime import datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -14,25 +13,23 @@ import pytest
 
 from api.v1.bank_scope import bank_scoped_transaction
 from decisions.money_trace import Amounts, TracePolicy, TraceResult, walk_money
-from decisions.trace_ledger import StoredLedger
+from decisions.trace_ledger import Disputed, StoredLedger
 from decisions.trace_store import StoredTrace, load_trace, resume_traces, run_trace, start_trace, trace_document
+from evaluation.ledger_in_memory import LedgerBook
+from showcase.level_23_banks import COMPLAINT, RUN, START, THEFT, KilledConnection, add_payment, store_book
 from tests.integration.conftest import get_test_database_url
-from tests.unit.decisions.test_money_trace import Book
 
 pytestmark = pytest.mark.anyio
 
-RUN = "a1b2c3d4e5f60718"
 BANK, OTHER = "bank_0", "bank_1"
-START = datetime(2026, 9, 10, 10, 0, tzinfo=timezone.utc)
 LATER = START + timedelta(days=1)
 POLICY = TracePolicy("fifo", 10, 50, 1)
-COMPLAINT = f"{RUN}-L000001"
-THEFT = f"{RUN}-theft"
 
 
-def sample_book() -> Book:
+def sample_book() -> LedgerBook:
     """A victim at this bank pays a mule: a circle, a merge, cash, a jeweller and a payment to another bank."""
-    book = Book({"victim": 90_000, "a": 1_000, "b": 0, "c": 700, "jeweller": 50_000}, shops=("jeweller",))
+    opening = {"victim": 90_000, "a": 1_000, "b": 0, "c": 700, "jeweller": 50_000}
+    book = LedgerBook(START, opening, shops=("jeweller",))
     book.pay(0, THEFT, "victim", "a", 60_000)
     book.pay(5, f"{RUN}-1", "a", "b", 30_000)
     book.pay(5, f"{RUN}-2", "a", "c", 20_000)
@@ -41,39 +38,6 @@ def sample_book() -> Book:
     book.pay(15, f"{RUN}-4", "b", "jeweller", 8_000)
     book.pay_away(20, f"{RUN}-5", "b", 7_000)
     return book
-
-
-async def store_book(connection: asyncpg.Connection, book: Book, bank: str = BANK) -> None:
-    """Writes a hand-built book into the bank's tables, the way the bank feed would."""
-    for account, rows in book.rows.items():
-        for row in rows:
-            if row.kind == "cash_out":
-                await connection.execute(
-                    "INSERT INTO bank_withdrawals (bank_id, withdrawal_id, account_id, channel, amount_paise, status, "
-                    "event_time, balance_after_paise) VALUES ($1, $2, $3, 'atm', $4, 'success', $5, $6)",
-                    bank, row.ref, account, row.amount_paise, row.at, row.balance_after_paise,
-                )
-                continue
-            await add_payment(
-                connection, bank, row.ref, row.kind, account, row.amount_paise, row.at, row.balance_after_paise,
-                other_bank=row.other_bank_id, payee="merchant" if row.payee_is_shop else "person",
-            )
-
-
-async def add_payment(
-    connection: asyncpg.Connection, bank: str, ref: str, side: str, account: str, amount: int, at: datetime,
-    balance: int | None, other_bank: str | None = BANK, payee: str = "person", status: str = "success",
-) -> None:
-    """Writes one side of a payment."""
-    await connection.execute(
-        """
-        INSERT INTO transactions (source, account_id, amount, payment_id, bank_id, side, counterparty_bank_id,
-                                  amount_paise, event_time, status, failure_domain, payee_type, balance_after_paise)
-        VALUES ('world', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-        """,
-        account, Decimal(amount) / 100, ref, bank, side, other_bank, amount, at, status,
-        "customer" if status == "failed" else None, payee, balance,
-    )
 
 
 @asynccontextmanager
@@ -87,7 +51,7 @@ async def bank_session(schema: str, bank: str = BANK) -> AsyncIterator[asyncpg.C
         await connection.close()
 
 
-async def begin(schema: str, disputed: Any = ((THEFT, None),), as_of: datetime = LATER, bank: str = BANK) -> int:
+async def begin(schema: str, disputed: Any = (Disputed(THEFT),), as_of: datetime = LATER, bank: str = BANK) -> int:
     """Starts the sample trace and returns its id."""
     async with bank_session(schema, bank) as connection:
         return await start_trace(connection, RUN, bank, COMPLAINT, disputed, as_of)
@@ -112,7 +76,7 @@ async def test_a_stored_trace_equals_the_walk_in_memory(isolated_schema) -> None
     assert trace.result == {**trace_document(in_memory, POLICY), "actions": {}}
     # The victim's own account is not suspicious: the walk starts where the money arrived.
     assert {account["account_id"] for account in trace.result["accounts"]} == {"a", "b", "c"}
-    assert set(trace.result["stopped"]) == {"other_bank", "shop", "cash_out", "not_followed"}
+    assert set(trace.result["stopped"]) == {"refunded", "other_bank", "shop", "cash_out", "not_followed"}
     assert all(trace.result["stopped"][kind]["fifo_paise"] > 0 for kind in ("other_bank", "shop", "cash_out"))
     assert (trace.origin, trace.attempts, trace.failure_reason) == ("complaint", 1, None)
 
@@ -129,7 +93,7 @@ async def test_only_this_banks_run_moment_and_successful_rows_are_read(isolated_
     await add_payment(owner, BANK, f"{RUN}-6", "debit", "a", 333, LATER + timedelta(minutes=1), 5)
     async with bank_session(schema) as connection:
         ledger = StoredLedger(connection, BANK, RUN, LATER)
-        result = await walk_money(ledger, BANK, await ledger.seeds([(THEFT, None)]), POLICY)
+        result = await walk_money(ledger, BANK, await ledger.seeds([Disputed(THEFT)]), POLICY)
     assert result == await book.trace(THEFT, policy=POLICY)
 
 
@@ -150,11 +114,11 @@ async def test_the_moment_of_the_trace_decides_what_is_still_there(isolated_sche
 async def test_a_partly_stolen_payment_starts_with_the_amounts_the_other_bank_sent(isolated_schema) -> None:
     """A hold request names 400 and 300 of a 1,000 payment. More than the payment moved is refused."""
     owner, schema = isolated_schema
-    book = Book({"a": 0})
+    book = LedgerBook(START, {"a": 0})
     book.pay_in(0, THEFT, "a", 1_000)
     book.pay_away(3, f"{RUN}-1", "a", 500)
     await store_book(owner, book)
-    trace_id = await begin(schema, ((THEFT, Amounts(400, 300)),))
+    trace_id = await begin(schema, (Disputed(THEFT, Amounts(400, 300)),))
     await run_trace(lambda: bank_session(schema), BANK, trace_id, POLICY)
     trace = await read(schema, trace_id)
     assert trace is not None and trace.result is not None
@@ -162,7 +126,8 @@ async def test_a_partly_stolen_payment_starts_with_the_amounts_the_other_bank_se
     assert trace.result["present"] == {"fifo_paise": 0, "proportional_paise": 150}
 
     async with bank_session(schema) as connection:
-        greedy = await start_trace(connection, RUN, BANK, COMPLAINT, [(THEFT, Amounts(1_001, 1))], LATER, THEFT)
+        too_much = [Disputed(THEFT, Amounts(1_001, 1), 3)]
+        greedy = await start_trace(connection, RUN, BANK, COMPLAINT, too_much, LATER, OTHER)
     assert await run_trace(lambda: bank_session(schema), BANK, greedy, POLICY) == "failed"
 
 
@@ -210,27 +175,6 @@ async def test_a_bank_never_sees_another_banks_trace(isolated_schema) -> None:
     with pytest.raises(asyncpg.InsufficientPrivilegeError):
         async with bank_session(schema) as connection:
             await connection.execute("UPDATE traces SET as_of = now()")
-
-
-class KilledConnection:
-    """Passes every query on, and has the server kill the connection just before one chosen query."""
-
-    def __init__(self, connection: asyncpg.Connection, owner: asyncpg.Connection, count: list[int]) -> None:
-        """count holds how many queries are still allowed; it is shared by all connections of one attempt."""
-        self.connection, self.owner, self.count = connection, owner, count
-
-    def __getattr__(self, name: str) -> Callable[..., Any]:
-        """Wraps the query methods the trace uses."""
-        method = getattr(self.connection, name)
-
-        async def call(*args: Any) -> Any:
-            """Kills the backend for real, so the error is the one asyncpg gives in production."""
-            self.count[0] -= 1
-            if self.count[0] == 0:
-                await self.owner.execute("SELECT pg_terminate_backend($1)", self.connection.get_server_pid())
-            return await method(*args)
-
-        return call
 
 
 async def count_result(connection: Any, trace: StoredTrace, result: TraceResult) -> dict[str, Any]:

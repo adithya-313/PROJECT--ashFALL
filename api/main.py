@@ -29,6 +29,7 @@ from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.console_case_router import router as console_case_router
 from api.v1.console_router import router as console_router
+from api.v1.console_trace_router import router as console_trace_router
 from api.v1.decision_scoring import start_payment_scoring
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
@@ -88,6 +89,25 @@ def init_decision_dependencies(app: fastapi.FastAPI) -> None:
         logger.info("Registry connection pool initialized", base_url=app.state.registry_gateway.base_url)
 
 
+def start_money_tracer(app: fastapi.FastAPI) -> asyncio.Task[None]:
+    """
+    Starts the money tracer in the background. It reads the account scores from Redis, so the client is created when
+    no other part of the API needed one. A missing calibrator stops the start: see build_trace_desk.
+    """
+    from api.v1.bank_scope import load_known_banks
+    from decisions.money_trace import load_trace_policy
+    from decisions.trace_worker import build_trace_desk, trace_loop
+
+    if getattr(app.state, "redis_client", None) is None:
+        import redis
+
+        app.state.redis_client = redis.Redis.from_url(config.redis_url)
+    policy = load_trace_policy()
+    desk = build_trace_desk(app.state.redis_client, policy)
+    loop = trace_loop(app.state.db_pool, tuple(load_known_banks()), policy, desk, config.money_tracer_pause_seconds)
+    return asyncio.create_task(loop)
+
+
 @asynccontextmanager
 async def lifespan(app: fastapi.FastAPI):
     """
@@ -122,7 +142,12 @@ async def lifespan(app: fastapi.FastAPI):
     # concurrently alongside request handling. It exits on its own if nvidia-smi is absent.
     asyncio.create_task(poll_gpu_metrics())
 
+    tracer = start_money_tracer(app) if config.money_tracer_enabled else None
+
     yield
+
+    if tracer is not None:
+        tracer.cancel()
 
     # Cleanly close resources on shutdown
     # The payment scorer exists only when a bank runs models_with_fallback; its Triton client is optional state.
@@ -188,6 +213,7 @@ def include_console_routes(app: fastapi.FastAPI) -> None:
     console_explain.init_explanations()
     app.include_router(console_router)
     app.include_router(console_case_router)
+    app.include_router(console_trace_router)
 
 
 # The demo console is gated: see include_console_routes and config.console_api_enabled.
