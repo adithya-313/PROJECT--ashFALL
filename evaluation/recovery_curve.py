@@ -25,6 +25,10 @@ WHAT IT LEAVES OUT: The world is finished and does not react. A hold would have 
 counted for either method. Every lawful hold is assumed to be placed unless the bank misses it, so the curve shows
 what tracing can reach, not what the action chooser would decide.
 
+CRYPTO (issue G2): the world has no crypto exchange. A gang's crypto collector is an ordinary account at which the
+money simply rests, so both methods can hold it there. A real collector would turn it into crypto and it would be gone.
+The part held at collectors is therefore counted a second time on its own (at_collectors), so a reader can leave it out.
+
 HELD IS NOT RETURNED (issue L3): held money is money that can no longer leave. The returned share is a separate number:
 the held money times the world's own drawn share of held money that victims get back.
 
@@ -89,6 +93,8 @@ RECOVERY_SALT: int = 23005
 TEST_BLOCKS: tuple[int, ...] = (1, 2, 3)
 SAMPLER_SEED: int = 1
 PRESET: str = "small"
+#: The role the hidden truth gives a gang's crypto collector account (world/cash_out.py).
+COLLECTOR_ROLE: str = "cash_out"
 #: How many worlds keep their own sums in the result, so a showcase can run them again and compare to the paisa.
 WORLDS_KEPT: int = 3
 
@@ -124,6 +130,7 @@ class Case:
         seeds: The disputed payments, as the reported account's bank sees them.
         account_id, bank_id: The reported account.
         victim_id, victim_bank_id: Whoever complained. Money on this account is not a recovery, for either method.
+        collectors: The gangs' crypto collector accounts (hidden truth), only used to count, never to decide.
     """
 
     ledgers: dict[str, MemoryLedger]
@@ -135,6 +142,7 @@ class Case:
     victim_id: str
     victim_bank_id: str
     draws: HoldDraws
+    collectors: frozenset[str] = frozenset()
 
     def victims_at(self, bank_id: str) -> frozenset[str]:
         """The victim's account, for the victim's own bank only."""
@@ -168,13 +176,17 @@ class Case:
 
 @dataclass(frozen=True)
 class CaseResult:
-    """What one method holds for one complaint, how much of it is the victim's own, and where the rest went."""
+    """
+    What one method holds for one complaint, how much of it is the victim's own, and where the rest went.
+    collector_paise is the part of own_paise that is held at a crypto collector.
+    """
 
     held_paise: int
     own_paise: int
     cash_out_paise: int = 0
     shop_paise: int = 0
     refunded_paise: int = 0
+    collector_paise: int = 0
 
 
 class HeldBook:
@@ -217,6 +229,7 @@ async def hold_one_hop(case: Case, complained_at: datetime, policy: TracePolicy,
     held = book.hold(case.bank_id, case.account_id, case.stolen_paise, ledger.balance_at(case.account_id, lands))
     traced, hops = await _traced_on(case, case.bank_id, lands, list(case.seeds), policy, case.account_id)
     own = min(held, traced)
+    at_collector = own if case.account_id in case.collectors else 0
     banks = sorted(case.ledgers)
     rows = ledger.at(lands).visible(case.account_id)
     # The rule compares minutes only to find the newest payment. The ledger's own order is finer, so it is used.
@@ -229,19 +242,21 @@ async def hold_one_hop(case: Case, complained_at: datetime, policy: TracePolicy,
     outcome = classify_hold_outcome(held, case.stolen_paise, case.account_id, 0, missed=False)
     forwarded = decide_one_hop_forwarding(request, outcome, transfers)
     if forwarded is None:
-        return CaseResult(held, own)
+        return CaseResult(held, own, collector_paise=at_collector)
     next_bank = banks[forwarded.receiving_bank_index]
     next_lands = case.lands_at(next_bank, lands, 1)
     receiver = case.ledgers[next_bank].receiver_of(forwarded.payment_id)
     if next_lands is None or receiver in case.victims_at(next_bank):
-        return CaseResult(held, own)
+        return CaseResult(held, own, collector_paise=at_collector)
     balance = case.ledgers[next_bank].balance_at(receiver, next_lands)
     second = book.hold(next_bank, receiver, forwarded.amount_paise, balance)
     hop = next((hop for hop in hops if hop.ref == forwarded.payment_id), None)
     if hop is not None and hop.traced.under(policy.hold_rule) > 0:
         seed = TraceSeed(hop.ref, hop.at, hop.amount_paise, hop.traced, None, receiver, next_bank, hop.depth)
-        own += min(second, (await _traced_on(case, next_bank, next_lands, [seed], policy, receiver))[0])
-    return CaseResult(held + second, own)
+        second_own = min(second, (await _traced_on(case, next_bank, next_lands, [seed], policy, receiver))[0])
+        own += second_own
+        at_collector += second_own if receiver in case.collectors else 0
+    return CaseResult(held + second, own, collector_paise=at_collector)
 
 
 async def follow_with_tracer(
@@ -256,7 +271,7 @@ async def follow_with_tracer(
     """
     lands = case.lands_at(case.bank_id, complained_at, 0)
     waiting = [] if lands is None else [(case.bank_id, lands, list(case.seeds), 0)]
-    held = cash = shop = refunded = 0
+    held = cash = shop = refunded = at_collector = 0
     while waiting:
         bank_id, moment, seeds, request = waiting.pop()
         ledger = case.ledgers[bank_id].at(moment)
@@ -264,7 +279,9 @@ async def follow_with_tracer(
         for account in result.accounts:
             traced = account.present.under(policy.hold_rule)
             if traced > 0:
-                held += book.hold(bank_id, account.account_id, traced, account.balance_paise)
+                amount = book.hold(bank_id, account.account_id, traced, account.balance_paise)
+                held += amount
+                at_collector += amount if account.account_id in case.collectors else 0
         cash += result.stopped[CASH_OUT].under(policy.hold_rule)
         shop += result.stopped[TO_SHOP].under(policy.hold_rule)
         refunded += result.stopped[TO_VICTIM].under(policy.hold_rule)
@@ -278,7 +295,7 @@ async def follow_with_tracer(
             receiver = case.ledgers[hop.to_bank_id].receiver_of(hop.ref)
             seed = TraceSeed(hop.ref, hop.at, hop.amount_paise, hop.traced, None, receiver, hop.to_bank_id, hop.depth)
             waiting.append((hop.to_bank_id, next_lands, [seed], request + 1))
-    return CaseResult(held, held, cash, shop, refunded)
+    return CaseResult(held, held, cash, shop, refunded, at_collector)
 
 
 def _draws_of_complaint(ranges: dict[str, Any], split: str, rng: np.random.Generator, requests: int) -> HoldDraws:
@@ -320,6 +337,7 @@ def cases_of_world(output: InteractiveWorldOutput, seed: int, max_hops: int) -> 
     start: date = output.plan.clock.start_date
     world_end = world_minute_to_ist(output.plan.n_days * DAY, start)
     hold_config = load_hold_configuration()
+    collectors = frozenset(role.account_id for role in output.result.truth.roles if role.role == COLLECTOR_ROLE)
     cases: list[Case] = []
     too_late_in_world = 0
     for label in labels:
@@ -336,7 +354,7 @@ def cases_of_world(output: InteractiveWorldOutput, seed: int, max_hops: int) -> 
             continue
         cases.append(
             Case(ledgers, factors, hold_config, seeds, label.reported_account, bank_id, label.complainant_account,
-                 bank_ids[label.complainant_bank_index], draws)
+                 bank_ids[label.complainant_bank_index], draws, collectors)
         )
     return cases, too_late_in_world, returned_share
 
@@ -352,6 +370,8 @@ class WorldPoint:
     cash_out: int = 0
     shop: int = 0
     refunded: int = 0
+    one_hop_at_collectors: int = 0
+    tracer_at_collectors: int = 0
 
 
 async def measure_world(cases: Sequence[Case], policy: TracePolicy) -> dict[int, WorldPoint]:
@@ -372,6 +392,8 @@ async def measure_world(cases: Sequence[Case], policy: TracePolicy) -> dict[int,
             point.cash_out += traced.cash_out_paise
             point.shop += traced.shop_paise
             point.refunded += traced.refunded_paise
+            point.one_hop_at_collectors += one_hop.collector_paise
+            point.tracer_at_collectors += traced.collector_paise
     return points
 
 
@@ -387,14 +409,18 @@ def curve_point(delay: int, worlds: Sequence[tuple[WorldPoint, float]], rng: np.
         The range is a 95% bootstrap over whole worlds, because complaints of one world are not independent. The
         gain is resampled as a pair, so luck that both methods share cancels out.
     """
-    stolen = np.array([point.stolen for point, _ in worlds], dtype=float)
+    stolen: Any = np.array([point.stolen for point, _ in worlds], dtype=float)
     returned = np.array([share for _, share in worlds])
     any_money = np.array([point.one_hop_held for point, _ in worlds], dtype=float)
     held = {
         "one_hop": np.array([point.one_hop_own for point, _ in worlds], dtype=float),
         "tracer": np.array([point.tracer_held for point, _ in worlds], dtype=float),
     }
-    picks = rng.integers(0, len(worlds), size=(2000, len(worlds)))
+    at_collectors = {
+        "one_hop": np.array([point.one_hop_at_collectors for point, _ in worlds], dtype=float),
+        "tracer": np.array([point.tracer_at_collectors for point, _ in worlds], dtype=float),
+    }
+    picks: Any = rng.integers(0, len(worlds), size=(2000, len(worlds)))
     totals = stolen[picks].sum(axis=1)
 
     def interval(values: Any) -> list[float]:
@@ -414,11 +440,19 @@ def curve_point(delay: int, worlds: Sequence[tuple[WorldPoint, float]], rng: np.
                 "held_share": share(values),
                 "held_share_95": interval(values),
                 "returned_share": share(values * returned),
+                "at_collectors_share": share(at_collectors[method]),
             }
             for method, values in held.items()
         },
         "gain": share(held["tracer"] - held["one_hop"]),
         "gain_95": interval(held["tracer"] - held["one_hop"]),
+        # The gain when money at crypto collectors counts as gone, for both methods.
+        "gain_without_collectors": share(
+            held["tracer"] - at_collectors["tracer"] - held["one_hop"] + at_collectors["one_hop"]
+        ),
+        "gain_without_collectors_95": interval(
+            held["tracer"] - at_collectors["tracer"] - held["one_hop"] + at_collectors["one_hop"]
+        ),
         # Everything the baseline holds, with money that is not this victim's.
         "one_hop_any_money_share": share(any_money),
         "gone_as_cash_share": share(np.array([point.cash_out for point, _ in worlds], dtype=float)),
@@ -476,6 +510,8 @@ def main() -> None:
             f"{point['delay_minutes']:>6} min  one hop {point['one_hop']['held_share']:.1%}  "
             f"(any money {point['one_hop_any_money_share']:.1%})  "
             f"tracer {point['tracer']['held_share']:.1%}  gain {point['gain']:.1%} {point['gain_95']}  "
+            f"at collectors {point['one_hop']['at_collectors_share']:.1%} / "
+            f"{point['tracer']['at_collectors_share']:.1%}  without them {point['gain_without_collectors_95']}  "
             f"cash {point['gone_as_cash_share']:.1%}  goods {point['gone_as_goods_share']:.1%}  "
             f"refunded {point['refunded_share']:.1%}"
         )

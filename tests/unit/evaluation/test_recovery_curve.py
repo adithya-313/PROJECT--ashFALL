@@ -118,3 +118,14 @@ def test_a_curve_point_pools_the_worlds_and_keeps_held_and_returned_apart() -> N
     assert (point["one_hop"]["held_share"], point["one_hop_any_money_share"]) == (0.1, 0.3)
     assert (point["gain"], point["gain_95"]) == (0.15, [0.1, 0.2])
     assert (point["gone_as_cash_share"], point["gone_as_goods_share"]) == (0.025, 0.01)
+
+
+async def test_money_at_a_crypto_collector_is_counted_on_its_own() -> None:
+    """a sends 400 to the collector c and keeps 600: both methods hold all of it, and both say 400 of it rests at c."""
+    book = LedgerBook(START, {"a": 0, "c": 0})
+    book.pay_in(0, "theft", "a", 1000, "bank_2")
+    book.pay(5, "a-c", "a", "c", 400)
+    case = replace(case_of(book), collectors=frozenset({"c"}))
+    for method in (hold_one_hop, follow_with_tracer):
+        result = await method(case, START, NO_LIMITS, HeldBook())
+        assert (result.own_paise, result.collector_paise) == (1000, 400), method.__name__

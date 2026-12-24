@@ -162,6 +162,8 @@ class RecoveryMethod(ConsoleModel):
     held_share: float
     held_share_95: list[float]
     returned_share: float
+    #: The part of held_share that rests at a gang's crypto collector. A real collector would have made it unreachable.
+    at_collectors_share: float
 
 
 class RecoveryPoint(ConsoleModel):
@@ -173,6 +175,8 @@ class RecoveryPoint(ConsoleModel):
     tracer: RecoveryMethod
     gain: float
     gain_95: list[float]
+    gain_without_collectors: float
+    gain_without_collectors_95: list[float]
     #: Everything the baseline holds, with money that is not this victim's.
     one_hop_any_money_share: float
     gone_as_cash_share: float
@@ -200,6 +204,8 @@ class RecoveryWorldSums(ConsoleModel):
     cash_out: int
     shop: int
     refunded: int
+    one_hop_at_collectors: int
+    tracer_at_collectors: int
 
 
 class RecoveryWorld(ConsoleModel):

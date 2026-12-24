@@ -303,6 +303,7 @@ async def check_23_5(workspace: Any) -> CheckOutcome:
     day = 24 * 60
     first, last = points[0], points[15 * day]
     require(last["gain_95"][0] > 0, "at 15 days the tracer is not clearly better than one hop")
+    require(last["gain_without_collectors_95"][0] > 0, "the gain rests on money at crypto collectors")
     require(all(point["tracer"]["returned_share"] <= point["tracer"]["held_share"] for point in points.values()),
             "more money was returned than held")
     clear = min(delay for delay in points if all(points[d]["gain_95"][0] > 0 for d in points if d >= delay))
@@ -324,6 +325,9 @@ async def check_23_5(workspace: Any) -> CheckOutcome:
                        f"95% range of the gain {first['gain_95']}",
             "gain_is_clear_from": f"{clear / 60:g} hours after the last stolen payment",
             "one_hop_with_money_of_others_after_15_days": f"{last['one_hop_any_money_share']:.1%}",
+            "crypto_collectors": "the world has no crypto exchange, so money rests at a gang's collector and looks "
+                                 f"holdable; without it the 15-day gain is {last['gain_without_collectors']:.1%}, "
+                                 f"95% range {last['gain_without_collectors_95']} (issue 23-1)",
             "picture": "reports/level_23/recovery.png",
         },
         chart={"type": "scatter", "title": "SIMULATED: share of the stolen money (%) by complaint delay",

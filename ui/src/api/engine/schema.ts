@@ -1269,6 +1269,8 @@ export interface components {
          * @description One method at one delay, as shares of the stolen money.
          */
         RecoveryMethod: {
+            /** At Collectors Share */
+            at_collectors_share: number;
             /** Held Paise */
             held_paise: number;
             /** Held Share */
@@ -1289,6 +1291,10 @@ export interface components {
             gain: number;
             /** Gain 95 */
             gain_95: number[];
+            /** Gain Without Collectors */
+            gain_without_collectors: number;
+            /** Gain Without Collectors 95 */
+            gain_without_collectors_95: number[];
             /** Gone As Cash Share */
             gone_as_cash_share: number;
             /** Gone As Goods Share */
@@ -1340,6 +1346,8 @@ export interface components {
             cash_out: number;
             /** Delay Minutes */
             delay_minutes: number;
+            /** One Hop At Collectors */
+            one_hop_at_collectors: number;
             /** One Hop Held */
             one_hop_held: number;
             /** One Hop Own */
@@ -1350,6 +1358,8 @@ export interface components {
             shop: number;
             /** Stolen */
             stolen: number;
+            /** Tracer At Collectors */
+            tracer_at_collectors: number;
             /** Tracer Held */
             tracer_held: number;
         };

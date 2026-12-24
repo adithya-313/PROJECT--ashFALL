@@ -24,7 +24,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 30,
@@ -34,7 +36,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 60,
@@ -44,7 +48,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 180,
@@ -54,7 +60,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 360,
@@ -64,7 +72,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 720,
@@ -74,7 +84,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 1440,
@@ -84,7 +96,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 4320,
@@ -94,7 +108,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 10080,
@@ -104,7 +120,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 21600,
@@ -114,7 +132,9 @@
           "tracer_held": 2975092,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         }
       ]
     },
@@ -130,7 +150,9 @@
           "tracer_held": 3564184,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 30,
@@ -140,7 +162,9 @@
           "tracer_held": 3564184,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 60,
@@ -150,7 +174,9 @@
           "tracer_held": 3564184,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 180,
@@ -160,7 +186,9 @@
           "tracer_held": 3564184,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 360,
@@ -170,7 +198,9 @@
           "tracer_held": 3492203,
           "cash_out": 0,
           "shop": 71981,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 720,
@@ -180,7 +210,9 @@
           "tracer_held": 3492203,
           "cash_out": 0,
           "shop": 71981,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 1440,
@@ -190,7 +222,9 @@
           "tracer_held": 3492203,
           "cash_out": 0,
           "shop": 71981,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 4320,
@@ -200,7 +234,9 @@
           "tracer_held": 3492203,
           "cash_out": 0,
           "shop": 71981,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 10080,
@@ -210,7 +246,9 @@
           "tracer_held": 3427008,
           "cash_out": 0,
           "shop": 137176,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 21600,
@@ -220,7 +258,9 @@
           "tracer_held": 3359359,
           "cash_out": 0,
           "shop": 201321,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         }
       ]
     },
@@ -236,7 +276,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 30,
@@ -246,7 +288,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 60,
@@ -256,7 +300,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 180,
@@ -266,7 +312,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 360,
@@ -276,7 +324,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 720,
@@ -286,7 +336,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 1440,
@@ -296,7 +348,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 4320,
@@ -306,7 +360,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 10080,
@@ -316,7 +372,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         },
         {
           "delay_minutes": 21600,
@@ -326,7 +384,9 @@
           "tracer_held": 5969356,
           "cash_out": 0,
           "shop": 0,
-          "refunded": 0
+          "refunded": 0,
+          "one_hop_at_collectors": 0,
+          "tracer_at_collectors": 0
         }
       ]
     }
@@ -342,7 +402,8 @@
           0.7192,
           0.7973
         ],
-        "returned_share": 0.4048
+        "returned_share": 0.4048,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1763376652,
@@ -351,12 +412,18 @@
           0.729,
           0.8053
         ],
-        "returned_share": 0.4102
+        "returned_share": 0.4102,
+        "at_collectors_share": 0.0018
       },
       "gain": 0.0089,
       "gain_95": [
         -0.0003,
         0.0183
+      ],
+      "gain_without_collectors": 0.0071,
+      "gain_without_collectors_95": [
+        -0.0008,
+        0.0144
       ],
       "one_hop_any_money_share": 0.7744,
       "gone_as_cash_share": 0.0001,
@@ -373,7 +440,8 @@
           0.7046,
           0.7839
         ],
-        "returned_share": 0.3977
+        "returned_share": 0.3977,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1732263272,
@@ -382,12 +450,18 @@
           0.713,
           0.7904
         ],
-        "returned_share": 0.4021
+        "returned_share": 0.4021,
+        "at_collectors_share": 0.0019
       },
       "gain": 0.0078,
       "gain_95": [
         -0.001,
         0.0172
+      ],
+      "gain_without_collectors": 0.0059,
+      "gain_without_collectors_95": [
+        -0.0019,
+        0.0133
       ],
       "one_hop_any_money_share": 0.7705,
       "gone_as_cash_share": 0.0001,
@@ -404,7 +478,8 @@
           0.7004,
           0.7787
         ],
-        "returned_share": 0.3957
+        "returned_share": 0.3957,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1722828100,
@@ -413,12 +488,18 @@
           0.708,
           0.786
         ],
-        "returned_share": 0.4001
+        "returned_share": 0.4001,
+        "at_collectors_share": 0.0019
       },
       "gain": 0.0077,
       "gain_95": [
         -0.0005,
         0.0167
+      ],
+      "gain_without_collectors": 0.0058,
+      "gain_without_collectors_95": [
+        -0.0014,
+        0.013
       ],
       "one_hop_any_money_share": 0.7687,
       "gone_as_cash_share": 0.0001,
@@ -435,7 +516,8 @@
           0.6975,
           0.7738
         ],
-        "returned_share": 0.3938
+        "returned_share": 0.3938,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1717688832,
@@ -444,12 +526,18 @@
           0.7074,
           0.7824
         ],
-        "returned_share": 0.3989
+        "returned_share": 0.3989,
+        "at_collectors_share": 0.0026
       },
       "gain": 0.0093,
       "gain_95": [
         0.0006,
         0.0195
+      ],
+      "gain_without_collectors": 0.0067,
+      "gain_without_collectors_95": [
+        -0.0005,
+        0.0144
       ],
       "one_hop_any_money_share": 0.7656,
       "gone_as_cash_share": 0.0001,
@@ -466,7 +554,8 @@
           0.6935,
           0.7721
         ],
-        "returned_share": 0.3912
+        "returned_share": 0.3912,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1703624273,
@@ -475,12 +564,18 @@
           0.7021,
           0.7789
         ],
-        "returned_share": 0.3953
+        "returned_share": 0.3953,
+        "at_collectors_share": 0.0032
       },
       "gain": 0.0075,
       "gain_95": [
         -0.0012,
         0.0164
+      ],
+      "gain_without_collectors": 0.0043,
+      "gain_without_collectors_95": [
+        -0.0036,
+        0.0115
       ],
       "one_hop_any_money_share": 0.7643,
       "gone_as_cash_share": 0.0001,
@@ -497,7 +592,8 @@
           0.6711,
           0.7483
         ],
-        "returned_share": 0.3783
+        "returned_share": 0.3783,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1669649737,
@@ -506,12 +602,18 @@
           0.6884,
           0.763
         ],
-        "returned_share": 0.3871
+        "returned_share": 0.3871,
+        "at_collectors_share": 0.006
       },
       "gain": 0.0163,
       "gain_95": [
         0.0056,
         0.0273
+      ],
+      "gain_without_collectors": 0.0103,
+      "gain_without_collectors_95": [
+        0.0011,
+        0.0195
       ],
       "one_hop_any_money_share": 0.7554,
       "gone_as_cash_share": 0.0011,
@@ -528,7 +630,8 @@
           0.6243,
           0.7022
         ],
-        "returned_share": 0.3543
+        "returned_share": 0.3543,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1619297582,
@@ -537,12 +640,18 @@
           0.664,
           0.7446
         ],
-        "returned_share": 0.3758
+        "returned_share": 0.3758,
+        "at_collectors_share": 0.0092
       },
       "gain": 0.0398,
       "gain_95": [
         0.0183,
         0.0641
+      ],
+      "gain_without_collectors": 0.0306,
+      "gain_without_collectors_95": [
+        0.0134,
+        0.0498
       ],
       "one_hop_any_money_share": 0.7324,
       "gone_as_cash_share": 0.0015,
@@ -559,7 +668,8 @@
           0.4813,
           0.5582
         ],
-        "returned_share": 0.2741
+        "returned_share": 0.2741,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1462956753,
@@ -568,12 +678,18 @@
           0.6005,
           0.6725
         ],
-        "returned_share": 0.3379
+        "returned_share": 0.3379,
+        "at_collectors_share": 0.0271
       },
       "gain": 0.1169,
       "gain_95": [
         0.0834,
         0.1515
+      ],
+      "gain_without_collectors": 0.0898,
+      "gain_without_collectors_95": [
+        0.0624,
+        0.1169
       ],
       "one_hop_any_money_share": 0.6578,
       "gone_as_cash_share": 0.0023,
@@ -590,7 +706,8 @@
           0.346,
           0.4223
         ],
-        "returned_share": 0.2019
+        "returned_share": 0.2019,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1336625774,
@@ -599,12 +716,18 @@
           0.5404,
           0.6244
         ],
-        "returned_share": 0.309
+        "returned_share": 0.309,
+        "at_collectors_share": 0.0447
       },
       "gain": 0.198,
       "gain_95": [
         0.16,
         0.2405
+      ],
+      "gain_without_collectors": 0.1533,
+      "gain_without_collectors_95": [
+        0.1236,
+        0.1837
       ],
       "one_hop_any_money_share": 0.6056,
       "gone_as_cash_share": 0.0063,
@@ -621,7 +744,8 @@
           0.2709,
           0.3436
         ],
-        "returned_share": 0.1618
+        "returned_share": 0.1618,
+        "at_collectors_share": 0.0
       },
       "tracer": {
         "held_paise": 1284761512,
@@ -630,12 +754,18 @@
           0.5204,
           0.6004
         ],
-        "returned_share": 0.2968
+        "returned_share": 0.2968,
+        "at_collectors_share": 0.0668
       },
       "gain": 0.2533,
       "gain_95": [
         0.2098,
         0.2964
+      ],
+      "gain_without_collectors": 0.1866,
+      "gain_without_collectors_95": [
+        0.1531,
+        0.2192
       ],
       "one_hop_any_money_share": 0.5793,
       "gone_as_cash_share": 0.0079,

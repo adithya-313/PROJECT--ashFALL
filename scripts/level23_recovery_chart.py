@@ -74,7 +74,14 @@ def make_chart_png(document: dict[str, Any]) -> bytes:
     for side in ("top", "right"):
         axis.spines[side].set_visible(False)
     axis.legend(frameon=False, fontsize=9)
-    figure.tight_layout()
+    last = points[-1]
+    figure.text(
+        0.01, 0.01,
+        f"The world has no crypto exchange: {last['tracer']['at_collectors_share']:.1%} of the stolen money held by the "
+        f"tracer at {delay_label(int(last['delay_minutes']))} rests at crypto collectors and would be gone in real life.",
+        fontsize=8, color="#475569",
+    )
+    figure.tight_layout(rect=(0, 0.03, 1, 1))
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png", dpi=150, metadata={"Software": None})
     plt.close(figure)

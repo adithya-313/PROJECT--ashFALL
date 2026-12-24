@@ -2143,6 +2143,10 @@
         "additionalProperties": false,
         "description": "One method at one delay, as shares of the stolen money.",
         "properties": {
+          "at_collectors_share": {
+            "title": "At Collectors Share",
+            "type": "number"
+          },
           "held_paise": {
             "title": "Held Paise",
             "type": "integer"
@@ -2167,7 +2171,8 @@
           "held_paise",
           "held_share",
           "held_share_95",
-          "returned_share"
+          "returned_share",
+          "at_collectors_share"
         ],
         "title": "RecoveryMethod",
         "type": "object"
@@ -2189,6 +2194,17 @@
               "type": "number"
             },
             "title": "Gain 95",
+            "type": "array"
+          },
+          "gain_without_collectors": {
+            "title": "Gain Without Collectors",
+            "type": "number"
+          },
+          "gain_without_collectors_95": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Gain Without Collectors 95",
             "type": "array"
           },
           "gone_as_cash_share": {
@@ -2225,6 +2241,8 @@
           "tracer",
           "gain",
           "gain_95",
+          "gain_without_collectors",
+          "gain_without_collectors_95",
           "one_hop_any_money_share",
           "gone_as_cash_share",
           "gone_as_goods_share",
@@ -2307,6 +2325,10 @@
             "title": "Delay Minutes",
             "type": "integer"
           },
+          "one_hop_at_collectors": {
+            "title": "One Hop At Collectors",
+            "type": "integer"
+          },
           "one_hop_held": {
             "title": "One Hop Held",
             "type": "integer"
@@ -2327,6 +2349,10 @@
             "title": "Stolen",
             "type": "integer"
           },
+          "tracer_at_collectors": {
+            "title": "Tracer At Collectors",
+            "type": "integer"
+          },
           "tracer_held": {
             "title": "Tracer Held",
             "type": "integer"
@@ -2340,7 +2366,9 @@
           "tracer_held",
           "cash_out",
           "shop",
-          "refunded"
+          "refunded",
+          "one_hop_at_collectors",
+          "tracer_at_collectors"
         ],
         "title": "RecoveryWorldSums",
         "type": "object"
