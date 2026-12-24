@@ -1,9 +1,9 @@
 {
-  "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty",
-  "run_id": "87673538014956b5",
-  "started_at": "2026-12-23T15:12:09+00:00",
-  "finished_at": "2026-12-23T15:20:27+00:00",
-  "total_wall_seconds": 497.607981,
+  "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty",
+  "run_id": "30c6aaa7b75f62f1",
+  "started_at": "2026-12-23T22:51:57+00:00",
+  "finished_at": "2026-12-23T23:00:47+00:00",
+  "total_wall_seconds": 530.449885,
   "playwright": {
     "tests": 5,
     "passed": 5,
@@ -42,10 +42,13 @@
     ]
   },
   "screenshots": {
-    "account-long-history.png": "9bd6fbe738fa9049b756bf3065b7b61ee9de5d8a5057b63993fbf2849e1069c1",
-    "console-unavailable.png": "0804b9adabe9412b22388624f9eca3061d9f6231a12361d53747fdf100a1d55c",
-    "live-decisions.png": "17b8175cab4110f1cf3a8307a2aa97ff23b32fd94e1281930824f8260207f765",
-    "proof-tab.png": "3b4025efbd5e6053de7e428471e013d92f53b944c877529b73ffc92986687bf0",
+    "account-long-history.png": "1c053d9cb196072a63f24ad6f67bfc86a3295c4f5bb193ae43aaba5a6a305554",
+    "console-unavailable.png": "4ae37d8bf03dff6ba07fd147044ebc31cf5ef5bf6304b0832af6063b82b30ab6",
+    "live-decisions.png": "f627052b00782f8ab221b1fdf4a49d23bc72133f6df1c097169092bff54b4da7",
+    "proof-tab.png": "e851df94d2b5255481cc3860564e736ba4e3091cff22176359449ac363f92b7c",
+    "score-raw-30c6aaa7b75f62f1-p-000788.png": "a7b348707bc7ec6371532fdfbdc67f9361944f729d506f94aeada35a7acf8180",
+    "score-raw-30c6aaa7b75f62f1-p-000791.png": "ff556406c348abfc52b1693812ed75bc76c210cdeeca07237285a4dd04e58ed4",
+    "score-raw-30c6aaa7b75f62f1-p-000793.png": "a5abaf0c39ed3278b01fd9d72e56a1046d572d0260f71188cac3d36cd424714a",
     "score-raw-3d556872382db5b6-p-000788.png": "620b8f2738c82ab3d7aa51d5c51edde16559787a5a2933dd52cfa56775b5ec93",
     "score-raw-3d556872382db5b6-p-000791.png": "b7f2d2115729483de7394e7c01c9cde139628628e9eec35a59ec4d6016dbd0d7",
     "score-raw-3d556872382db5b6-p-000793.png": "6238736105be08522f8a2c736897555a98e65a5bf503de6ea49ae4f11ec10ce4",
@@ -67,27 +70,27 @@
     "ui/src/pages/AccountPage.tsx": "70a612f40ba8e7224983e6fae770c86066b01b39ec5dcedff8a73e9d6f335d06",
     "ui/src/pages/LivePage.tsx": "731b18924637ccb4317785bd9b0cc6c5c281a5e8303c4487fd7796b08aa11e17",
     "ui/src/pages/ProofPage.tsx": "f93591e9f9ad19d0ed336e1f393f219eb2178a9e0be8df54170123aa5c910294",
-    "ui/src/routes.ts": "df64816d5fc574f936ada3a77a811de241a2ed3e799a93383eafbfeb3de6e326"
+    "ui/src/routes.ts": "b8442acf46ff20ba4e3497261ec5230079570c12edadcae7c8533fa6a5bd67ae"
   },
   "checks": {
     "20u-1": {
       "status": "PASS",
-      "key_number": "9 decisions in the window (0 held) equal the overview; stream event 87673538014956b5-p-000001",
+      "key_number": "9 decisions in the window (0 held) equal the overview; stream event 30c6aaa7b75f62f1-p-000001",
       "numbers": {
         "decisions_in_db": 9,
         "overview_total": 9,
         "held_in_db": 0,
         "overview_hold": 0,
         "window_seconds": 86400,
-        "stream_event_payment_id": "87673538014956b5-p-000001",
+        "stream_event_payment_id": "30c6aaa7b75f62f1-p-000001",
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 13
+        "screenshots": 16
       },
-      "started_at": "2026-12-23T15:12:09+00:00",
-      "finished_at": "2026-12-23T15:18:53+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T22:51:57+00:00",
+      "finished_at": "2026-12-23T22:59:00+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     },
     "20u-2": {
       "status": "PASS",
@@ -99,19 +102,19 @@
         "model_page_files_equal": 6,
         "score_raw": [
           {
-            "payment_id": "87673538014956b5-p-000793",
+            "payment_id": "30c6aaa7b75f62f1-p-000793",
             "api_score_raw": 0.0063915252685546875,
             "expected_text": "raw score 0.0064",
             "screen_text": "raw score 0.0064"
           },
           {
-            "payment_id": "87673538014956b5-p-000791",
+            "payment_id": "30c6aaa7b75f62f1-p-000791",
             "api_score_raw": 0.0198938250541687,
             "expected_text": "raw score 0.0199",
             "screen_text": "raw score 0.0199"
           },
           {
-            "payment_id": "87673538014956b5-p-000788",
+            "payment_id": "30c6aaa7b75f62f1-p-000788",
             "api_score_raw": 0.007006347179412842,
             "expected_text": "raw score 0.0070",
             "screen_text": "raw score 0.0070"
@@ -121,7 +124,7 @@
         "score_raw_browser_passed": 1,
         "explanations": [
           {
-            "payment_id": "87673538014956b5-p-000793",
+            "payment_id": "30c6aaa7b75f62f1-p-000793",
             "bias": -4.2374114990234375,
             "contribution_sum": -0.8089647433907885,
             "recomputed": 0.006391487558156739,
@@ -129,7 +132,7 @@
             "abs_diff": 3.771039794840669e-8
           },
           {
-            "payment_id": "87673538014956b5-p-000791",
+            "payment_id": "30c6aaa7b75f62f1-p-000791",
             "bias": -4.2374114990234375,
             "contribution_sum": 0.34016066888625573,
             "recomputed": 0.019893838559466477,
@@ -137,7 +140,7 @@
             "abs_diff": 1.3505297775939784e-8
           },
           {
-            "payment_id": "87673538014956b5-p-000788",
+            "payment_id": "30c6aaa7b75f62f1-p-000788",
             "bias": -4.2374114990234375,
             "contribution_sum": -0.7164928867940148,
             "recomputed": 0.007006370890855384,
@@ -145,21 +148,21 @@
             "abs_diff": 2.371144254206814e-8
           }
         ],
-        "altered_payment_id": "87673538014956b5-p-000793",
+        "altered_payment_id": "30c6aaa7b75f62f1-p-000793",
         "altered_feature": "first_payment_to_payee",
         "altered_available": false,
         "tolerance": 0.00001
       },
-      "started_at": "2026-12-23T15:18:53+00:00",
-      "finished_at": "2026-12-23T15:19:00+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T22:59:00+00:00",
+      "finished_at": "2026-12-23T22:59:08+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     },
     "20u-3": {
       "status": "PASS",
-      "key_number": "87673538014956b5-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
+      "key_number": "30c6aaa7b75f62f1-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
       "numbers": {
-        "payment_id": "87673538014956b5-p-000793",
+        "payment_id": "30c6aaa7b75f62f1-p-000793",
         "switch": "payee_registry_match",
         "from": false,
         "to": true,
@@ -197,31 +200,31 @@
           ]
         }
       },
-      "started_at": "2026-12-23T15:19:00+00:00",
-      "finished_at": "2026-12-23T15:19:02+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T22:59:08+00:00",
+      "finished_at": "2026-12-23T22:59:10+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     },
     "20u-4": {
       "status": "PASS",
-      "key_number": "1233 sent points for acc_person_000018 (>= 1000), overflow 0 px, unknown account 404",
+      "key_number": "1248 sent points for acc_person_000003 (>= 1000), overflow 0 px, unknown account 404",
       "numbers": {
-        "account_id": "acc_person_000018",
+        "account_id": "acc_person_000003",
         "posted_decisions": 1200,
-        "sent_points": 1233,
+        "sent_points": 1248,
         "received_points": 0,
-        "points": 1233,
+        "points": 1248,
         "sent_truncated": false,
         "unknown_account_status": 404,
         "overflow_px": 0,
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 16
+        "screenshots": 19
       },
-      "started_at": "2026-12-23T15:19:02+00:00",
-      "finished_at": "2026-12-23T15:19:33+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T22:59:10+00:00",
+      "finished_at": "2026-12-23T22:59:49+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     },
     "20u-5": {
       "status": "PASS",
@@ -233,16 +236,16 @@
         "api_restarted_total": 9,
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 16
+        "screenshots": 19
       },
-      "started_at": "2026-12-23T15:19:33+00:00",
-      "finished_at": "2026-12-23T15:19:46+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T22:59:49+00:00",
+      "finished_at": "2026-12-23T23:00:01+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     },
     "20u-6": {
       "status": "PASS",
-      "key_number": "15 levels listed; 15 Proof statuses equal result.json",
+      "key_number": "16 levels listed; 16 Proof statuses equal result.json",
       "numbers": {
         "proof_levels": [
           [
@@ -304,6 +307,10 @@
           [
             21,
             "PASSED"
+          ],
+          [
+            22,
+            "not_run_yet"
           ]
         ],
         "result_json_levels": [
@@ -366,21 +373,25 @@
           [
             21,
             "PASSED"
+          ],
+          [
+            22,
+            "not_run_yet"
           ]
         ],
-        "matching_levels": 15,
+        "matching_levels": 16,
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 16
+        "screenshots": 19
       },
-      "started_at": "2026-12-23T15:19:46+00:00",
-      "finished_at": "2026-12-23T15:19:49+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T23:00:01+00:00",
+      "finished_at": "2026-12-23T23:00:05+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     },
     "20u-7": {
       "status": "PASS",
-      "key_number": "7 gates exited 0 in 487 s; evidence written",
+      "key_number": "7 gates exited 0 in 519 s; evidence written",
       "numbers": {
         "gates": [
           {
@@ -428,14 +439,14 @@
         ],
         "gate_count": 7,
         "ui_dependencies_installed": false,
-        "total_wall_seconds": 487.14708,
-        "screenshots": 16,
+        "total_wall_seconds": 519.070695,
+        "screenshots": 19,
         "evidence_path": "reports\\showcase\\level_20\\part_u\\laptop_evidence.json"
       },
-      "started_at": "2026-12-23T15:19:49+00:00",
-      "finished_at": "2026-12-23T15:20:27+00:00",
-      "run_id": "87673538014956b5",
-      "commit": "2b2161d10c8387bd1343636ffbea87595ad8f865+dirty"
+      "started_at": "2026-12-23T23:00:05+00:00",
+      "finished_at": "2026-12-23T23:00:47+00:00",
+      "run_id": "30c6aaa7b75f62f1",
+      "commit": "b6b336ad2931f4d25825b634729eabd99a191cf9+dirty"
     }
   }
 }

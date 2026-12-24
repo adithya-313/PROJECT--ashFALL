@@ -720,6 +720,8 @@ export interface components {
          * @description Every open approval task of one bank, oldest first.
          */
         ApprovalList: {
+            /** Can Decide */
+            can_decide: boolean;
             /** Items */
             items: components["schemas"]["ApprovalItem"][];
         };
@@ -1015,8 +1017,12 @@ export interface components {
         ExplainContribution: {
             /** Contribution */
             contribution: number;
+            /** Definition */
+            definition?: string | null;
             /** Feature */
             feature: string;
+            /** Group */
+            group?: string | null;
             /** Value */
             value: unknown;
         };

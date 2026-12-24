@@ -14,12 +14,16 @@ import { ROUTES } from "@/routes";
 import { AccountPage } from "@/pages/AccountPage";
 import { ActionsPage } from "@/pages/ActionsPage";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
+import { CasePage } from "@/pages/CasePage";
+import { CasesPage } from "@/pages/CasesPage";
 import { ExperimentPage } from "@/pages/ExperimentPage";
+import { InvestigatePage } from "@/pages/InvestigatePage";
 import { LivePage } from "@/pages/LivePage";
 import { ModelPage } from "@/pages/ModelPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { PastRunsPage } from "@/pages/PastRunsPage";
 import { ProofPage } from "@/pages/ProofPage";
+import { ShadowLogPage } from "@/pages/ShadowLogPage";
 
 /** The console application. */
 export function App() {
@@ -67,6 +71,14 @@ function elementFor(routeId: string) {
   switch (routeId) {
     case "engine-live":
       return <LivePage />;
+    case "engine-payment":
+      return <InvestigatePage />;
+    case "engine-cases":
+      return <CasesPage />;
+    case "engine-case":
+      return <CasePage />;
+    case "engine-shadow-log":
+      return <ShadowLogPage />;
     case "engine-account":
       return <AccountPage />;
     case "engine-actions":

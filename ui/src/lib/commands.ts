@@ -16,9 +16,9 @@ export interface Command {
   readonly keywords: readonly string[];
 }
 
-/** Every route as a command, in the route list's order. */
+/** Every route that opens by itself as a command, in the route list's order. A path with a ":" needs an id first. */
 export function routeCommands(): Command[] {
-  return ROUTES.map((route) => ({
+  return ROUTES.filter((route) => !route.path.includes(":")).map((route) => ({
     id: route.id,
     label: route.label,
     path: route.path,

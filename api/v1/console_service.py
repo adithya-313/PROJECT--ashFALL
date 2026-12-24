@@ -59,6 +59,7 @@ from api.v1.console_models import (
 )
 from api.v1.decision_scoring import DECISION_SCORING_MODES, DECISION_THRESHOLDS
 from api.v1.errors import ApiError
+from core.config import config
 from core.decision_spans import (
     ACTION,
     FEATURE_COMPUTE,
@@ -1472,4 +1473,4 @@ async def list_approvals(connection: asyncpg.Connection, bank_id: str) -> Approv
                 next_best_expected_harm_paise=None if next_best is None else next_best.expected_harm_paise,
             )
         )
-    return ApprovalList(items=items)
+    return ApprovalList(items=items, can_decide=config.console_writes_enabled)

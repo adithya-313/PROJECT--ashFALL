@@ -1,24 +1,25 @@
 // File: ui/src/live/DecisionCard.tsx
 // Purpose: The side card of one selected payment. It reads GET /decisions/{payment}, POST /explain for a model
 // decision and POST /what-if for the switches, and shows the verdict, amount, accounts, score bar, a one-line
-// reason, an Investigate link to the sender's account page and the Why, Timing, What if and Raw tabs.
+// reason, a link to the Investigate screen of the payment and the Why, Timing, What if and Raw tabs.
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Link } from "react-router";
 
-import { fetchDecision, postExplain, postWhatIf } from "@/api/engine/client";
-import type { DecisionDetailResponse, ExplainResponse, WhatIfResponse } from "@/api/engine/client";
+import { fetchDecision, postExplain } from "@/api/engine/client";
+import type { DecisionDetailResponse, ExplainResponse } from "@/api/engine/client";
 import { ApiError } from "@/api/http";
 import { SideCard } from "@/components/ui/SideCard";
-import { clockIst, MODEL_DOWN_SWITCH, whatIfRequest } from "@/lib/liveview";
+import { clockIst, MODEL_DOWN_SWITCH } from "@/lib/liveview";
 
-import { formatAmount, verdictSentence } from "./format";
+import { formatAmount, reasonSentence } from "./format";
 import { ReasonsSection } from "./ReasonsSection";
 import { ScoreSection } from "./ScoreSection";
 import { StatusIcon, statusColour, statusWord } from "./StatusShape";
 import { TimeSection } from "./TimeSection";
 import type { LiveModel } from "./types";
+import { useReplay } from "./useReplay";
 import { WhatIfSection } from "./WhatIfSection";
 
 const TABS = [
@@ -27,13 +28,6 @@ const TABS = [
   { id: "whatif", label: "What if" },
   { id: "raw", label: "Raw" },
 ];
-
-/** The sentence for a model decision, which its raw score's place against the lines explains. */
-const MODEL_REASON: Record<string, string> = {
-  hold: "Held because the raw score is at or above the hold line.",
-  warn: "Warned because the raw score is at or above the warn line and below the hold line.",
-  allow: "Allowed because the raw score is below the warn line.",
-};
 
 interface DecisionCardProps {
   readonly bank: string;
@@ -53,9 +47,7 @@ export function DecisionCard({ bank, paymentId, model, startModelDown, onClose, 
   const [explain, setExplain] = useState<ExplainResponse | null>(null);
   const [explainLoading, setExplainLoading] = useState(false);
   const [tab, setTab] = useState("why");
-  const [switches, setSwitches] = useState<ReadonlySet<string>>(new Set());
-  const [replay, setReplay] = useState<WhatIfResponse | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const { switches, replay, message, toggle, setSwitches, restore } = useReplay(bank, paymentId);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -98,32 +90,6 @@ export function DecisionCard({ bank, paymentId, model, startModelDown, onClose, 
     return () => controller.abort();
   }, [bank, detail]);
 
-  // Every switch that is on goes in one request; changing any of them replays again with the rest.
-  useEffect(() => {
-    const body = whatIfRequest(switches);
-    setReplay(null);
-    setMessage(null);
-    if (body === null) {
-      return;
-    }
-    const controller = new AbortController();
-    postWhatIf(bank, paymentId, body, controller.signal)
-      .then((result) => setReplay(result))
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (error instanceof ApiError && error.status === 429) {
-          setMessage(`Rate limited. Try again in ${error.retryAfter ?? 60} seconds.`);
-        } else {
-          setMessage(error instanceof Error ? error.message : "What-if replay is unavailable right now.");
-        }
-      });
-    return () => controller.abort();
-  }, [bank, paymentId, switches]);
-
-  const restore = useCallback(() => setSwitches(new Set()), []);
-
   // While a preview is showing, Escape goes back to the real decision instead of closing the card. Listening in
   // the capture phase marks the key as used before the card sees it.
   useEffect(() => {
@@ -140,14 +106,6 @@ export function DecisionCard({ bank, paymentId, model, startModelDown, onClose, 
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [replay, restore]);
 
-  function toggle(feature: string): void {
-    const next = new Set(switches);
-    if (!next.delete(feature)) {
-      next.add(feature);
-    }
-    setSwitches(next);
-  }
-
   if (detail === null) {
     return (
       <aside className="glass h-fit rounded-sheet p-4 text-sm text-muted">
@@ -161,9 +119,7 @@ export function DecisionCard({ bank, paymentId, model, startModelDown, onClose, 
 
   const shown = replay === null ? detail : ({ ...detail, ...replay.replayed } as DecisionDetailResponse);
   const decision = shown.decision ?? "unscored";
-  const reason =
-    (shown.decision_path === "model" ? MODEL_REASON[decision] : undefined) ??
-    verdictSentence(decision, shown.decision_path ?? null, shown.fallback_reason ?? null);
+  const reason = reasonSentence(shown);
   const verdict = (
     <span className={`flex items-center gap-2 ${statusColour(shown.decision)}`}>
       <StatusIcon decision={decision} className="h-5 w-5" />
@@ -210,11 +166,9 @@ export function DecisionCard({ bank, paymentId, model, startModelDown, onClose, 
               </button>
             </div>
           )}
-          {detail.sender_account_id == null ? null : (
-            <Link className="btn mt-3 w-full" to={`/engine/accounts/${encodeURIComponent(detail.sender_account_id)}?bank=${bank}`}>
-              Investigate
-            </Link>
-          )}
+          <Link className="btn mt-3 w-full" to={`/engine/payments/${encodeURIComponent(paymentId)}?bank=${bank}`}>
+            Investigate
+          </Link>
         </>
       }
       tabs={TABS}

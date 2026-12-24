@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,7 @@ from api.v1.console_what_if import load_logged_reconstruction
 from api.v1.errors import ApiError
 from decisions.payment_encoding import build_matrix
 from decisions.payment_scorer import _payment_row_table
+from features.feature_set import load_feature_set_m1
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOOSTER_PATH = REPO_ROOT / "runs" / "full" / "payment_model_v2" / "C1" / "frozen_model.json"
@@ -59,6 +61,28 @@ MODEL_CARD_PATH = REPO_ROOT / "reports" / "level_18" / "model_cards" / "mule_pay
 #: The booster that passed the startup hash check, loaded once and kept in memory. Requests use this object;
 #: they never read the booster from disk again, so what was hashed is exactly what is used.
 _BOOSTER: Any = None
+
+
+@lru_cache(maxsize=1)
+def _feature_meanings() -> dict[str, tuple[str, str]]:
+    """Reads feature name -> (group, definition) once; parsing the file for each of the 54 facts would be slow."""
+    return {feature.name: (feature.group, feature.definition) for feature in load_feature_set_m1().features}
+
+
+def feature_meaning(name: str) -> tuple[str | None, str | None]:
+    """
+    WHAT: Returns the family and the exact definition of one model feature, from data/schemas/feature_set_m1.yaml.
+
+    WHY: The Investigate screen says in words what each fact measures. The words come from the file the feature code
+    itself is checked against, never from a second copy in the browser.
+
+    Args:
+        name: The feature name as the model knows it.
+
+    Returns:
+        (group, definition), or (None, None) for a model input that is not one of the logged features (payee_risk).
+    """
+    return _feature_meanings().get(name, (None, None))
 
 
 @dataclass
@@ -295,11 +319,14 @@ async def explain_with_connection(
 
     contributions: list[ExplainContribution] = []
     for name, contribution in zip(feature_names, contribution_values):
+        group, definition = feature_meaning(name)
         contributions.append(
             ExplainContribution(
                 feature=name,
                 value=value_by_feature.get(name),
                 contribution=contribution,
+                group=group,
+                definition=definition,
             )
         )
     contributions.sort(key=lambda item: abs(item.contribution), reverse=True)
