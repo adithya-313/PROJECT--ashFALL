@@ -212,6 +212,7 @@ async def rescore_changed_accounts(
     settings: AccountFeaturesSettings,
     kept_scores: int,
     rules_config: RulesConfig | None = None,
+    run_scoped_watermarks: bool = False,
 ) -> int:
     """
     Purpose:
@@ -225,6 +226,8 @@ async def rescore_changed_accounts(
         settings: Account feature settings.
         kept_scores: How many live scores one account keeps.
         rules_config: Serving rules; defaults to the frozen tuned serving rules.
+        run_scoped_watermarks: False (a live plant) reads the bank's shared watermark, the one payment decisions read.
+            True (a run on its own world clock) reads the run's own.
 
     Returns:
         The number of accounts that got a new score. 0 when the watermark has not moved.
@@ -234,8 +237,7 @@ async def rescore_changed_accounts(
         writes the same scores once more. Raises what the scorer, Redis and Postgres raise.
     """
     bank_id = progress.bank_id
-    # A live plant has one shared watermark per bank, not one per run; payment decisions read the same one.
-    watermark = get_bank_watermark(redis_client, bank_id)
+    watermark = get_bank_watermark(redis_client, bank_id, run_id=run_id if run_scoped_watermarks else None)
     if watermark is None or (progress.scored_through is not None and watermark <= progress.scored_through):
         return 0
 
