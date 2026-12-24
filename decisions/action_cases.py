@@ -11,6 +11,8 @@ What this file does
 Where each fact comes from (architect rulings R8-R13, 2026-12-16)
     mule probability   R8: the prior-day raw payee-risk score from Redis (strictly before decided_at),
                        mapped by the account isotonic calibrator. Missing or no prior day skips the case.
+                       With live account risk switched on (A-079), the newest score strictly before decided_at
+                       counts, live or day-close.
     account type       R9: details.account_type of the latest bank_account_events 'account_opened' row at
                        or before decided_at, mapped through costs.bank_account_type_segments.
     balance            R10: balance_after_paise of the latest transactions row at or before decided_at that
@@ -43,7 +45,7 @@ from decisions.account_calibration import calibrate_account_score
 from decisions.action_chooser import ACCOUNT_KIND, PAYMENT_KIND, ActionCase, ComplaintRef
 from decisions.action_config import DecisionCosts
 from decisions.payment_calibration import Calibrator
-from features.payee_risk_store import read_payee_risk
+from features.live_risk_store import read_newest_risk
 
 __all__ = [
     "CaseSkipped",
@@ -351,6 +353,8 @@ async def build_account_case(
     bank_id: str,
     account_id: str,
     decided_at: datetime,
+    *,
+    live_scores: bool = False,
 ) -> ActionCase | CaseSkipped:
     """
     Purpose:
@@ -366,11 +370,12 @@ async def build_account_case(
         bank_id: The bank that holds the account.
         account_id: The account under suspicion.
         decided_at: The aware decision time.
+        live_scores: True also looks at the live scores (A-079). False reads the day-close scores only.
 
     Key logic:
         1. Build the R13 case reference.
-        2. Read the raw payee-risk score strictly before decided_at (R8). NaN means no prior day, so skip
-           "no_prior_day_score"; otherwise calibrate the raw score.
+        2. Read the newest raw score strictly before decided_at (R8). None means the account was never scored, so
+           skip "no_prior_day_score"; otherwise calibrate the raw score.
         3. Read the latest account_opened product type at or before decided_at and map it through
            bank_account_type_segments (R9). Missing or unknown type skips "no_account_type".
         4. Read the latest non-NULL balance at or before decided_at (R10). Missing skips "no_balance".
@@ -386,10 +391,10 @@ async def build_account_case(
     """
     case_id = _account_case_id(account_id, decided_at)
 
-    raw_score, _rules_fired, _reason_code = read_payee_risk(redis_client, run_id, bank_id, account_id, decided_at)
-    if math.isnan(raw_score):
+    risk = read_newest_risk(redis_client, run_id, bank_id, account_id, decided_at, live_scores=live_scores)
+    if risk is None:
         return CaseSkipped(case_id=case_id, reason=SKIP_NO_PRIOR_DAY_SCORE)
-    mule_probability = calibrate_account_score(calibrator, raw_score)
+    mule_probability = calibrate_account_score(calibrator, risk.raw_score)
 
     raw_account_type = await _latest_account_type(connection, bank_id, account_id, decided_at)
     if raw_account_type is None or raw_account_type not in costs.bank_account_type_segments:

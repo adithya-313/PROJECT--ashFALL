@@ -91,6 +91,16 @@ class AppConfig(BaseSettings):
     money_tracer_enabled: bool = False
     # How long the tracer waits before it looks for new work again.
     money_tracer_pause_seconds: float = Field(default=1.0, gt=0)
+    # Live account risk (Level 23c, A-079): scores accounts again as their events arrive, so a complaint in the middle
+    # of the day does not wait for the day close. Only liens and cases read these scores, payment decisions never do.
+    # Set it for the live pipeline (which writes the scores) and for the API (whose money tracer reads them).
+    live_account_risk_enabled: bool = False
+    # How long the live scoring waits before it looks for changed accounts again. The watermark it waits for moves in
+    # whole seconds, so looking more often finds nothing new.
+    live_account_risk_pause_seconds: float = Field(default=1.0, gt=0)
+    # Policy: how many live scores one account keeps. A trace looks for the score before its complaint, and by the time
+    # it runs newer ones may exist, so one is not enough.
+    live_account_risk_kept_scores: int = Field(default=20, ge=2)
     # Policy decision: a local demo console; keeps a click-happy user from flooding the model server.
     console_what_if_per_minute: int = 60
 

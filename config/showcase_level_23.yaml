@@ -34,3 +34,27 @@ showcase_level_23:
     label: policy
     reason: "Check 23-5 accepts only the result over all test worlds."
     derived_from: "blocks 1 to 3 of the test split, as in Levels 17 to 21"
+
+  live_day_world:
+    value: {seed: 544, n_people: 20, n_shops: 6, n_days: 51, range_name: "training"}
+    label: policy
+    reason: "Part c needs a world in which a victim complains on the day the mule account first moves, and in which the real model's score is high enough for a lien on the real amount. This world was selected for that; it says nothing about how often it happens. In seeds 101 to 559 with the same gang there were 25 such complaints among the first three of each world, and 12 of them led to a lien."
+    derived_from: "Level 23c search on 2026-12-25 with the served Run A model; how often it happens is measured in amendment A-079 on the 120 test worlds"
+
+  live_day_similar_complaints:
+    value: 25
+    label: measured
+    reason: "How many complaints like the one of part c the search found: about an account that first moved on the same day. The showcase says this number, so nobody takes the chosen world for the usual case."
+    derived_from: "Level 23c search on 2026-12-25, seeds 101 to 559 with the same gang, the first three complaints of each world"
+
+  live_day_similar_liens:
+    value: 12
+    label: measured
+    reason: "How many of those complaints led to a lien with the served Run A model, the real calibrator and costs, and the real amounts."
+    derived_from: "the same search"
+
+  live_day_gang:
+    value: "showcase/fixtures/level_23/gang_same_day_complaint.yaml"
+    label: policy
+    reason: "The scam gang of that world."
+    derived_from: "the Level 12 complaint fixture, scaled down as in tests/integration/test_replay_labels_snapshots.py"

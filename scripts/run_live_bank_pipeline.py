@@ -13,6 +13,8 @@
 #   watermark.
 # - per bank, one poller each for account events, cash withdrawals, complaints and feedback. A feature row needs the
 #   watermark of all four (features.ingest_watermark.POLLER_SOURCES); without one the row is "no_watermark".
+# - with LIVE_ACCOUNT_RISK_ENABLED=true, features.live_account_risk.run_live_account_risk scores the accounts whose
+#   events have just been taken in (A-079). Off by default; then no such job exists.
 #
 # Each task that reads PostgreSQL has its own pooled connection, because one asyncpg connection cannot run two
 # queries at the same time.
@@ -44,8 +46,9 @@ from features.account_stream import (  # noqa: E402
 )
 from features.account_summaries import IST  # noqa: E402
 from features.bank_pipeline import run_bank_feature_pipeline  # noqa: E402
-from features.day_close import TritonAccountScorer  # noqa: E402
+from features.day_close import PayeeRiskScorer, TritonAccountScorer  # noqa: E402
 from features.ingest_watermark import get_bank_watermark  # noqa: E402
+from features.live_account_risk import run_live_account_risk  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +186,32 @@ async def run_jobs_until_stopped(
         raise RuntimeError(f"live pipeline task {task.get_name()} returned unexpectedly")
 
 
+async def score_live(
+    pool: Any,
+    redis_client: Any,
+    *,
+    run_id: str,
+    banks: list[str],
+    scorer: PayeeRiskScorer,
+    settings: AccountFeaturesSettings,
+    stop_event: asyncio.Event,
+) -> None:
+    """Runs live account risk on a connection of its own, with the pause and the number of kept scores from config."""
+    async with pool.acquire() as connection:
+        await run_live_account_risk(
+            connection,
+            redis_client,
+            run_id=run_id,
+            banks=banks,
+            scorer=scorer,
+            settings=settings,
+            pause_seconds=config.live_account_risk_pause_seconds,
+            kept_scores=config.live_account_risk_kept_scores,
+            stop_event=stop_event,
+            rules_config=load_serving_rules_config(),
+        )
+
+
 async def run(args: argparse.Namespace) -> None:
     """WHAT: Opens Redis and PostgreSQL, builds every long-running job and runs them until stopped."""
     settings = get_default_settings()
@@ -191,8 +220,8 @@ async def run(args: argparse.Namespace) -> None:
     closed_through = {bank: boundary for bank in banks}
 
     redis_client = redis.Redis.from_url(config.redis_url)
-    # One connection for the day close plus one for each poller (four per bank).
-    connections_needed = 1 + 4 * len(banks)
+    # One connection for the day close plus one for each poller (four per bank), and one for live scoring if it is on.
+    connections_needed = 1 + 4 * len(banks) + int(config.live_account_risk_enabled)
     pool = await asyncpg.create_pool(dsn=config.database_url, min_size=1, max_size=connections_needed)
     stop_event = asyncio.Event()
     try:
@@ -200,12 +229,18 @@ async def run(args: argparse.Namespace) -> None:
             jobs = build_poller_jobs(
                 pool, redis_client, banks=banks, settings=settings, stop_event=stop_event
             )
+            scorer = TritonAccountScorer(settings.payee_risk_triton_http_url)
+            if config.live_account_risk_enabled:
+                jobs["live-risk"] = score_live(
+                    pool, redis_client, run_id=args.run_id, banks=banks, scorer=scorer, settings=settings,
+                    stop_event=stop_event,
+                )
             jobs["day-close"] = run_bank_feature_pipeline(
                 day_close_connection,
                 redis_client,
                 run_id=args.run_id,
                 banks=banks,
-                scorer=TritonAccountScorer(settings.payee_risk_triton_http_url),
+                scorer=scorer,
                 closed_through=closed_through,
                 settings=settings,
                 rules_config=load_serving_rules_config(),

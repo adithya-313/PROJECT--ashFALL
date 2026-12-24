@@ -40,10 +40,15 @@ ACCOUNT_CARD_PATH: Path = REPO_ROOT / "reports" / "level_18" / "model_cards" / "
 ACCOUNT_CALIBRATOR_PATH: Path = REPO_ROOT / "models" / "mule_account" / "account_isotonic.json"
 
 
-def build_trace_desk(redis_client: Any, policy: TracePolicy) -> TraceDesk:
+def build_trace_desk(redis_client: Any, policy: TracePolicy, *, live_scores: bool = False) -> TraceDesk:
     """
     Purpose:
         Loads what the action chooser needs to judge an account, checked against the committed model card.
+
+    Inputs:
+        redis_client: Holds the account risk scores.
+        policy: Gives the hold rule.
+        live_scores: The live account risk switch (A-079).
 
     Side effects / errors:
         Reads three files. Raises when one is missing or its hash is wrong, so a tracer that could not propose a
@@ -52,7 +57,8 @@ def build_trace_desk(redis_client: Any, policy: TracePolicy) -> TraceDesk:
     card = json.loads(ACCOUNT_CARD_PATH.read_text(encoding="utf-8"))
     calibrator = load_account_calibrator(ACCOUNT_CALIBRATOR_PATH, card["data"]["calibration"]["calibrator"]["sha256"])
     return TraceDesk(
-        redis_client, calibrator, load_decision_costs(), costs_file_sha256(DEFAULT_COSTS_PATH), policy.hold_rule
+        redis_client, calibrator, load_decision_costs(), costs_file_sha256(DEFAULT_COSTS_PATH), policy.hold_rule,
+        live_scores,
     )
 
 

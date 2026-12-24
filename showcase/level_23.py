@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
+from showcase import level_23_c as live
 from showcase import level_23_checks as c
 from showcase import level_23_u as u
 from showcase.framework import CheckDefinition, CheckOutcome
@@ -32,9 +33,13 @@ WHAT_YOU_SAW = (
     "ATM was reported as not recoverable. The connection was then cut before every query of a trace, and it still "
     "asked for each hold once. On 120 test worlds the tracer holds about as much as one hop when the victim calls "
     "at once, and much more when the victim calls days later. Last, the money that bought gold stopped at the shop, "
-    "which was left alone, and one hold came too late. Held money has not been returned: the two are always "
-    "reported separately. The screens were then used in a real browser, and every amount was compared with the API; "
-    "in quick mode that part is read from the committed record of a full run."
+    "which was left alone, and one hold came too late. With live account risk on, a complaint in the middle of the day "
+    "about an account that first moved that same day led to a lien and a case at once; with it off, the same day gave "
+    f"no score and no case. That world (seed {c.setting('live_day_world')['seed']}) was chosen because it leads to a "
+    f"lien: of {c.setting('live_day_similar_complaints')} similar complaints in the search, "
+    f"{c.setting('live_day_similar_liens')} did. Held money has not been returned: the two are always reported "
+    "separately. The screens were then used in a real browser, and every amount was compared with the API. In quick "
+    "mode the screens and the day with live account risk are read from the committed records of a full run."
 )
 
 
@@ -48,7 +53,7 @@ async def find_missing_preconditions() -> list[str]:
 
 
 def get_checks(quick: bool = False) -> list[CheckDefinition]:
-    """Returns the Level 23 checks. Quick mode changes part u only, because the others take seconds."""
+    """Returns the Level 23 checks. Quick mode changes parts c and u only, because the others take seconds."""
     del quick
 
     def d(
@@ -125,5 +130,6 @@ def get_checks(quick: bool = False) -> list[CheckDefinition]:
             "decisions/trace_ledger.py (account_type), nationalsim/hold_flow.py",
             "b",
         ),
+        *live.get_checks(),
         *u.get_checks(),
     ]

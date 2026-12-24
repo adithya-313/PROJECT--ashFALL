@@ -34,6 +34,7 @@ from decisions.rules_engine import evaluate_rules
 from features.account_keys import AccountFeaturesSettings, get_default_settings
 from features.account_snapshots import (
     account_feature_names,
+    compute_snapshot_values,
     select_daily_snapshot_accounts,
     write_account_snapshots,
 )
@@ -44,12 +45,15 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "DayCloseResult",
     "PayeeRiskScorer",
+    "ScoredAccount",
     "TritonAccountScorer",
     "account_score_matrix",
     "build_payee_risk_scorer",
     "close_bank_day",
     "load_triton_account_max_batch_size",
     "payee_risk_lock_key",
+    "score_accounts_at",
+    "score_feature_rows",
 ]
 
 MODEL_NAME = "mule_account_xgb"
@@ -301,6 +305,131 @@ class DayCloseResult:
     accounts_scored: int
 
 
+@dataclass(frozen=True)
+class ScoredAccount:
+    """
+    Purpose:
+        What the account model and the serving rules said about one account at one moment.
+
+    Fields:
+        account_id: The account that was scored.
+        raw_score: The account model's probability before calibration, from 0 to 1.
+        rules_fired: How many serving rules fired on the same feature values.
+    """
+
+    account_id: str
+    raw_score: float
+    rules_fired: int
+
+
+async def score_feature_rows(
+    account_ids: Sequence[str],
+    feature_rows: Sequence[Mapping[str, Any]],
+    *,
+    scorer: PayeeRiskScorer,
+    rules_config: RulesConfig | None = None,
+) -> list[ScoredAccount]:
+    """
+    Purpose:
+        Turns feature rows into scores. This is the one place where accounts are scored: the day close and live
+        scoring (A-079) both call it, so the same features always get the same score.
+
+    Inputs:
+        account_ids: The accounts, in the same order as feature_rows.
+        feature_rows: One name -> value mapping per account, from stored_snapshot_features().
+        scorer: Object with an async score(rows) returning one raw probability per row.
+        rules_config: Serving rules; defaults to the frozen tuned serving rules.
+
+    Key logic:
+        1. Put every row in the column order the account model was trained with.
+        2. Send the rows to the model in batches of at most its own max_batch_size.
+        3. Count the serving rules that fire on the very same values.
+
+    Returns:
+        One ScoredAccount per row, in the same order.
+
+    Side effects / errors:
+        Calls the scorer and stores nothing, so a caller that writes only after this returns can never store half
+        of a failed run. Raises ValueError for a missing feature, a wrong number of scores or a score that is not a
+        number. The scorer's own errors are passed on.
+    """
+    matrix = account_score_matrix(feature_rows)
+    scoring_rules = load_serving_rules_config() if rules_config is None else rules_config
+    max_batch = load_triton_account_max_batch_size()
+
+    scored: list[ScoredAccount] = []
+    for start in range(0, len(matrix), max_batch):
+        batch_matrix = matrix[start : start + max_batch]
+        scores = await scorer.score(batch_matrix)
+        if len(scores) != len(batch_matrix):
+            raise ValueError(
+                f"Scorer returned {len(scores)} scores for {len(batch_matrix)} rows"
+            )
+        batch_accounts = account_ids[start : start + max_batch]
+        batch_features = feature_rows[start : start + max_batch]
+        for account_id, features, score in zip(batch_accounts, batch_features, scores, strict=True):
+            if not math.isfinite(score):
+                raise ValueError(
+                    f"Scorer returned a non-finite score for account {account_id!r}"
+                )
+            rules_fired = evaluate_rules(features, scoring_rules).score
+            scored.append(ScoredAccount(account_id, score, rules_fired))
+    return scored
+
+
+async def score_accounts_at(
+    redis_client: Any,
+    *,
+    run_id: str,
+    bank_id: str,
+    moments: Mapping[str, datetime],
+    arrival_cutoff: datetime,
+    scorer: PayeeRiskScorer,
+    settings: AccountFeaturesSettings | None = None,
+    rules_config: RulesConfig | None = None,
+) -> list[ScoredAccount]:
+    """
+    Purpose:
+        Scores accounts as they stood at any moment, without waiting for the day to close (A-079). For the same
+        moment and the same watermark the answer is the one the day close would store.
+
+    Inputs:
+        redis_client: Client holding the account state that ingestion keeps up to date.
+        run_id, bank_id: The run and the bank the accounts belong to.
+        moments: The accounts to score, each with the moment to look at, in event time. Later events are left out.
+        arrival_cutoff: The bank's ingestion watermark. Events that arrived later are left out. The caller must
+            wait until it has passed the event it wants in the score; this function does not check that.
+        scorer, settings, rules_config: As for close_bank_day.
+
+    Returns:
+        One ScoredAccount per account, in the order given.
+
+    Side effects / errors:
+        Reads Redis and calls the scorer. Writes nothing: no account_snapshots row, because that table holds only
+        daily and full snapshots, and no Redis key. Raises what score_feature_rows raises.
+    """
+    acct_settings = get_default_settings() if settings is None else settings
+    # A-075 (a): only Run A is served, for live scores too.
+    resolve_payee_risk_account_model(acct_settings.payee_risk_account_model)
+    feature_rows = [
+        stored_snapshot_features(
+            compute_snapshot_values(
+                redis_client,
+                run_id=run_id,
+                bank_id=bank_id,
+                account_id=account_id,
+                snapshot_time=moment,
+                arrival_cutoff=arrival_cutoff,
+                settings=acct_settings,
+            )
+        )
+        for account_id, moment in moments.items()
+    ]
+    return await score_feature_rows(
+        list(moments), feature_rows, scorer=scorer, rules_config=rules_config
+    )
+
+
 async def _release_lock(redis_client: Any, lock_key: str, token: str) -> None:
     """
     WHAT: Deletes the lock key only while it still holds this call's token.
@@ -455,39 +584,22 @@ async def close_bank_day(
             )
 
         feature_rows = [stored_snapshot_features(row["feature_values"]) for row in rows]
-        matrix = account_score_matrix(feature_rows)
-        scoring_rules = load_serving_rules_config() if rules_config is None else rules_config
-        max_batch = load_triton_account_max_batch_size()
+        scored_accounts = await score_feature_rows(
+            [str(row["account_id"]) for row in rows],
+            feature_rows,
+            scorer=scorer,
+            rules_config=rules_config,
+        )
 
-        pending: list[tuple[str, float, int]] = []
-        for start in range(0, len(matrix), max_batch):
-            batch_matrix = matrix[start : start + max_batch]
-            batch_features = feature_rows[start : start + max_batch]
-            batch_accounts = [str(row["account_id"]) for row in rows[start : start + max_batch]]
-            scores = await scorer.score(batch_matrix)
-            if len(scores) != len(batch_matrix):
-                raise ValueError(
-                    f"Scorer returned {len(scores)} scores for {len(batch_matrix)} rows"
-                )
-            for account_id, features, score in zip(
-                batch_accounts, batch_features, scores, strict=True
-            ):
-                if not math.isfinite(score):
-                    raise ValueError(
-                        f"Scorer returned a non-finite score for account {account_id!r}"
-                    )
-                rules_fired = evaluate_rules(features, scoring_rules).score
-                pending.append((account_id, score, rules_fired))
-
-        for account_id, score, rules_fired in pending:
+        for scored in scored_accounts:
             write_payee_risk(
                 redis_client,
                 run_id,
                 bank_id,
-                account_id,
+                scored.account_id,
                 boundary,
-                score,
-                rules_fired,
+                scored.raw_score,
+                scored.rules_fired,
                 key_prefix=acct_settings.key_prefix,
             )
 
@@ -498,7 +610,7 @@ async def close_bank_day(
             boundary.isoformat(),
             len(account_ids),
             snapshots_written,
-            len(pending),
+            len(scored_accounts),
         )
         return DayCloseResult(
             run_id=run_id,
@@ -507,7 +619,7 @@ async def close_bank_day(
             lock_acquired=True,
             accounts_selected=len(account_ids),
             snapshots_written=snapshots_written,
-            accounts_scored=len(pending),
+            accounts_scored=len(scored_accounts),
         )
     finally:
         await _release_lock(redis_client, lock_key, token)

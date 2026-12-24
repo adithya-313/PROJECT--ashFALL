@@ -23,8 +23,8 @@ def test_write_handoff_is_deterministic() -> None:
 
 def test_architect_line_present() -> None:
     document = build_document(21)
-    assert "Account-level risk is not live" in document
-    assert "Level 21's preflight decides where it is built" in document
+    assert "Account-level risk was not live at the end of this level" in document
+    assert "built in Level 23c (amendment A-079)" in document
 
 
 def test_level_22_lists_its_own_key_endpoints_and_limits() -> None:
@@ -34,7 +34,7 @@ def test_level_22_lists_its_own_key_endpoints_and_limits() -> None:
     assert "- `/v1/console/{bank_id}/shadow-log`" in document
     assert "- `22-1` (deferred)" in document
     assert "clearing a person does not release their lien" in document
-    assert "Account-level risk is not live" not in document
+    assert "Account-level risk was not live" not in document
 
 
 def test_config_keys_exist_in_core_config() -> None:
@@ -65,7 +65,12 @@ def test_generated_file_byte_identical_on_rerun(tmp_path: Path, monkeypatch: pyt
 def test_level_23_lists_only_its_own_keys_and_says_what_is_missing() -> None:
     document = build_document(23)
     keys = document.split("## Config keys added in Level 23")[1].split("##")[0]
-    assert keys.split() == ["-", "`money_tracer_enabled`", "-", "`money_tracer_pause_seconds`"]
+    assert re.findall(r"`(\w+)`", keys) == [
+        "money_tracer_enabled", "money_tracer_pause_seconds",
+        "live_account_risk_enabled", "live_account_risk_pause_seconds", "live_account_risk_kept_scores",
+    ]
     assert "- `/v1/console/{bank_id}/traces/{trace_id}`" in document
-    assert "- `23-1` (partial)" in document and "- `23-2` (partial)" in document
+    assert "- `23-1` (partial)" in document and "- `23-2` (built)" in document and "- `23-3` (planned)" in document
+    assert "50 of them had no score at that moment, and 117 more" in document
+    assert "of 25 similar complaints in the search, 12 did" in document
     assert "Held is not returned (L3)" in document

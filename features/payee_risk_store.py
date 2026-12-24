@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -47,6 +48,23 @@ def make_payee_risk_key(
     """
     prefix = key_prefix if key_prefix is not None else get_default_settings().key_prefix
     return f"{prefix}:{run_id}:{bank_id}:payee_risk:{account_id}"
+
+
+@dataclass(frozen=True)
+class AccountRisk:
+    """
+    Purpose:
+        One stored score of one account.
+
+    Fields:
+        moment: The moment the account was looked at: midnight for a day close, any time for a live score.
+        raw_score: The account model's probability before calibration, from 0 to 1.
+        rules_fired: How many serving rules fired on the same feature values.
+    """
+
+    moment: datetime
+    raw_score: float
+    rules_fired: int
 
 
 def _parse_iso_datetime(value: str | datetime) -> datetime:
@@ -199,6 +217,37 @@ def read_payee_risk(
         - When found: (float_score, int_rules_fired, None)
         - When missing / no prior day: (math.nan, None, REASON_NO_PRIOR_DAY)
     """
+    newest = read_day_close_risk(redis_client, run_id, bank_id, account_id, decision_time, key_prefix)
+    if newest is None:
+        return (math.nan, None, REASON_NO_PRIOR_DAY)
+    return (newest.raw_score, newest.rules_fired, None)
+
+
+def read_day_close_risk(
+    redis_client: Any,
+    run_id: str,
+    bank_id: str,
+    account_id: str,
+    decision_time: datetime | str,
+    key_prefix: str | None = None,
+) -> AccountRisk | None:
+    """
+    Purpose:
+        Finds the newest day-close score strictly earlier than decision_time, together with its time. read_payee_risk
+        gives the same score without the time.
+
+    Inputs:
+        redis_client: Redis client connection.
+        run_id, bank_id, account_id: Which account, in which run and bank.
+        decision_time: The moment of the decision. A score of exactly this moment is not used.
+        key_prefix: Optional key namespace prefix override.
+
+    Returns:
+        The score, or None when the account has no earlier day-close score.
+
+    Side effects / errors:
+        One Redis read. Raises ValueError for an empty id or a stored entry that cannot be read.
+    """
     if not isinstance(run_id, str) or not run_id:
         raise ValueError(f"Invalid run_id: {run_id!r}")
     if not isinstance(bank_id, str) or not bank_id:
@@ -211,7 +260,7 @@ def read_payee_risk(
 
     raw_val = redis_client.get(key)
     if not raw_val:
-        return (math.nan, None, REASON_NO_PRIOR_DAY)
+        return None
 
     if isinstance(raw_val, bytes):
         raw_str = raw_val.decode("utf-8")
@@ -221,10 +270,10 @@ def read_payee_risk(
     try:
         entries = json.loads(raw_str)
     except json.JSONDecodeError:
-        return (math.nan, None, REASON_NO_PRIOR_DAY)
+        return None
 
     if not isinstance(entries, list):
-        return (math.nan, None, REASON_NO_PRIOR_DAY)
+        return None
 
     # Filter for entries strictly earlier than decision_time. A stored entry that is not a dict with a
     # snapshot_time cannot be interpreted, so it is refused by name instead of being skipped: skipping
@@ -241,15 +290,15 @@ def read_payee_risk(
             prior_entries.append(item)
 
     if not prior_entries:
-        return (math.nan, None, REASON_NO_PRIOR_DAY)
+        return None
 
     # Newest strictly earlier entry
     prior_entries.sort(key=lambda x: _parse_iso_datetime(x["snapshot_time"]))
     newest = prior_entries[-1]
 
-    score = float(newest["raw_score"])
-    rules_fired = int(newest["rules_fired"])
-    return (score, rules_fired, None)
+    return AccountRisk(
+        _parse_iso_datetime(newest["snapshot_time"]), float(newest["raw_score"]), int(newest["rules_fired"])
+    )
 
 
 def resolve_payee_risk_account_model(value: str) -> str:
