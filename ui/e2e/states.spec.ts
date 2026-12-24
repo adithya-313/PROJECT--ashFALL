@@ -82,6 +82,24 @@ const DECISION_SAMPLE = {
   ],
 };
 
+const NO_MONEY = { fifo_paise: 0, proportional_paise: 0 };
+const SOME_MONEY = { fifo_paise: 100, proportional_paise: 90 };
+
+/** One finished trace as the list shows it. */
+const TRACE_SUMMARY = {
+  trace_id: 1,
+  run_id: "run",
+  complaint_id: "run-L0",
+  origin: "complaint",
+  from_bank_id: null,
+  status: "complete",
+  as_of: "2026-12-02T16:50:00+05:30",
+  disputed: SOME_MONEY,
+  present: SOME_MONEY,
+  account_count: 7,
+  hold_count: 0,
+};
+
 /** What each endpoint route answers with. A route without a fixture fails at collection, never silently. */
 const FIXTURES: Record<string, PageFixture> = {
   "engine-live": {
@@ -249,6 +267,57 @@ const FIXTURES: Record<string, PageFixture> = {
       recent_payments: [],
     },
   },
+  "engine-traces": {
+    empty: { bank_id: "bank_0", total: 0, truncated: false, items: [] },
+    ready: {
+      bank_id: "bank_0",
+      total: 7,
+      truncated: false,
+      items: Array.from({ length: 7 }, (_unused, index) => ({
+        ...TRACE_SUMMARY,
+        trace_id: index + 1,
+        complaint_id: `run-L${index}`,
+      })),
+    },
+  },
+  "engine-trace": {
+    empty: NOT_FOUND,
+    ready: {
+      ...TRACE_SUMMARY,
+      attempts: 1,
+      failure_reason: null,
+      hold_rule: "fifo",
+      stopped: { shop: NO_MONEY, cash_out: NO_MONEY, other_bank: NO_MONEY, refunded: NO_MONEY, not_followed: NO_MONEY },
+      accounts: Array.from({ length: 7 }, (_unused, index) => ({
+        rank: index + 1,
+        account_id: `acc_${index}`,
+        account_type: "person",
+        depth: index + 1,
+        received: SOME_MONEY,
+        present: SOME_MONEY,
+        balance_paise: 100,
+        first_traced_at: "2026-12-02T16:50:00+05:30",
+        last_traced_at: "2026-12-02T16:50:00+05:30",
+      })),
+      hops: Array.from({ length: 7 }, (_unused, index) => ({
+        ref: `run-${index}`,
+        at: "2026-12-02T16:50:00+05:30",
+        depth: index + 1,
+        kind: "account",
+        from_account: index === 0 ? null : `acc_${index - 1}`,
+        to_account: `acc_${index}`,
+        to_bank_id: "bank_0",
+        amount_paise: 100,
+        traced: SOME_MONEY,
+        note: "",
+      })),
+      proposals: [],
+      holds: [],
+      answer: null,
+      held_here_paise: 0,
+      held_elsewhere_paise: 0,
+    },
+  },
   "engine-shadow-log": {
     empty: { bank_id: "bank_0", total: 0, with_outcome: 0, truncated: false, items: [] },
     ready: {
@@ -315,7 +384,7 @@ const PAST_RUNS_ROUTE = NO_ENDPOINT_ROUTES.find((route) => route.id === "testbed
  * @returns An absolute path with a bank selected.
  */
 function concretePath(path: string): string {
-  const concrete = path.replace(":accountId", "acc_demo_01").replace(":paymentId", "pmt_0").replace(":caseId", "1");
+  const concrete = path.replace(":accountId", "acc_demo_01").replace(":paymentId", "pmt_0").replace(":caseId", "1").replace(":traceId", "1");
   return `${concrete}?bank=bank_0`;
 }
 
@@ -364,6 +433,15 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
         contentType: "application/json",
         body: JSON.stringify({ error: { code: "not_found", message: "not found" } }),
       });
+      return;
+    }
+    // Parts of a page with a request of their own: the recovery chart, and the traces of a case.
+    if (url.includes("/v1/console/recovery")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ points: [] }) });
+      return;
+    }
+    if (url.includes("/traces?") && url.includes("account_id=")) {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ total: 0, items: [] }) });
       return;
     }
     // sample data for the action detail endpoint

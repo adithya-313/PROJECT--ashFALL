@@ -11,6 +11,7 @@ import { CandidateOptions } from "@/actions/CandidateOptions";
 import { fetchAccount, fetchCase } from "@/api/engine/client";
 import type { AccountResponse, CaseDetailResponse } from "@/api/engine/client";
 import { orMissing } from "@/api/http";
+import { CaseTrace } from "@/cases/CaseTrace";
 import { DecidePanel } from "@/cases/DecidePanel";
 import { ActionStatus } from "@/components/ActionStatus";
 import { FactLine } from "@/components/Facts";
@@ -199,6 +200,9 @@ function CaseBody({ bank, detail, account, onClosed }: {
           <h2 className="mb-2 font-display text-section text-ink">How the engine priced each option</h2>
           <CandidateOptions decision={detail.decision} />
         </section>
+      </div>
+      <div className="mt-6">
+        <CaseTrace bank={bank} runId={detail.run_id} accountId={detail.account_id} />
       </div>
       <div className="hidden" data-testid="ready-count">
         {detail.labels.length}
