@@ -28,7 +28,7 @@ from features.account_records import (
 )
 from features.account_summaries import to_unix_seconds
 from features.account_updater import apply_account_event, apply_payment_side, apply_withdrawal
-from features.ingest_watermark import record_payment_watermark, record_poller_watermark
+from features.ingest_watermark import record_payment_watermark, record_poller_watermark, watermark_after_poll
 
 logger = logging.getLogger(__name__)
 
@@ -283,8 +283,9 @@ async def apply_account_events_since(
             if row_id > last_id:
                 last_id = row_id
 
-    watermark_ts = int(to_unix_seconds(poll_start_db_time)) - cfg.commit_grace
-    record_poller_watermark(redis_client, bank_id, "events", watermark_ts, run_id=run_id)
+    watermark_ts = watermark_after_poll(poll_start_db_time, len(rows), batch_size, cfg.commit_grace)
+    if watermark_ts is not None:
+        record_poller_watermark(redis_client, bank_id, "events", watermark_ts, run_id=run_id)
 
     return last_id
 
@@ -381,8 +382,9 @@ async def apply_withdrawals_since(
             if row_id > last_id:
                 last_id = row_id
 
-    watermark_ts = int(to_unix_seconds(poll_start_db_time)) - cfg.commit_grace
-    record_poller_watermark(redis_client, bank_id, "withdrawals", watermark_ts, run_id=run_id)
+    watermark_ts = watermark_after_poll(poll_start_db_time, len(rows), batch_size, cfg.commit_grace)
+    if watermark_ts is not None:
+        record_poller_watermark(redis_client, bank_id, "withdrawals", watermark_ts, run_id=run_id)
 
     return last_id
 

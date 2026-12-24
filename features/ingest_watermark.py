@@ -45,6 +45,7 @@ __all__ = [
     "to_watermark_seconds",
     "record_payment_watermark",
     "record_poller_watermark",
+    "watermark_after_poll",
     "get_payment_watermark",
     "get_poller_watermark",
     "get_bank_watermark",
@@ -135,6 +136,33 @@ def record_poller_watermark(
     logger.warning("watermark move refused: key=%s stored=%s refused=%s", key, stored_val, ts)
     WATERMARK_REJECTED_MOVES_TOTAL.labels(source=source).inc()
     return False
+
+
+def watermark_after_poll(
+    poll_started_at: datetime, rows_read: int, batch_size: int, commit_grace_seconds: int
+) -> int | None:
+    """
+    Purpose:
+        Says how far a table poller may move its watermark after one pass. The four pollers all ask here, so they
+        follow one rule.
+
+    Inputs:
+        poll_started_at: The clock just before the rows were read.
+        rows_read: How many rows the pass read, the overlap included.
+        batch_size: The most rows one pass reads.
+        commit_grace_seconds: How long a transaction may take before its rows can be seen.
+
+    Key logic:
+        A watermark promises that everything up to its moment has been read. A pass that came back with a full batch
+        cannot promise that: more rows may be waiting behind the last one. So it moves nothing. The first pass that is
+        not full has reached the end of the table, and may promise everything up to its start, less commit_grace.
+
+    Returns:
+        The new watermark in Unix seconds, or None when the watermark has to stay where it is.
+    """
+    if rows_read >= batch_size:
+        return None
+    return to_unix_seconds(poll_started_at) - commit_grace_seconds
 
 
 def get_payment_watermark(client: Any, partition: int, run_id: str | None = None) -> datetime | None:
