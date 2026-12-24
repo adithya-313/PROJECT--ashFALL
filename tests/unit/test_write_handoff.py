@@ -65,7 +65,10 @@ def test_generated_file_byte_identical_on_rerun(tmp_path: Path, monkeypatch: pyt
 def test_level_23_lists_only_its_own_keys_and_says_what_is_missing() -> None:
     document = build_document(23)
     keys = document.split("## Config keys added in Level 23")[1].split("##")[0]
-    assert keys.split() == ["-", "`money_tracer_enabled`", "-", "`money_tracer_pause_seconds`"]
+    assert re.findall(r"`(\w+)`", keys) == [
+        "live_account_risk_enabled", "live_account_risk_kept_scores", "live_account_risk_pause_seconds",
+        "money_tracer_enabled", "money_tracer_pause_seconds",
+    ]
     assert "- `/v1/console/{bank_id}/traces/{trace_id}`" in document
     assert "- `23-1` (partial)" in document and "- `23-2` (partial)" in document
     assert "Held is not returned (L3)" in document

@@ -5,6 +5,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -17,7 +18,9 @@ from decisions.trace_actions import TraceDesk
 from decisions.trace_store import StoredTrace, run_trace
 from decisions.trace_worker import trace_loop
 from evaluation.ledger_in_memory import LedgerBook
-from showcase.level_23_banks import BANKS, COMPLAINT, START, THEFT, Banks, fragile_session, ref
+from features.live_risk_store import write_live_risk
+from features.payee_risk_store import AccountRisk, make_payee_risk_key
+from showcase.level_23_banks import BANKS, COMPLAINT, RUN, START, THEFT, Banks, fragile_session, ref
 from tests.integration.conftest import get_test_database_url
 
 pytestmark = pytest.mark.anyio
@@ -267,6 +270,36 @@ async def test_money_that_is_there_but_cannot_be_judged_is_missed_with_the_reaso
     assert (proposal["skip_reason"], proposal["held_paise"]) == ("no_prior_day_score", 0)
     [hold] = await banks.rows("SELECT status, held_paise FROM trace_holds")
     assert hold == {"status": "missed", "held_paise": 0}
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["switch off", "switch on"])
+async def test_an_account_scored_only_today_is_held_when_live_scores_count(banks: Banks, live: bool) -> None:
+    """
+    The mule has no day-close score yet, only a live one from when the stolen money came in. With the switch off that
+    is a skip and no case, as ever. With it on, the money is held and an analyst gets a case, the same day (A-079).
+    """
+    home = LedgerBook(START, {"sita": 900_000}, bank="bank_0")
+    home.pay_away(0, THEFT, "sita", 500_000, "bank_1")
+    away = LedgerBook(START, {"mule": 0}, bank="bank_1")
+    away.pay_in(0, THEFT, "mule", 500_000, "bank_0")
+    await banks.load(home, {})
+    await banks.load(away, {"mule": 0.9})
+    banks.redis.delete(make_payee_risk_key(RUN, "bank_1", "mule"))
+    write_live_risk(banks.redis, RUN, "bank_1", "mule", AccountRisk(START, 0.95, 1), kept_scores=5)
+    banks.desk = replace(banks.desk, live_scores=live)
+
+    await banks.complain()
+    states = await banks.settle()
+    trace = await banks.trace("bank_1", next(iter(states["bank_1"])))
+    assert trace.result is not None
+    [proposal] = trace.result["actions"]["proposals"]
+    cases = await banks.rows("SELECT account_id FROM analyst_cases")
+    if live:
+        assert (proposal["skip_reason"], proposal["held_paise"]) == (None, 500_000)
+        assert cases == [{"account_id": "mule"}]
+    else:
+        assert (proposal["skip_reason"], proposal["held_paise"]) == ("no_prior_day_score", 0)
+        assert cases == []
 
 
 async def test_two_complaints_never_hold_the_same_rupee(banks: Banks) -> None:

@@ -103,7 +103,7 @@ def start_money_tracer(app: fastapi.FastAPI) -> asyncio.Task[None]:
 
         app.state.redis_client = redis.Redis.from_url(config.redis_url)
     policy = load_trace_policy()
-    desk = build_trace_desk(app.state.redis_client, policy)
+    desk = build_trace_desk(app.state.redis_client, policy, live_scores=config.live_account_risk_enabled)
     loop = trace_loop(app.state.db_pool, tuple(load_known_banks()), policy, desk, config.money_tracer_pause_seconds)
     return asyncio.create_task(loop)
 

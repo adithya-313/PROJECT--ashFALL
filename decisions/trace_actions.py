@@ -69,6 +69,7 @@ class TraceDesk:
         calibrator: Turns a raw score into a probability.
         costs, costs_sha256: The checked cost policy and its file hash.
         hold_rule: The allocation rule that decides how much to hold.
+        live_scores: True also judges accounts by their live scores (A-079); False by the day-close scores only.
     """
 
     redis_client: Any
@@ -76,6 +77,7 @@ class TraceDesk:
     costs: DecisionCosts
     costs_sha256: str
     hold_rule: str
+    live_scores: bool = False
 
     async def follow_up(
         self, connection: asyncpg.Connection, trace: StoredTrace, result: TraceResult
@@ -109,7 +111,7 @@ class TraceDesk:
         """Asks the chooser about one account and says what came of it."""
         case = await build_account_case(
             connection, self.redis_client, self.calibrator, self.costs, trace.run_id, trace.bank_id,
-            account.account_id, trace.as_of,
+            account.account_id, trace.as_of, live_scores=self.live_scores,
         )
         traced = account.present.under(self.hold_rule)
         proposal: dict[str, Any] = {
