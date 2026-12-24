@@ -192,3 +192,49 @@ All national events published to Kafka topics (`registry.events` and `hold.reque
 
 Note on identifier privacy (Level 13c, Commit 9):
 Payloads crossing the national boundary (including `hold.requests` and `registry.events`) must never carry raw account identifiers (`account_id`), device fingerprints, or telephone numbers. Target accounts are identified strictly via `account_ref`, computed as `compute_identifier_hash(I4C key, run_id, "account", account_id, bank_index)`. Receiving banks resolve `account_ref` by hashing their own account portfolios. Hold requests preserve `complaint_id`, `payment_id`, and `amount_paise`.
+
+### Trace hold messages (Level 23) (OUR DESIGN, not official)
+
+The money tracer continues at another bank only through these messages on `hold.requests` (`nationalsim/hold_desk.py`).
+The sending bank does not know the receiver's account, only the payment, so there is no `account_ref`: the receiving
+bank finds the payment in its own ledger. Both messages travel in the envelope above.
+
+A request, sent once per complaint and payment:
+
+```json
+{
+  "message": "request",
+  "sent_at": "2026-09-10T11:00:00+05:30",
+  "from_bank_id": "bank_1",
+  "to_bank_id": "bank_2",
+  "complaint_id": "example_complaint_001",
+  "payment_id": "example_payment_002",
+  "hop": 2,
+  "amount_paise": 1500000,
+  "fifo_paise": 1500000,
+  "proportional_paise": 1442308
+}
+```
+
+- `hop`: how many payments away from the victim this payment is. The receiving bank goes on counting from here.
+- `fifo_paise`, `proportional_paise`: the victim's part of the payment under each allocation rule.
+- `amount_paise`: the part under the bank's hold rule (`config/money_tracer.yaml`), which is what it asks to hold.
+
+The answer:
+
+```json
+{
+  "message": "answer",
+  "sent_at": "2026-09-10T11:25:00+05:30",
+  "from_bank_id": "bank_2",
+  "to_bank_id": "bank_1",
+  "complaint_id": "example_complaint_001",
+  "payment_id": "example_payment_002",
+  "outcome": "applied",
+  "held_paise": 1000000
+}
+```
+
+- `outcome`: `applied`, `too_late` (the money had left this bank's accounts) or `missed` (nobody held it), as in N3.
+- `held_paise`: how much is held. Held money has not been returned to the victim (L3).
+- The answer names no account, so the asking bank learns nothing else about the receiving bank's customers.
