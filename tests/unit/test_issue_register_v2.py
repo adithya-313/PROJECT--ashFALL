@@ -130,14 +130,15 @@ def test_real_register_passes() -> None:
         Level 20: F5 moved from planned to built (built 74 to 75, planned 19 to 18).
         Level 22a: +1 deferred (22-1) -> 112 (deferred 2 to 3, revision_2 IDs 93 to 94).
         Level 22b: 12-4 and L4 moved from partial to built (built 75 to 77, partial 16 to 14).
+        Level 23b: +2 partial (23-1, 23-2) -> 114 (partial 14 to 16, revision_2 IDs 94 to 96).
     """
     register = real_register()
     assert check_register(register, REPO_ROOT) == []
     issues = register["issues"]
-    assert len(EXPECTED_V2_IDS) == 94
-    assert len(issues) == 112
-    # Level 22
-    assert count_statuses(issues) == {"built": 77, "partial": 14, "planned": 18, "deferred": 3}
+    assert len(EXPECTED_V2_IDS) == 96
+    assert len(issues) == 114
+    # Level 23
+    assert count_statuses(issues) == {"built": 77, "partial": 16, "planned": 18, "deferred": 3}
 
 
 def test_missing_id_is_rejected() -> None:

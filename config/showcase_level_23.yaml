@@ -1,0 +1,36 @@
+# =====================================================================
+# SHOWCASE LEVEL 23: settings of the money tracer's checks
+# Every value is a showcase setting, not a model or decision number. The tracer's own limits are in
+# config/money_tracer.yaml, the hold delays in config/world_ranges.yaml.
+# =====================================================================
+
+showcase_level_23:
+  mule_score:
+    value: 0.9
+    label: policy
+    reason: "The risk score the hand-built mule accounts get, high enough that the action chooser proposes a lien."
+    derived_from: "Level 23 showcase; a constructed ledger, not an estimate of real life"
+
+  genuine_score:
+    value: 0.01
+    label: policy
+    reason: "The risk score of the victim and of the genuine shop."
+    derived_from: "Level 23 showcase; a constructed ledger, not an estimate of real life"
+
+  fewest_cuts:
+    value: 10
+    label: policy
+    reason: "Check 23-4 must cut the connection at least this often, or the trace asked too few questions to be tested."
+    derived_from: "Level 23 showcase check 4; one cut before every query of a trace over two accounts"
+
+  most_cuts:
+    value: 200
+    label: policy
+    reason: "Check 23-4 gives up after this many cuts instead of running for ever."
+    derived_from: "Level 23 showcase check 4; far above the number of queries of a trace over two accounts"
+
+  test_worlds:
+    value: 120
+    label: policy
+    reason: "Check 23-5 accepts only the result over all test worlds."
+    derived_from: "blocks 1 to 3 of the test split, as in Levels 17 to 21"

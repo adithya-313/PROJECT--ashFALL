@@ -21,6 +21,10 @@ services:
       - "8000:8000"
     volumes:
       - ./models/mule_payment:/app/models/mule_payment:ro
+      # Only the money tracer (MONEY_TRACER_ENABLED) reads these: the account calibrator and the model card that
+      # proves it is the right one.
+      - ./models/mule_account:/app/models/mule_account:ro
+      - ./reports/level_18/model_cards:/app/reports/level_18/model_cards:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -303,6 +307,8 @@ services:
       # The model page reads the Level 18 saved console files from reports/level_18 under /app (see
       # api/v1/console_service.py CONSOLE_REPORT_DIR and MODEL_CARD_DIR). The shared image does not include them.
       - ./reports/level_18:/app/reports/level_18:ro
+      # The recovery chart reads the committed result of evaluation/recovery_curve.py (api/v1/console_traces.py).
+      - ./reports/level_23:/app/reports/level_23:ro
       # The console explanation reads the frozen booster and the served ONNX directly from disk.
       - ./runs/full/payment_model_v2/C1:/app/runs/full/payment_model_v2/C1:ro
       - ./serving/model_repository/mule_payment_xgb/1:/app/serving/model_repository/mule_payment_xgb/1:ro

@@ -1,0 +1,41 @@
+# =====================================================================
+# MONEY TRACER: how far stolen money is followed, and which rule holds it
+# =====================================================================
+#
+# What this file is
+#   After a complaint the tracer follows the victim's money from account to
+#   account. Every amount is worked out under two allocation rules at once.
+#   This file says which of the two is used to ask for a hold, and where the
+#   walk stops so that one complaint can never read a whole bank.
+#
+# Who reads it
+#   decisions/money_trace.py (load_trace_policy).
+#
+# Checked by: python -m core.config_validator config/money_tracer.yaml
+# =====================================================================
+
+# fifo: money leaves an account in the order it arrived.
+# proportional: every payment carries the victim's share of the balance.
+hold_rule:
+  label: policy
+  value: fifo
+  reason: "First in, first out points at whole payments, so a bank can explain a hold by naming the payments behind it. Both amounts are stored, so the other rule can always be shown."
+  derived_from: "architect decision for Level 23; no Indian rule on which method a bank must use was found"
+
+max_hops:
+  label: policy
+  value: 10
+  reason: "Payments followed from the victim before the walk stops. Money beyond it is reported as not followed, never as lost."
+  derived_from: "config/world_ranges.yaml, hops_to_cash_out, upper end of the stress range (10)"
+
+max_accounts:
+  label: policy
+  value: 500
+  reason: "Accounts one trace may open. It bounds the reads of one complaint; money beyond it is reported as not followed."
+  derived_from: "architect decision for Level 23, to be compared with the measured tracing time"
+
+min_followed_paise:
+  label: policy
+  value: 100
+  reason: "A payment carrying less than one rupee of the victim's money under both rules is not followed further."
+  derived_from: "one rupee, the smallest amount a UPI payment can have"

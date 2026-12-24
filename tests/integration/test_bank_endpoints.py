@@ -419,6 +419,27 @@ async def test_duplicate_business_id_under_a_new_key_returns_409(env: EndpointEn
     assert await env.connection.fetchval("SELECT count(*) FROM bank_feedback") == 1
 
 
+async def test_a_complaint_asks_for_a_trace_only_when_the_tracer_is_on(
+    env: EndpointEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Switched off, a complaint is stored as before. Switched on, it also writes one trace, and a retry adds none."""
+    payments = ["a1b2c3d4e5f60718-1", "a1b2c3d4e5f60718-2"]
+    first = complaint_payload("cmp_ep_off", payment_ids=payments)
+    assert (await post_json(env, "bank_0", "/v1/complaints", first, "idem_complaint_00001")).status_code == 201
+    assert await env.connection.fetchval("SELECT count(*) FROM traces") == 0
+
+    monkeypatch.setattr(config, "money_tracer_enabled", True)
+    second = complaint_payload("cmp_ep_on", payment_ids=payments)
+    for _ in range(2):
+        assert (await post_json(env, "bank_0", "/v1/complaints", second, "idem_complaint_00002")).status_code == 201
+    [trace] = await env.connection.fetch("SELECT * FROM traces")
+    assert (trace["bank_id"], trace["run_id"], trace["complaint_id"]) == ("bank_0", "a1b2c3d4e5f60718", "cmp_ep_on")
+    assert (trace["status"], trace["as_of"]) == ("running", datetime.fromisoformat(second["received_at"]))
+    seeds = orjson.loads(trace["seeds"])
+    assert [seed["payment_id"] for seed in seeds] == payments
+    assert [seed["traced"] for seed in seeds] == [None, None], "all of the victim's own payments is disputed"
+
+
 async def test_complaint_with_empty_payment_ids_is_422(env: EndpointEnv) -> None:
     """A complaint that names no payment is refused with 422 naming payment_ids, and nothing is stored."""
     response = await post_json(

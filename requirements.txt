@@ -26,8 +26,10 @@ uvloop==0.21.0
 # and faster than ujson for small to mid-size payloads. FastAPI's ORJSONResponse uses it.
 orjson==3.10.18
 
-# asyncpg — a fast, asynchronous PostgreSQL client library.
-asyncpg==0.30.0
+# asyncpg — a fast, asynchronous PostgreSQL client library. Not older than 0.32.0: until 0.31.0 a connection that the
+# server ended could keep its place in the pool for ever, so a few outages left the API waiting for a free connection
+# (tests/integration/test_trace_actions.py, test_lost_connections_do_not_use_up_the_pool).
+asyncpg==0.32.0
 
 # redis — the Redis client. The API reads live account state through it (features/velocity.py imports it when the
 # API starts). It used to arrive only as a side effect of fakeredis in requirements-test.txt, so the API image,

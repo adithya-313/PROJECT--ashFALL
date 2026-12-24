@@ -48,6 +48,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Recovery
+         * @description Returns the committed SIMULATED result: money held against how long the victim waited, for the tracer and for the
+         *     one-hop baseline. No bank is involved. A missing file answers 503 naming it.
+         */
+        get: operations["read_recovery_v1_console_recovery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -412,6 +433,49 @@ export interface paths {
          *     stream starts after the newest stored decision (no history replay); with one it resumes after that id.
          */
         get: operations["stream_decisions_v1_console__bank_id__stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/traces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Traces
+         * @description Returns the bank's money traces, newest first, with the number of all that match. Unknown bank -> 404.
+         */
+        get: operations["read_traces_v1_console__bank_id__traces_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/{bank_id}/traces/{trace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Trace
+         * @description Returns one trace: every step with its amounts under both rules, the accounts that still hold money, the liens
+         *     proposed for them with every action that was compared, and the hold requests with their answers.
+         *
+         *     A trace of another bank, or one that does not exist, is a 404 trace_not_found.
+         */
+        get: operations["read_trace_v1_console__bank_id__traces__trace_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1175,6 +1239,131 @@ export interface components {
             waiting_harm_paise: number;
         };
         /**
+         * RecoveryCurve
+         * @description The committed result of evaluation/recovery_curve.py, exactly as stored. Every number is SIMULATED.
+         */
+        RecoveryCurve: {
+            /** Complaints */
+            complaints: number;
+            /** Complaints Too Late In The World */
+            complaints_too_late_in_the_world: number;
+            /** First Worlds */
+            first_worlds: components["schemas"]["RecoveryWorld"][];
+            /** Points */
+            points: components["schemas"]["RecoveryPoint"][];
+            policy: components["schemas"]["RecoveryPolicy"];
+            /**
+             * Simulated
+             * @constant
+             */
+            simulated: true;
+            /** Split */
+            split: string;
+            /** Worlds */
+            worlds: number;
+            /** Worlds With Complaints */
+            worlds_with_complaints: number;
+        };
+        /**
+         * RecoveryMethod
+         * @description One method at one delay, as shares of the stolen money.
+         */
+        RecoveryMethod: {
+            /** At Collectors Share */
+            at_collectors_share: number;
+            /** Held Paise */
+            held_paise: number;
+            /** Held Share */
+            held_share: number;
+            /** Held Share 95 */
+            held_share_95: number[];
+            /** Returned Share */
+            returned_share: number;
+        };
+        /**
+         * RecoveryPoint
+         * @description Both methods for victims who complained this long after their last payment.
+         */
+        RecoveryPoint: {
+            /** Delay Minutes */
+            delay_minutes: number;
+            /** Gain */
+            gain: number;
+            /** Gain 95 */
+            gain_95: number[];
+            /** Gain Without Collectors */
+            gain_without_collectors: number;
+            /** Gain Without Collectors 95 */
+            gain_without_collectors_95: number[];
+            /** Gone As Cash Share */
+            gone_as_cash_share: number;
+            /** Gone As Goods Share */
+            gone_as_goods_share: number;
+            one_hop: components["schemas"]["RecoveryMethod"];
+            /** One Hop Any Money Share */
+            one_hop_any_money_share: number;
+            /** Refunded Share */
+            refunded_share: number;
+            /** Stolen Paise */
+            stolen_paise: number;
+            tracer: components["schemas"]["RecoveryMethod"];
+        };
+        /**
+         * RecoveryPolicy
+         * @description The tracer's settings the curve was measured with.
+         */
+        RecoveryPolicy: {
+            /**
+             * Hold Rule
+             * @enum {string}
+             */
+            hold_rule: "fifo" | "proportional";
+            /** Max Accounts */
+            max_accounts: number;
+            /** Max Hops */
+            max_hops: number;
+            /** Min Followed Paise */
+            min_followed_paise: number;
+        };
+        /**
+         * RecoveryWorld
+         * @description One world kept with its own sums, so the Level 23 showcase can run it again and compare.
+         */
+        RecoveryWorld: {
+            /** Complaints */
+            complaints: number;
+            /** Sums */
+            sums: components["schemas"]["RecoveryWorldSums"][];
+            /** World Id */
+            world_id: string;
+        };
+        /**
+         * RecoveryWorldSums
+         * @description The sums of one world at one delay, in paise.
+         */
+        RecoveryWorldSums: {
+            /** Cash Out */
+            cash_out: number;
+            /** Delay Minutes */
+            delay_minutes: number;
+            /** One Hop At Collectors */
+            one_hop_at_collectors: number;
+            /** One Hop Held */
+            one_hop_held: number;
+            /** One Hop Own */
+            one_hop_own: number;
+            /** Refunded */
+            refunded: number;
+            /** Shop */
+            shop: number;
+            /** Stolen */
+            stolen: number;
+            /** Tracer At Collectors */
+            tracer_at_collectors: number;
+            /** Tracer Held */
+            tracer_held: number;
+        };
+        /**
          * ShadowLogItem
          * @description One decision with what the bank has learned about it since.
          */
@@ -1237,6 +1426,225 @@ export interface components {
             ms: number;
             /** Name */
             name: string;
+        };
+        /**
+         * TraceAccount
+         * @description One account the money reached, ranked by how much of it is still there and how recently it came.
+         */
+        TraceAccount: {
+            /** Account Id */
+            account_id: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "person" | "shop";
+            /** Balance Paise */
+            balance_paise: number;
+            /** Depth */
+            depth: number;
+            /** First Traced At */
+            first_traced_at: string;
+            /** Last Traced At */
+            last_traced_at: string;
+            present: components["schemas"]["TraceAmounts"];
+            /** Rank */
+            rank: number;
+            received: components["schemas"]["TraceAmounts"];
+        };
+        /**
+         * TraceAmounts
+         * @description One amount of the victim's money under both rules.
+         */
+        TraceAmounts: {
+            /** Fifo Paise */
+            fifo_paise: number;
+            /** Proportional Paise */
+            proportional_paise: number;
+        };
+        /**
+         * TraceDetail
+         * @description One trace. Everything below is empty or null until it is complete.
+         */
+        TraceDetail: {
+            /** Account Count */
+            account_count: number;
+            /** Accounts */
+            accounts: components["schemas"]["TraceAccount"][];
+            /** Answer */
+            answer: ("requested" | "applied" | "too_late" | "missed") | null;
+            /** As Of */
+            as_of: string;
+            /** Attempts */
+            attempts: number;
+            /** Complaint Id */
+            complaint_id: string;
+            disputed: components["schemas"]["TraceAmounts"] | null;
+            /** Failure Reason */
+            failure_reason: string | null;
+            /** From Bank Id */
+            from_bank_id: string | null;
+            /** Held Elsewhere Paise */
+            held_elsewhere_paise: number;
+            /** Held Here Paise */
+            held_here_paise: number;
+            /** Hold Count */
+            hold_count: number;
+            /** Hold Rule */
+            hold_rule: ("fifo" | "proportional") | null;
+            /** Holds */
+            holds: components["schemas"]["TraceHold"][];
+            /** Hops */
+            hops: components["schemas"]["TraceHop"][];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "complaint" | "hold_request";
+            present: components["schemas"]["TraceAmounts"] | null;
+            /** Proposals */
+            proposals: components["schemas"]["TraceProposal"][];
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "interrupted" | "complete" | "failed";
+            stopped: components["schemas"]["TraceStopped"] | null;
+            /** Trace Id */
+            trace_id: number;
+        };
+        /**
+         * TraceHold
+         * @description One hold request to another bank and its answer. held_paise is null until the bank answers.
+         */
+        TraceHold: {
+            /** Answered At */
+            answered_at: string | null;
+            /** Held Paise */
+            held_paise: number | null;
+            /** Payment Id */
+            payment_id: string;
+            /** Requested At */
+            requested_at: string;
+            /** Requested Paise */
+            requested_paise: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "applied" | "too_late" | "missed";
+            /** To Bank Id */
+            to_bank_id: string;
+        };
+        /**
+         * TraceHop
+         * @description One payment or withdrawal that carried the victim's money.
+         */
+        TraceHop: {
+            /** Amount Paise */
+            amount_paise: number;
+            /** At */
+            at: string;
+            /** Depth */
+            depth: number;
+            /** From Account */
+            from_account: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "account" | "shop" | "cash_out" | "other_bank" | "refunded" | "not_followed";
+            /** Note */
+            note: string;
+            /** Ref */
+            ref: string;
+            /** To Account */
+            to_account: string | null;
+            /** To Bank Id */
+            to_bank_id: string | null;
+            traced: components["schemas"]["TraceAmounts"];
+        };
+        /**
+         * TraceList
+         * @description A bank's traces, newest first.
+         */
+        TraceList: {
+            /** Bank Id */
+            bank_id: string;
+            /** Items */
+            items: components["schemas"]["TraceSummary"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * TraceProposal
+         * @description What the action chooser was asked about one account that still holds the money, and what it decided.
+         */
+        TraceProposal: {
+            /** Account Id */
+            account_id: string;
+            /** Action Id */
+            action_id: number | null;
+            /** Action Status */
+            action_status: ("pending_approval" | "active" | "rejected" | "released" | "expired") | null;
+            /** Asked Paise */
+            asked_paise: number;
+            /** Case Id */
+            case_id: number | null;
+            decision: components["schemas"]["ActionDecision"] | null;
+            /** Held Paise */
+            held_paise: number;
+            /** Skip Reason */
+            skip_reason: string | null;
+            /** Traced Paise */
+            traced_paise: number;
+        };
+        /**
+         * TraceStopped
+         * @description The victim's money that this bank can no longer hold, by where it went.
+         */
+        TraceStopped: {
+            cash_out: components["schemas"]["TraceAmounts"];
+            not_followed: components["schemas"]["TraceAmounts"];
+            other_bank: components["schemas"]["TraceAmounts"];
+            refunded: components["schemas"]["TraceAmounts"];
+            shop: components["schemas"]["TraceAmounts"];
+        };
+        /**
+         * TraceSummary
+         * @description One line of the trace list. Amounts are null until the trace is complete.
+         */
+        TraceSummary: {
+            /** Account Count */
+            account_count: number;
+            /** As Of */
+            as_of: string;
+            /** Complaint Id */
+            complaint_id: string;
+            disputed: components["schemas"]["TraceAmounts"] | null;
+            /** From Bank Id */
+            from_bank_id: string | null;
+            /** Hold Count */
+            hold_count: number;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "complaint" | "hold_request";
+            present: components["schemas"]["TraceAmounts"] | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "interrupted" | "complete" | "failed";
+            /** Trace Id */
+            trace_id: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1373,6 +1781,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelResponse"];
+                };
+            };
+        };
+    };
+    read_recovery_v1_console_recovery_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCurve"];
                 };
             };
         };
@@ -1914,6 +2342,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_traces_v1_console__bank_id__traces_get: {
+        parameters: {
+            query?: {
+                /** @description Only traces in this state. */
+                status?: ("running" | "interrupted" | "complete" | "failed") | null;
+                /** @description Only traces of this complaint. */
+                complaint_id?: string | null;
+                /** @description Only traces of this run. */
+                run_id?: string | null;
+                /** @description Only traces whose money reached this account. */
+                account_id?: string | null;
+                /** @description How many traces to list at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_trace_v1_console__bank_id__traces__trace_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                trace_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceDetail"];
                 };
             };
             /** @description Validation Error */

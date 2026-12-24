@@ -54,6 +54,8 @@ from core.decision_spans import (
 from core.event_clock import Clock, WallClock
 from decisions.payment_calibration import PaymentCalibrator
 from decisions.payment_scorer import DecisionPath, PaymentScorer, Verdict
+from decisions.trace_ledger import Disputed
+from decisions.trace_store import start_trace
 from features.account_keys import AccountFeaturesSettings, extract_run_id
 from features.decision_features import compute_decision_row
 from features.feature_log import (
@@ -608,6 +610,21 @@ async def record_complaint(
             raise
         raise ApiError(409, "duplicate_record", "A record with this id already exists") from error
     return 201, ComplaintResponse(complaint_id=request.complaint_id).model_dump(mode="json")
+
+
+async def request_trace(connection: asyncpg.Connection, bank_id: str, complaint: ComplaintRequest) -> int:
+    """
+    Writes down that the payments of a complaint must be traced, as the ledger stood when the bank received it.
+
+    The run is the first part of a payment id. A payment id without one gives a trace that finds no such payment and
+    fails with that reason; the complaint itself is still stored.
+
+    Returns:
+        The trace's id.
+    """
+    run_id = complaint.payment_ids[0].split("-", 1)[0]
+    disputed = [Disputed(payment_id) for payment_id in complaint.payment_ids]
+    return await start_trace(connection, run_id, bank_id, complaint.complaint_id, disputed, complaint.received_at)
 
 
 async def record_withdrawal(

@@ -56,6 +56,8 @@ COPY config/decision_costs.yaml config/decision_costs.yaml
 COPY config/legal_actions.yaml config/legal_actions.yaml
 # The case queue route reads how many cases reviewers finish in a day from this file.
 COPY config/case_queue.yaml config/case_queue.yaml
+# The money tracer (Level 23) reads its hold rule and limits from here.
+COPY config/money_tracer.yaml config/money_tracer.yaml
 
 
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.

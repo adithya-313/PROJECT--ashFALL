@@ -24,6 +24,7 @@ from api.v1.bank_service import (
     record_decision,
     record_transaction,
     record_withdrawal,
+    request_trace,
     run_idempotent_operation,
 )
 from api.v1.decision_scoring import DECISION_SCORING_MODES, decide_for_transaction
@@ -324,13 +325,17 @@ async def post_account_event(request: Request) -> ORJSONResponse:
 async def post_complaint(request: Request) -> ORJSONResponse:
     """
     Stores a fraud complaint the bank received from its customer. The same complaint id under a different
-    idempotency key is a 409 "duplicate_record".
+    idempotency key is a 409 "duplicate_record". With the money tracer switched on, the same transaction writes down
+    that the named payments must be traced, so no stored complaint can miss its trace.
     """
     ctx = await get_bank_context(request)
     complaint = parse_body(ctx, ComplaintRequest)
 
     async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
-        return await record_complaint(connection, ctx.bank_id, complaint)
+        answer = await record_complaint(connection, ctx.bank_id, complaint)
+        if config.money_tracer_enabled:
+            await request_trace(connection, ctx.bank_id, complaint)
+        return answer
 
     return await run_idempotent_post(request, ctx, handler)
 
