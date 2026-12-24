@@ -88,7 +88,7 @@ def _risk_from_member(member: bytes | str) -> AccountRisk:
     """Turns one stored member back into a score. A member that is not one raises, it is never passed over."""
     entry = json.loads(member)
     return AccountRisk(
-        datetime.fromisoformat(entry["moment"]), float(entry["raw_score"]), int(entry["rules_fired"])
+        datetime.fromisoformat(entry["moment"]), float(entry["raw_score"]), int(entry["rules_fired"]), source="live"
     )
 
 
@@ -137,8 +137,8 @@ def read_newest_risk(
         live_scores: The switch. False reads the day-close score only and does not touch the live key.
 
     Returns:
-        The newer of the two. For the same moment both hold the same score, and the day-close one is returned. None
-        when there is neither.
+        The newer of the two, with its source. For the same moment both hold the same score, and the day-close one is
+        returned. None when there is neither.
     """
     day_close = read_day_close_risk(redis_client, run_id, bank_id, account_id, before, key_prefix)
     if not live_scores:

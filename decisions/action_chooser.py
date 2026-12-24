@@ -24,6 +24,7 @@ What it never does
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from decisions.action_config import ActionPolicy, DecisionCosts
 
@@ -99,13 +100,18 @@ class ActionCase:
         payment_amount_paise: The payment amount in paise for a "payment" case, and None for an "account" case.
         complaints: Every complaint about this account, in the order the bank has them.
         decided_at_minute: Project-clock minute when the decision is made. Expiry is counted from here.
+        risk_source: Which account score the probability came from: "day_close" or "live" (A-079). None for a payment
+            case, and for a case that was not built from a stored score.
+        risk_scored_at: The moment that score looked at. Set exactly when risk_source is set.
 
     Side effects / errors:
         Raises ValueError in __post_init__ when the probability is outside 0 to 1, a money amount is negative,
-        a payment case has no payment amount, a kind or type is unknown, or two complaints share an ID.
+        a payment case has no payment amount, a kind or type is unknown, two complaints share an ID, or the source
+        and the time of the score do not belong together.
 
     Constraints:
-        Frozen. The chooser treats it as read-only input.
+        Frozen. The chooser treats it as read-only input. It never looks at risk_source and risk_scored_at: they are
+        kept for the stored decision only.
     """
 
     case_id: str
@@ -118,6 +124,8 @@ class ActionCase:
     payment_amount_paise: int | None
     complaints: tuple[ComplaintRef, ...]
     decided_at_minute: int
+    risk_source: str | None = None
+    risk_scored_at: datetime | None = None
 
     def __post_init__(self) -> None:
         """
@@ -128,7 +136,8 @@ class ActionCase:
             1. The kind must be "payment" or "account", and the type must be "person" or "shop".
             2. The probability must be a probability, and no money amount may be negative.
             3. A payment case must carry the payment amount, because that amount is the money at risk.
-            4. Complaint IDs must not repeat inside one case.
+            4. The source and the time of the account score come together or not at all, and never on a payment case.
+            5. Complaint IDs must not repeat inside one case.
 
         Side effects / errors:
             Raises ValueError naming the bad field.
@@ -145,6 +154,10 @@ class ActionCase:
             raise ValueError(f"payment_amount_paise must be zero or more, got {self.payment_amount_paise}")
         if self.case_kind == PAYMENT_KIND and self.payment_amount_paise is None:
             raise ValueError("payment_amount_paise is required for a 'payment' case")
+        if (self.risk_source is None) != (self.risk_scored_at is None):
+            raise ValueError("risk_source and risk_scored_at must be given together")
+        if self.case_kind == PAYMENT_KIND and self.risk_source is not None:
+            raise ValueError("a 'payment' case has no account score, so it cannot name a risk_source")
 
         seen_ids: set[str] = set()
         for complaint in self.complaints:

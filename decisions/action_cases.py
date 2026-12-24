@@ -381,7 +381,7 @@ async def build_account_case(
         4. Read the latest non-NULL balance at or before decided_at (R10). Missing skips "no_balance".
         5. Read the fraud complaint labels arriving strictly before decided_at (R11) and turn each into a
            ComplaintRef with its disputed sum.
-        6. Return the ActionCase with the R13 decision minute.
+        6. Return the ActionCase with the R13 decision minute and with the source and moment of the score.
 
     Returns:
         An ActionCase, or a CaseSkipped with the matching reason.
@@ -429,6 +429,8 @@ async def build_account_case(
         payment_amount_paise=None,
         complaints=tuple(complaints),
         decided_at_minute=_decided_at_minute(decided_at),
+        risk_source=risk.source,
+        risk_scored_at=risk.moment,
     )
 
 
