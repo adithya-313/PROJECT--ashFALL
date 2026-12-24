@@ -149,18 +149,24 @@ class StoredLedger:
             that bank knows it from its own trace of the same complaint: the victim sent the disputed payments. For
             any other bank the answer is empty.
         """
-        rows = await self.connection.fetch(
+        disputed = await self.connection.fetch(
             """
-            SELECT DISTINCT t.account_id
-            FROM traces c
-            CROSS JOIN LATERAL jsonb_array_elements(c.seeds) AS seed
-            JOIN transactions t
-              ON t.bank_id = c.bank_id AND t.payment_id = seed->>'payment_id' AND t.side = 'debit'
-            WHERE c.bank_id = $1 AND c.complaint_id = $2 AND c.origin = 'complaint'
-              AND starts_with(t.payment_id, $3)
+            SELECT DISTINCT seed->>'payment_id' AS payment_id
+            FROM traces, jsonb_array_elements(seeds) AS seed
+            WHERE bank_id = $1 AND complaint_id = $2 AND origin = 'complaint'
             """,
             self.bank_id,
             complaint_id,
+        )
+        # Asked separately on purpose. In one query Postgres cannot know how few payments a complaint names, and it
+        # reads the whole payment table instead of looking them up.
+        rows = await self.connection.fetch(
+            """
+            SELECT DISTINCT account_id FROM transactions
+            WHERE bank_id = $1 AND payment_id = ANY($2::text[]) AND side = 'debit' AND starts_with(payment_id, $3)
+            """,
+            self.bank_id,
+            [row["payment_id"] for row in disputed],
             self.run_prefix,
         )
         return frozenset(row["account_id"] for row in rows)
