@@ -20,12 +20,11 @@ from api.v1.bank_service import (
     compute_decision_features,
     get_bank_mode,
     record_account_event,
-    record_complaint,
     record_decision,
     record_transaction,
     record_withdrawal,
-    request_trace,
     run_idempotent_operation,
+    store_complaint,
 )
 from api.v1.decision_scoring import DECISION_SCORING_MODES, decide_for_transaction
 from api.v1.errors import ApiError
@@ -332,10 +331,7 @@ async def post_complaint(request: Request) -> ORJSONResponse:
     complaint = parse_body(ctx, ComplaintRequest)
 
     async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
-        answer = await record_complaint(connection, ctx.bank_id, complaint)
-        if config.money_tracer_enabled:
-            await request_trace(connection, ctx.bank_id, complaint)
-        return answer
+        return await store_complaint(connection, ctx.bank_id, complaint, trace=config.money_tracer_enabled)
 
     return await run_idempotent_post(request, ctx, handler)
 
