@@ -30,6 +30,7 @@ from decisions.trace_store import StoredTrace, bank_session, load_trace, start_t
 from evaluation.ledger_in_memory import LedgerBook
 from features.payee_risk_store import write_payee_risk
 from nationalsim.hold_desk import Latency
+from showcase.isolation import check_schema_name_is_ours
 
 __all__ = [
     "BANKS",
@@ -130,6 +131,19 @@ class Banks:
         costs = load_decision_costs()
         self.desk = TraceDesk(redis_client, line, costs, costs_file_sha256(DEFAULT_COSTS_PATH), self.policy.hold_rule)
 
+    async def clear(self) -> None:
+        """
+        Empties the tables a check fills, so every check starts with three empty banks. Refused outside a throwaway
+        schema of the showcase: this must never reach real rows.
+        """
+        schema = await self.owner.fetchval("SELECT current_schema()")
+        check_schema_name_is_ours(schema)
+        await self.owner.execute(
+            "TRUNCATE transactions, bank_withdrawals, bank_account_events, traces, trace_holds, national_outbox, "
+            "decisions CASCADE"
+        )
+        self.redis.flushall()
+
     async def load(self, book: LedgerBook, scores: dict[str, float]) -> None:
         """Stores a bank's rows, opens the scored accounts and gives them their score of the day before."""
         await store_book(self.owner, book)
@@ -192,8 +206,10 @@ class KilledConnection:
         self.connection, self.owner, self.count = connection, owner, count
 
     def __getattr__(self, name: str) -> Callable[..., Any]:
-        """Wraps the query methods the tracer uses."""
-        method = getattr(self.connection, name)
+        """Wraps the query methods; everything else, such as transaction(), is passed through."""
+        method: Callable[..., Any] = getattr(self.connection, name)
+        if name not in ("execute", "fetch", "fetchrow", "fetchval"):
+            return method
 
         async def call(*args: Any) -> Any:
             """Kills the backend for real, so the error is the one asyncpg gives when a database goes away."""

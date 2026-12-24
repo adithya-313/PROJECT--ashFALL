@@ -14,10 +14,10 @@ import pytest
 
 from decisions.money_trace import TracePolicy
 from decisions.trace_actions import TraceDesk
-from decisions.trace_store import StoredTrace
+from decisions.trace_store import StoredTrace, run_trace
 from decisions.trace_worker import trace_loop
 from evaluation.ledger_in_memory import LedgerBook
-from showcase.level_23_banks import BANKS, COMPLAINT, START, THEFT, Banks, ref
+from showcase.level_23_banks import BANKS, COMPLAINT, START, THEFT, Banks, fragile_session, ref
 from tests.integration.conftest import get_test_database_url
 
 pytestmark = pytest.mark.anyio
@@ -318,3 +318,28 @@ async def test_money_sent_back_and_forth_between_two_banks_ends(banks: Banks) ->
     trace = await banks.trace(last[1], last[0])
     assert trace.result is not None
     assert trace.result["stopped"]["not_followed"]["fifo_paise"] == 500_000
+
+
+async def test_lost_connections_do_not_use_up_the_pool(isolated_schema) -> None:
+    """
+    With a single place in the pool, the connection is ended before every query in turn. Each lost connection must
+    give its place back, and each loss must leave the trace to be resumed, never failed.
+    """
+    owner, schema = isolated_schema
+    async with asyncpg.create_pool(
+        get_test_database_url(), min_size=1, max_size=1, server_settings={"search_path": schema}
+    ) as pool:
+        banks = Banks(owner, pool, fakeredis.FakeRedis(), POLICY)
+        await sita(banks)
+        trace_id = await banks.complain("bank_1", 60)
+        for allowed in range(1, 100):
+            session, left = fragile_session(banks, "bank_1", allowed)
+            state = await asyncio.wait_for(run_trace(session, "bank_1", trace_id, POLICY, banks.desk.follow_up), 10)
+            if left[0] > 0:
+                break
+            assert state == "interrupted", allowed
+    assert state == "complete"
+    assert allowed > 10
+    holds = await owner.fetchval("SELECT count(*) FROM trace_holds")
+    liens = await owner.fetchval("SELECT count(*) FROM actions")
+    assert (holds, liens) == (1, 2)

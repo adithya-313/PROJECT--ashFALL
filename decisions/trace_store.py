@@ -63,10 +63,12 @@ COMPLETE: str = "complete"
 FAILED: str = "failed"
 UNFINISHED: tuple[str, ...] = (RUNNING, INTERRUPTED)
 
-#: What asyncpg and the network raise when a connection is lost, as opposed to a wrong query.
+#: What asyncpg and the network raise when a connection is lost, as opposed to a wrong query. InternalClientError is
+#: what asyncpg raises when the connection ends in the moment a query starts.
 CONNECTION_ERRORS: tuple[type[Exception], ...] = (
     asyncpg.PostgresConnectionError,
     asyncpg.InterfaceError,
+    asyncpg.InternalClientError,
     asyncpg.AdminShutdownError,
     OSError,
     asyncio.TimeoutError,
