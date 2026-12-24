@@ -31,8 +31,9 @@ LEVEL_END_REFS: dict[int, str] = {
     22: "0cc05d4eb679a8a881ddf7734ab1b31e7b1cd75c",
 }
 ARCHITECT_LINE = (
-    "Account-level risk is not live: Level 19's task 'streaming recomputation of account risk' was not built; "
-    "Level 21's preflight decides where it is built, because the action chooser needs account risk."
+    "Account-level risk was not live at the end of this level: Level 19's task 'streaming recomputation of account "
+    "risk' was left open. It was built in Level 23c (amendment A-079), behind LIVE_ACCOUNT_RISK_ENABLED, which is off "
+    "by default."
 )
 
 #: Decisions and limits a later reader cannot see from the code alone, one bullet per line.
@@ -91,8 +92,30 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "The baseline and the tracer are compared on the victim's own money. The baseline also holds other money on the "
         "account; that share is stored beside it (one_hop_any_money_share). This distinction was made after a first look "
         "at 10 test worlds, because two victims were counted for the same rupee.",
-        "Not built: a crypto exchange in the world (23-1) and live account risk, without which a live trace proposes no "
-        "liens (23-2).",
+        "Live account risk (part 23c, A-079, closes 23-2): with LIVE_ACCOUNT_RISK_ENABLED=true the live bank "
+        "pipeline scores an account again once the watermark has passed its new events. Set the switch for the "
+        "pipeline and for the API. It is off by default; an account without a day-close score is then skipped as "
+        "no_prior_day_score, as before.",
+        "Only liens and cases read live scores (features/live_risk_store.py). Payment decisions keep reading day-close "
+        "scores, because the payment model was trained on daily snapshots.",
+        "Why it exists, SIMULATED, measured on 120 test worlds before it was built: 498 mule accounts had a first "
+        "complaint. 50 of them had no score at that moment, and 117 more had a score from before the disputed payment. "
+        "Of the 448 with a score, the share that reaches the lien cutoff at Rs 5,000 / 20,000 / 1,00,000 was 79.5 / "
+        "89.5 / 91.8 percent for persons (390) and 87.9 / 98.3 / 100 percent for shops (58). These were daily scores; "
+        "live ones have not been measured on the test worlds.",
+        "Limits of live account risk: on a quiet topic the watermark stands still, so an account waits for the next "
+        "message; a complaint that arrives before the score is skipped once and not tried again; opening an account "
+        "counts as an event, so a new account has a live score before its first payment.",
+        "The part 23c showcase (reports/showcase/level_23/part_c/evidence.json) runs on the replay engine with the "
+        "world's clock and needs Triton and Kafka for its full run. Its world, seed 544, was chosen because it leads "
+        "to a lien: of 25 similar complaints in the search, 12 did.",
+        "Decision latency on the author's laptop (python -m benchmarks.live_risk_latency, median of three p99 values): "
+        "70.6 ms per decision and 32.6 ms for features alone; 87.5 ms and 41.1 ms while live scoring ran on the same "
+        "Postgres, Redis and Triton. The limits are 100 and 50 ms. One of the three runs without live scoring reached "
+        "100.4 ms; the pre-registered verdict is the median. Live scoring needed about 4.5 seconds for a round "
+        "of 128 accounts, about 21 accounts a second.",
+        "Open: a crypto exchange in the world (23-1), and the pollers' watermark moves past unread rows when more than "
+        "one batch is waiting (23-3).",
         "Screens (part 23u): the trace list with the recovery chart, one trace as a picture (React Flow), and the same "
         "picture on the case page. They follow a mockup drawn before they were built. A bank's screen shows other "
         "banks only as a box with the answer to its hold request; the reader switches the bank to go on.",
@@ -111,11 +134,15 @@ LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {
     ),
     23: (
         "py -3.12 -m showcase --level 23",
+        "py -3.12 -m showcase --level 23 --part c",
         "py -3.12 -m showcase --level 23 --part u",
         "py -3.12 -m evaluation.tracing_time --computer \"author's laptop\" --out reports/level_23/tracing_time.json",
         "py -3.12 -m pytest -q -p no:cacheprovider tests/integration/test_money_traces.py "
         "tests/integration/test_trace_actions.py tests/integration/test_console_traces.py",
         "py -3.12 -m pytest -q -p no:cacheprovider tests/unit/decisions/test_money_trace.py",
+        "py -3.12 -m pytest -q -p no:cacheprovider tests/integration/test_live_account_risk.py "
+        "tests/integration/test_live_score_equals_day_close.py tests/unit/test_live_risk_store.py "
+        "tests/unit/test_level_23_c.py",
     ),
 }
 

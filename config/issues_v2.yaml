@@ -1194,9 +1194,19 @@ issues:
   23-2:
     title: "A running system proposes no liens yet, because accounts have no live risk score"
     origin: revision_2
-    status: partial
+    status: built
     levels: [19, 23]
-    parts: [23b]
+    parts: [23b, 23c]
+    # The complaint in the middle of the day, with the switch on and off, is reports/showcase/level_23/part_c/evidence.json.
     evidence:
-      - {kind: test, file: tests/integration/test_trace_actions.py, name: test_money_that_is_there_but_cannot_be_judged_is_missed_with_the_reason}
-    later_work: ["Level 19: streaming recomputation of account risk was never built. Until it is, a live trace still follows the money and asks other banks for holds, and records no_prior_day_score instead of a lien."]
+      - {kind: test, file: tests/integration/test_trace_actions.py, name: test_an_account_scored_only_today_is_held_when_live_scores_count}
+      - {kind: test, file: tests/integration/test_live_score_equals_day_close.py, name: test_a_live_score_equals_the_day_close_score}
+      - {kind: test, file: tests/unit/test_level_23_c.py, name: test_evidence_is_judged_again_and_refused_when_the_code_changed}
+    later_work: []
+  23-3:
+    title: "A poller moves its watermark forward although rows are still waiting, when more than one batch is due"
+    origin: revision_2
+    status: planned
+    levels: [15, 23]
+    parts: []
+    later_work: ["Level 23: part 23d, a full batch must not move the watermark. Until then a score or a payment decision made during a backlog can miss facts the watermark says were read (features/account_stream.py, features/account_labels.py)."]
