@@ -1,0 +1,23 @@
+# The gang of the Level 23 part c showcase. It is the Level 12 complaint fixture
+# (showcase/fixtures/level_12/gang_complaints.yaml), made smaller for a world of 20 people in the same way as
+# tests/integration/test_replay_labels_snapshots.py does it: one receiving mule instead of two.
+#
+# TERM: receiving mule = a mule account the victims pay.
+
+gang:
+  gang_id: gang_complaints
+  strength: 1
+  family: fast_pass_through
+  budget:
+    money_paise: 50000000
+    time_minutes: 500000
+    max_risk: 0.99
+  start_minute: 1440
+  steps:
+    - block: acquire
+      params:
+        count: 6
+    - block: scam
+      params:
+        receiving_mules: 1
+        victims_per_receiving_mule: 12
