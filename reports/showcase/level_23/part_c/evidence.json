@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-24T19:10:19+00:00",
+  "recorded_at": "2026-12-24T22:07:33+00:00",
   "recorded_on": "Windows-11-10.0.26300-SP0",
   "simulated": true,
   "checks": {
@@ -9,7 +9,7 @@
       "numbers": {
         "live_scores": true,
         "complaint": {
-          "complaint_id": "9f8e7588013023b5-L000001",
+          "complaint_id": "b315f0dd56ec053b-L000001",
           "victim_bank": "bank_1",
           "accused_bank": "bank_0",
           "accused_account": "acc_person_000000",
@@ -49,6 +49,8 @@
             "lien_on_disputed_amount"
           ]
         ],
+        "risk_source": "live",
+        "risk_scored_at": "2026-09-02T12:51:00+05:30",
         "hours_before_day_close": 9.1
       }
     },
@@ -58,7 +60,7 @@
       "numbers": {
         "live_scores": false,
         "complaint": {
-          "complaint_id": "9f8e7588013023b5-L000001",
+          "complaint_id": "b315f0dd56ec053b-L000001",
           "victim_bank": "bank_1",
           "accused_bank": "bank_0",
           "accused_account": "acc_person_000000",
@@ -88,18 +90,22 @@
           "skip_reason": "no_prior_day_score",
           "traced_paise": 2802370
         },
-        "queue": []
+        "queue": [],
+        "risk_source": null,
+        "risk_scored_at": null
       }
     }
   },
   "inputs_sha256": {
-    "showcase/level_23_c.py": "5b80c4fff132cb321cf69707fba6012099dcfadbf930e8644e592e3f85dd0658",
-    "showcase/level_23_live_day.py": "1943954ac8bdf8cb5bda31dce89f8549837baf2c7b16f55b957ad2a9c530d07b",
+    "showcase/level_23_c.py": "527effb0d7a877a1a3109285100d2e6da1bbe7954ad2c93e36f7bc970d3ae359",
+    "showcase/level_23_live_day.py": "e702eb042d2a097a9fb267fe737d04522858448565e7c098831b6cf02d684eaf",
     "showcase/fixtures/level_23/gang_same_day_complaint.yaml": "bd4f33cff13050aa90c5121d311114dadca5be786036aa72e2a77b5d3096b402",
+    "replay/engine_day.py": "5d9f8166569d2b0266713f4fe8a8eca5d7860c16c9eba1d4ea57ecd93025038b",
+    "api/v1/bank_service.py": "fc3730b7d875545ec34af372b657f01b6aec640539b3934395e439ce3d06f1f4",
     "features/live_account_risk.py": "a31fb922aba3c968b0e8b0470efb93cbb522d8d8c106c3b248136c4ea8ba443a",
-    "features/live_risk_store.py": "24165b47e9854c89e7e1c912acbd33b623e098ed79aff6dcdce20958018d2105",
+    "features/live_risk_store.py": "8c529522fd86154d36fdee92ef9ab4d670008f768b2cb9fa6625110db6799a52",
     "features/day_close.py": "04edadaf55e058a38dc8b6080e5bbe74b3414c5a5b1fa73503280e8b31d12a20",
-    "decisions/action_cases.py": "44c50c2876a69050573767807a27f80d8ce7a4a1dd1b05843a34836c01120c55",
+    "decisions/action_cases.py": "715675cf1017e0ca38cd4a270311d459e6b3d18ee95d4ff7f4a826b4ec771040",
     "decisions/trace_actions.py": "1117e9b5e89fb815f2f466887c4839b4f0b8709583400d8b631067b4185b6ca1"
   }
 }
