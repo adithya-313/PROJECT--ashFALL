@@ -189,6 +189,27 @@ class RecoveryPolicy(ConsoleModel):
     min_followed_paise: int
 
 
+class RecoveryWorldSums(ConsoleModel):
+    """The sums of one world at one delay, in paise."""
+
+    delay_minutes: int
+    stolen: int
+    one_hop_held: int
+    one_hop_own: int
+    tracer_held: int
+    cash_out: int
+    shop: int
+    refunded: int
+
+
+class RecoveryWorld(ConsoleModel):
+    """One world kept with its own sums, so the Level 23 showcase can run it again and compare."""
+
+    world_id: str
+    complaints: int
+    sums: list[RecoveryWorldSums]
+
+
 class RecoveryCurve(ConsoleModel):
     """The committed result of evaluation/recovery_curve.py, exactly as stored. Every number is SIMULATED."""
 
@@ -199,4 +220,5 @@ class RecoveryCurve(ConsoleModel):
     complaints: int
     complaints_too_late_in_the_world: int
     policy: RecoveryPolicy
+    first_worlds: list[RecoveryWorld]
     points: list[RecoveryPoint]

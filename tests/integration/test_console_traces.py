@@ -101,8 +101,9 @@ async def test_the_page_equals_the_stored_trace(env: dict[str, Any]) -> None:  #
     assert held["mule-1"]["case_id"] is not None
 
     # bank_2 could hold 10,000 of the 15,000 rupees; 5,000 were withdrawn at an ATM.
-    assert [(hold["to_bank_id"], hold["status"], hold["requested_paise"], hold["held_paise"]) for hold in body["holds"]] \
-        == [("bank_2", "applied", 1_500_000, 1_000_000)]
+    (hold,) = body["holds"]
+    assert (hold["to_bank_id"], hold["status"]) == ("bank_2", "applied")
+    assert (hold["requested_paise"], hold["held_paise"]) == (1_500_000, 1_000_000)
     assert body["held_elsewhere_paise"] == 1_000_000
     assert body["answer"] == "applied"
 

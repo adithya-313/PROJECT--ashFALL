@@ -1247,6 +1247,8 @@ export interface components {
             complaints: number;
             /** Complaints Too Late In The World */
             complaints_too_late_in_the_world: number;
+            /** First Worlds */
+            first_worlds: components["schemas"]["RecoveryWorld"][];
             /** Points */
             points: components["schemas"]["RecoveryPoint"][];
             policy: components["schemas"]["RecoveryPolicy"];
@@ -1316,6 +1318,40 @@ export interface components {
             max_hops: number;
             /** Min Followed Paise */
             min_followed_paise: number;
+        };
+        /**
+         * RecoveryWorld
+         * @description One world kept with its own sums, so the Level 23 showcase can run it again and compare.
+         */
+        RecoveryWorld: {
+            /** Complaints */
+            complaints: number;
+            /** Sums */
+            sums: components["schemas"]["RecoveryWorldSums"][];
+            /** World Id */
+            world_id: string;
+        };
+        /**
+         * RecoveryWorldSums
+         * @description The sums of one world at one delay, in paise.
+         */
+        RecoveryWorldSums: {
+            /** Cash Out */
+            cash_out: number;
+            /** Delay Minutes */
+            delay_minutes: number;
+            /** One Hop Held */
+            one_hop_held: number;
+            /** One Hop Own */
+            one_hop_own: number;
+            /** Refunded */
+            refunded: number;
+            /** Shop */
+            shop: number;
+            /** Stolen */
+            stolen: number;
+            /** Tracer Held */
+            tracer_held: number;
         };
         /**
          * ShadowLogItem

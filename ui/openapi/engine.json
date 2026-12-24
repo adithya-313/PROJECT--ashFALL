@@ -2090,6 +2090,13 @@
             "title": "Complaints Too Late In The World",
             "type": "integer"
           },
+          "first_worlds": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryWorld"
+            },
+            "title": "First Worlds",
+            "type": "array"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/RecoveryPoint"
@@ -2126,6 +2133,7 @@
           "complaints",
           "complaints_too_late_in_the_world",
           "policy",
+          "first_worlds",
           "points"
         ],
         "title": "RecoveryCurve",
@@ -2257,6 +2265,84 @@
           "min_followed_paise"
         ],
         "title": "RecoveryPolicy",
+        "type": "object"
+      },
+      "RecoveryWorld": {
+        "additionalProperties": false,
+        "description": "One world kept with its own sums, so the Level 23 showcase can run it again and compare.",
+        "properties": {
+          "complaints": {
+            "title": "Complaints",
+            "type": "integer"
+          },
+          "sums": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryWorldSums"
+            },
+            "title": "Sums",
+            "type": "array"
+          },
+          "world_id": {
+            "title": "World Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "world_id",
+          "complaints",
+          "sums"
+        ],
+        "title": "RecoveryWorld",
+        "type": "object"
+      },
+      "RecoveryWorldSums": {
+        "additionalProperties": false,
+        "description": "The sums of one world at one delay, in paise.",
+        "properties": {
+          "cash_out": {
+            "title": "Cash Out",
+            "type": "integer"
+          },
+          "delay_minutes": {
+            "title": "Delay Minutes",
+            "type": "integer"
+          },
+          "one_hop_held": {
+            "title": "One Hop Held",
+            "type": "integer"
+          },
+          "one_hop_own": {
+            "title": "One Hop Own",
+            "type": "integer"
+          },
+          "refunded": {
+            "title": "Refunded",
+            "type": "integer"
+          },
+          "shop": {
+            "title": "Shop",
+            "type": "integer"
+          },
+          "stolen": {
+            "title": "Stolen",
+            "type": "integer"
+          },
+          "tracer_held": {
+            "title": "Tracer Held",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "delay_minutes",
+          "stolen",
+          "one_hop_held",
+          "one_hop_own",
+          "tracer_held",
+          "cash_out",
+          "shop",
+          "refunded"
+        ],
+        "title": "RecoveryWorldSums",
         "type": "object"
       },
       "ShadowLogItem": {

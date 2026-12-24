@@ -11,6 +11,326 @@
     "max_accounts": 500,
     "min_followed_paise": 100
   },
+  "first_worlds": [
+    {
+      "world_id": "test-b01-0000",
+      "complaints": 7,
+      "sums": [
+        {
+          "delay_minutes": 0,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 30,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 60,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 180,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 360,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 720,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 1440,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 4320,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 10080,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 21600,
+          "stolen": 13738355,
+          "one_hop_held": 2975092,
+          "one_hop_own": 2975092,
+          "tracer_held": 2975092,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        }
+      ]
+    },
+    {
+      "world_id": "test-b01-0001",
+      "complaints": 3,
+      "sums": [
+        {
+          "delay_minutes": 0,
+          "stolen": 8774985,
+          "one_hop_held": 3564184,
+          "one_hop_own": 3564184,
+          "tracer_held": 3564184,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 30,
+          "stolen": 8774985,
+          "one_hop_held": 3564184,
+          "one_hop_own": 3564184,
+          "tracer_held": 3564184,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 60,
+          "stolen": 8774985,
+          "one_hop_held": 3564184,
+          "one_hop_own": 3564184,
+          "tracer_held": 3564184,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 180,
+          "stolen": 8774985,
+          "one_hop_held": 3564184,
+          "one_hop_own": 3564184,
+          "tracer_held": 3564184,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 360,
+          "stolen": 8774985,
+          "one_hop_held": 3492203,
+          "one_hop_own": 3492203,
+          "tracer_held": 3492203,
+          "cash_out": 0,
+          "shop": 71981,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 720,
+          "stolen": 8774985,
+          "one_hop_held": 3492203,
+          "one_hop_own": 3492203,
+          "tracer_held": 3492203,
+          "cash_out": 0,
+          "shop": 71981,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 1440,
+          "stolen": 8774985,
+          "one_hop_held": 3492203,
+          "one_hop_own": 3492203,
+          "tracer_held": 3492203,
+          "cash_out": 0,
+          "shop": 71981,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 4320,
+          "stolen": 8774985,
+          "one_hop_held": 3492203,
+          "one_hop_own": 3492203,
+          "tracer_held": 3492203,
+          "cash_out": 0,
+          "shop": 71981,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 10080,
+          "stolen": 8774985,
+          "one_hop_held": 3422392,
+          "one_hop_own": 3422392,
+          "tracer_held": 3427008,
+          "cash_out": 0,
+          "shop": 137176,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 21600,
+          "stolen": 8774985,
+          "one_hop_held": 3354743,
+          "one_hop_own": 3354743,
+          "tracer_held": 3359359,
+          "cash_out": 0,
+          "shop": 201321,
+          "refunded": 0
+        }
+      ]
+    },
+    {
+      "world_id": "test-b01-0002",
+      "complaints": 3,
+      "sums": [
+        {
+          "delay_minutes": 0,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 30,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 60,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 180,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 360,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 720,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 1440,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 4320,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 10080,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 5969356,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        },
+        {
+          "delay_minutes": 21600,
+          "stolen": 7825853,
+          "one_hop_held": 5969356,
+          "one_hop_own": 3931979,
+          "tracer_held": 5969356,
+          "cash_out": 0,
+          "shop": 0,
+          "refunded": 0
+        }
+      ]
+    }
+  ],
   "points": [
     {
       "delay_minutes": 0,

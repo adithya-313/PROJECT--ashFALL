@@ -89,6 +89,8 @@ RECOVERY_SALT: int = 23005
 TEST_BLOCKS: tuple[int, ...] = (1, 2, 3)
 SAMPLER_SEED: int = 1
 PRESET: str = "small"
+#: How many worlds keep their own sums in the result, so a showcase can run them again and compare to the paisa.
+WORLDS_KEPT: int = 3
 
 
 @dataclass(frozen=True)
@@ -433,14 +435,19 @@ async def run(worlds: int | None = None) -> dict[str, Any]:
     specs = plan_blocks({"test": list(TEST_BLOCKS)}, SAMPLER_SEED, sampler, ranges)["test"][:worlds]
     by_delay: dict[int, list[tuple[WorldPoint, float]]] = {delay: [] for delay in DELAYS_MINUTES}
     complaints = left_out = 0
+    first_worlds: list[dict[str, Any]] = []
     for spec in specs:
         output = run_sampled_world(spec, PRESET, None, sampler, "level-23-recovery")
         cases, too_late_in_world, returned_share = cases_of_world(output, spec.seed, policy.max_hops)
         complaints += len(cases)
         left_out += too_late_in_world
+        points = await measure_world(cases, policy)
         if cases:
-            for delay, point in (await measure_world(cases, policy)).items():
+            for delay, point in points.items():
                 by_delay[delay].append((point, returned_share))
+        if len(first_worlds) < WORLDS_KEPT:
+            sums = [{"delay_minutes": delay, **asdict(point)} for delay, point in points.items()]
+            first_worlds.append({"world_id": spec.world_id, "complaints": len(cases), "sums": sums})
     rng = np.random.default_rng(RECOVERY_SALT)
     return {
         "simulated": True,
@@ -450,6 +457,7 @@ async def run(worlds: int | None = None) -> dict[str, Any]:
         "complaints": complaints,
         "complaints_too_late_in_the_world": left_out,
         "policy": asdict(policy),
+        "first_worlds": first_worlds,
         "points": [curve_point(delay, sums, rng) for delay, sums in by_delay.items()],
     }
 
