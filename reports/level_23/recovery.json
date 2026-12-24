@@ -1,0 +1,326 @@
+{
+  "simulated": true,
+  "split": "test",
+  "worlds": 120,
+  "worlds_with_complaints": 118,
+  "complaints": 744,
+  "complaints_too_late_in_the_world": 4,
+  "policy": {
+    "hold_rule": "fifo",
+    "max_hops": 10,
+    "max_accounts": 500,
+    "min_followed_paise": 100
+  },
+  "points": [
+    {
+      "delay_minutes": 0,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1742999488,
+        "held_share": 0.7573,
+        "held_share_95": [
+          0.7192,
+          0.7973
+        ],
+        "returned_share": 0.4048
+      },
+      "tracer": {
+        "held_paise": 1763376652,
+        "held_share": 0.7661,
+        "held_share_95": [
+          0.729,
+          0.8053
+        ],
+        "returned_share": 0.4102
+      },
+      "gain": 0.0089,
+      "gain_95": [
+        -0.0003,
+        0.0183
+      ],
+      "one_hop_any_money_share": 0.7744,
+      "gone_as_cash_share": 0.0001,
+      "gone_as_goods_share": 0.011,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 30,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1714344855,
+        "held_share": 0.7448,
+        "held_share_95": [
+          0.7046,
+          0.7839
+        ],
+        "returned_share": 0.3977
+      },
+      "tracer": {
+        "held_paise": 1732263272,
+        "held_share": 0.7526,
+        "held_share_95": [
+          0.713,
+          0.7904
+        ],
+        "returned_share": 0.4021
+      },
+      "gain": 0.0078,
+      "gain_95": [
+        -0.001,
+        0.0172
+      ],
+      "one_hop_any_money_share": 0.7705,
+      "gone_as_cash_share": 0.0001,
+      "gone_as_goods_share": 0.0168,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 60,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1705181338,
+        "held_share": 0.7408,
+        "held_share_95": [
+          0.7004,
+          0.7787
+        ],
+        "returned_share": 0.3957
+      },
+      "tracer": {
+        "held_paise": 1722828100,
+        "held_share": 0.7485,
+        "held_share_95": [
+          0.708,
+          0.786
+        ],
+        "returned_share": 0.4001
+      },
+      "gain": 0.0077,
+      "gain_95": [
+        -0.0005,
+        0.0167
+      ],
+      "one_hop_any_money_share": 0.7687,
+      "gone_as_cash_share": 0.0001,
+      "gone_as_goods_share": 0.0191,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 180,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1696302158,
+        "held_share": 0.737,
+        "held_share_95": [
+          0.6975,
+          0.7738
+        ],
+        "returned_share": 0.3938
+      },
+      "tracer": {
+        "held_paise": 1717688832,
+        "held_share": 0.7463,
+        "held_share_95": [
+          0.7074,
+          0.7824
+        ],
+        "returned_share": 0.3989
+      },
+      "gain": 0.0093,
+      "gain_95": [
+        0.0006,
+        0.0195
+      ],
+      "one_hop_any_money_share": 0.7656,
+      "gone_as_cash_share": 0.0001,
+      "gone_as_goods_share": 0.0204,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 360,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1686356722,
+        "held_share": 0.7327,
+        "held_share_95": [
+          0.6935,
+          0.7721
+        ],
+        "returned_share": 0.3912
+      },
+      "tracer": {
+        "held_paise": 1703624273,
+        "held_share": 0.7402,
+        "held_share_95": [
+          0.7021,
+          0.7789
+        ],
+        "returned_share": 0.3953
+      },
+      "gain": 0.0075,
+      "gain_95": [
+        -0.0012,
+        0.0164
+      ],
+      "one_hop_any_money_share": 0.7643,
+      "gone_as_cash_share": 0.0001,
+      "gone_as_goods_share": 0.0248,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 720,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1632128145,
+        "held_share": 0.7091,
+        "held_share_95": [
+          0.6711,
+          0.7483
+        ],
+        "returned_share": 0.3783
+      },
+      "tracer": {
+        "held_paise": 1669649737,
+        "held_share": 0.7254,
+        "held_share_95": [
+          0.6884,
+          0.763
+        ],
+        "returned_share": 0.3871
+      },
+      "gain": 0.0163,
+      "gain_95": [
+        0.0056,
+        0.0273
+      ],
+      "one_hop_any_money_share": 0.7554,
+      "gone_as_cash_share": 0.0011,
+      "gone_as_goods_share": 0.0271,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 1440,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1527605350,
+        "held_share": 0.6637,
+        "held_share_95": [
+          0.6243,
+          0.7022
+        ],
+        "returned_share": 0.3543
+      },
+      "tracer": {
+        "held_paise": 1619297582,
+        "held_share": 0.7035,
+        "held_share_95": [
+          0.664,
+          0.7446
+        ],
+        "returned_share": 0.3758
+      },
+      "gain": 0.0398,
+      "gain_95": [
+        0.0183,
+        0.0641
+      ],
+      "one_hop_any_money_share": 0.7324,
+      "gone_as_cash_share": 0.0015,
+      "gone_as_goods_share": 0.0417,
+      "refunded_share": 0.0026
+    },
+    {
+      "delay_minutes": 4320,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 1193937170,
+        "held_share": 0.5187,
+        "held_share_95": [
+          0.4813,
+          0.5582
+        ],
+        "returned_share": 0.2741
+      },
+      "tracer": {
+        "held_paise": 1462956753,
+        "held_share": 0.6356,
+        "held_share_95": [
+          0.6005,
+          0.6725
+        ],
+        "returned_share": 0.3379
+      },
+      "gain": 0.1169,
+      "gain_95": [
+        0.0834,
+        0.1515
+      ],
+      "one_hop_any_money_share": 0.6578,
+      "gone_as_cash_share": 0.0023,
+      "gone_as_goods_share": 0.0875,
+      "refunded_share": 0.0042
+    },
+    {
+      "delay_minutes": 10080,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 880962635,
+        "held_share": 0.3827,
+        "held_share_95": [
+          0.346,
+          0.4223
+        ],
+        "returned_share": 0.2019
+      },
+      "tracer": {
+        "held_paise": 1336625774,
+        "held_share": 0.5807,
+        "held_share_95": [
+          0.5404,
+          0.6244
+        ],
+        "returned_share": 0.309
+      },
+      "gain": 0.198,
+      "gain_95": [
+        0.16,
+        0.2405
+      ],
+      "one_hop_any_money_share": 0.6056,
+      "gone_as_cash_share": 0.0063,
+      "gone_as_goods_share": 0.1417,
+      "refunded_share": 0.0042
+    },
+    {
+      "delay_minutes": 21600,
+      "stolen_paise": 2301679074,
+      "one_hop": {
+        "held_paise": 701639529,
+        "held_share": 0.3048,
+        "held_share_95": [
+          0.2709,
+          0.3436
+        ],
+        "returned_share": 0.1618
+      },
+      "tracer": {
+        "held_paise": 1284761512,
+        "held_share": 0.5582,
+        "held_share_95": [
+          0.5204,
+          0.6004
+        ],
+        "returned_share": 0.2968
+      },
+      "gain": 0.2533,
+      "gain_95": [
+        0.2098,
+        0.2964
+      ],
+      "one_hop_any_money_share": 0.5793,
+      "gone_as_cash_share": 0.0079,
+      "gone_as_goods_share": 0.1778,
+      "refunded_share": 0.0042
+    }
+  ]
+}
