@@ -1,0 +1,300 @@
+{
+  "recorded_at": "2026-12-24T05:19:41+00:00",
+  "recorded_on": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "simulated": true,
+  "checks": {
+    "23u-1": {
+      "status": "PASS",
+      "key_number": "3 banks, 8 boxes, hold answers: applied and too late",
+      "numbers": {
+        "second": [
+          [
+            "source",
+            "bank_0",
+            "Asked for a hold"
+          ],
+          [
+            "account",
+            "mule-1",
+            "₹12,000 still here",
+            "Held ₹12,000"
+          ],
+          [
+            "account",
+            "mule-2",
+            "₹14,000 still here",
+            "Held ₹14,000"
+          ],
+          [
+            "account",
+            "mule-4",
+            "Nothing left here"
+          ],
+          [
+            "shop",
+            "Genuine shop",
+            "The trace stops here",
+            "Left alone"
+          ],
+          [
+            "other_bank",
+            "bank_2",
+            "Continues at this bank",
+            "Too late"
+          ],
+          [
+            "cash_out",
+            "Cash withdrawal",
+            "Left the banks",
+            "Not recoverable"
+          ],
+          [
+            "other_bank",
+            "bank_2",
+            "Continues at this bank",
+            "Held ₹7,000"
+          ]
+        ],
+        "options": [
+          "No action₹14,400.00Lien on disputed amountChosen, lowest expected harm₹3,112.50"
+        ],
+        "hold": [
+          "Too late, the money had leftAsked for₹5,000.00Held₹0.00Asked at10 Sept 2026, 11:00 ISTAnswered at10 Sept 2026, 11:00 IST"
+        ],
+        "third": [
+          "L000001Asked by bank_1Finished₹11,000.00₹7,000.001010 Sept 2026, 11:00 IST",
+          "L000001Asked by bank_1Finished₹5,000.00₹0.001010 Sept 2026, 11:00 IST"
+        ],
+        "chart": [
+          "at once: 75.7% held, 95% range 71.9% to 79.7%",
+          "30 min: 74.5% held, 95% range 70.5% to 78.4%",
+          "1 h: 74.1% held, 95% range 70.0% to 77.9%",
+          "3 h: 73.7% held, 95% range 69.8% to 77.4%",
+          "6 h: 73.3% held, 95% range 69.3% to 77.2%",
+          "12 h: 70.9% held, 95% range 67.1% to 74.8%",
+          "1 day: 66.4% held, 95% range 62.4% to 70.2%",
+          "3 days: 51.9% held, 95% range 48.1% to 55.8%",
+          "7 days: 38.3% held, 95% range 34.6% to 42.2%",
+          "15 days: 30.5% held, 95% range 27.1% to 34.4%",
+          "at once: 76.6% held, 95% range 72.9% to 80.5%",
+          "30 min: 75.3% held, 95% range 71.3% to 79.0%",
+          "1 h: 74.9% held, 95% range 70.8% to 78.6%",
+          "3 h: 74.6% held, 95% range 70.7% to 78.2%",
+          "6 h: 74.0% held, 95% range 70.2% to 77.9%",
+          "12 h: 72.5% held, 95% range 68.8% to 76.3%",
+          "1 day: 70.3% held, 95% range 66.4% to 74.5%",
+          "3 days: 63.6% held, 95% range 60.1% to 67.3%",
+          "7 days: 58.1% held, 95% range 54.0% to 62.4%",
+          "15 days: 55.8% held, 95% range 52.0% to 60.0%"
+        ]
+      }
+    },
+    "23u-2": {
+      "status": "PASS",
+      "key_number": "45 amounts equal the API under both rules; ₹26,000.00 holdable and held",
+      "numbers": {
+        "fifo": {
+          "headlines": {
+            "disputed": "₹50,000.00",
+            "present": "₹26,000.00",
+            "held-here": "₹26,000.00",
+            "held-elsewhere": "₹7,000.00",
+            "cash-out": "₹4,000.00"
+          },
+          "arrows": {
+            "a1b2c3d4e5f60718-story-theft": "₹50,000",
+            "a1b2c3d4e5f60718-story-1": "₹23,000",
+            "a1b2c3d4e5f60718-story-2": "₹15,000",
+            "a1b2c3d4e5f60718-story-gold": "₹4,000",
+            "a1b2c3d4e5f60718-story-late": "₹5,000",
+            "a1b2c3d4e5f60718-story-atm": "₹4,000",
+            "a1b2c3d4e5f60718-story-across": "₹11,000"
+          },
+          "ranked": [
+            "1mule-2₹14,000.00₹14,000.0010 Sept 2026, 10:08 IST",
+            "2mule-1₹12,000.00₹12,000.0010 Sept 2026, 10:00 IST",
+            "3mule-4₹0.00₹0.0010 Sept 2026, 10:11 IST"
+          ]
+        },
+        "proportional": {
+          "headlines": {
+            "disputed": "₹50,000.00",
+            "present": "₹26,923.09",
+            "held-here": "₹26,000.00",
+            "held-elsewhere": "₹7,000.00",
+            "cash-out": "₹3,846.15"
+          },
+          "arrows": {
+            "a1b2c3d4e5f60718-story-theft": "₹50,000",
+            "a1b2c3d4e5f60718-story-1": "₹24,038.46",
+            "a1b2c3d4e5f60718-story-2": "₹14,423.07",
+            "a1b2c3d4e5f60718-story-gold": "₹3,846.15",
+            "a1b2c3d4e5f60718-story-late": "₹4,807.69",
+            "a1b2c3d4e5f60718-story-atm": "₹3,846.15",
+            "a1b2c3d4e5f60718-story-across": "₹10,576.92"
+          },
+          "ranked": [
+            "1mule-2₹15,384.62₹14,000.0010 Sept 2026, 10:08 IST",
+            "2mule-1₹11,538.47₹12,000.0010 Sept 2026, 10:00 IST",
+            "3mule-4₹0.00₹0.0010 Sept 2026, 10:11 IST"
+          ]
+        },
+        "inCase": {
+          "headlines": {
+            "disputed": "₹50,000.00",
+            "present": "₹26,000.00",
+            "held-here": "₹26,000.00",
+            "held-elsewhere": "₹7,000.00",
+            "cash-out": "₹4,000.00"
+          },
+          "arrows": {
+            "a1b2c3d4e5f60718-story-theft": "₹50,000",
+            "a1b2c3d4e5f60718-story-1": "₹23,000",
+            "a1b2c3d4e5f60718-story-2": "₹15,000",
+            "a1b2c3d4e5f60718-story-gold": "₹4,000",
+            "a1b2c3d4e5f60718-story-late": "₹5,000",
+            "a1b2c3d4e5f60718-story-atm": "₹4,000",
+            "a1b2c3d4e5f60718-story-across": "₹11,000"
+          },
+          "ranked": [
+            "1mule-2₹14,000.00₹14,000.0010 Sept 2026, 10:08 IST",
+            "2mule-1₹12,000.00₹12,000.0010 Sept 2026, 10:00 IST",
+            "3mule-4₹0.00₹0.0010 Sept 2026, 10:11 IST"
+          ]
+        },
+        "matched": 45,
+        "arrows_that_differ_between_rules": 6
+      }
+    },
+    "23u-3": {
+      "status": "PASS",
+      "key_number": "7 payments of a cycle; 111 accounts and 121 payments in one picture",
+      "numbers": {
+        "puzzle": {
+          "boxes": [
+            [
+              "source",
+              "Another bank",
+              "The victim's payment"
+            ],
+            [
+              "account",
+              "a",
+              "₹20,000 still here",
+              "Held ₹20,000"
+            ],
+            [
+              "account",
+              "c",
+              "Nothing left here"
+            ],
+            [
+              "account",
+              "b",
+              "Nothing left here"
+            ],
+            [
+              "account",
+              "d",
+              "₹15,000 still here",
+              "Held ₹15,000"
+            ],
+            [
+              "cash_out",
+              "Cash withdrawal",
+              "Left the banks",
+              "Not recoverable"
+            ]
+          ],
+          "arrows": {
+            "a1b2c3d4e5f60718-puzzle-theft": "₹40,000",
+            "a1b2c3d4e5f60718-puzzle-split-1": "₹10,000",
+            "a1b2c3d4e5f60718-puzzle-split-2": "₹20,000",
+            "a1b2c3d4e5f60718-puzzle-merge-1": "₹10,000",
+            "a1b2c3d4e5f60718-puzzle-merge-2": "₹20,000",
+            "a1b2c3d4e5f60718-puzzle-cycle": "₹10,000",
+            "a1b2c3d4e5f60718-puzzle-partial": "₹5,000"
+          }
+        },
+        "large": {
+          "boxes": 122,
+          "arrows": 121
+        },
+        "picked": "fan-9-1-x"
+      }
+    },
+    "23u-4": {
+      "status": "PASS",
+      "key_number": "running, interrupted and failed shown as such, 0 amounts on screen",
+      "numbers": {
+        "waiting": {
+          "status": "Running",
+          "amounts": 0,
+          "text": "No amounts yetThe bank is still following this money. Amounts appear when the trace is finished.0 attempts so farLook again"
+        },
+        "cut": {
+          "status": "Interrupted",
+          "amounts": 0,
+          "text": "No amounts yetThe connection to the ledger was lost. The trace starts again by itself, and no hold is asked for twice.1 attempt so farLook again"
+        },
+        "broken": {
+          "status": "Failed",
+          "amounts": 0,
+          "text": "No amountsThe ledger is incomplete or does not add up, so no amount is shown. A wrong amount could hold a stranger's money.payment a1b2c3d4e5f60718-never-sent is not among this bank's successful payments1 attempt so farLook again"
+        }
+      }
+    },
+    "23u-5": {
+      "status": "PASS",
+      "key_number": "2 screens say the data is unavailable",
+      "numbers": {
+        "screens": 2
+      }
+    },
+    "23u-6": {
+      "status": "PASS",
+      "key_number": "4 gates passed, 11 screenshots saved",
+      "numbers": {
+        "gates": [
+          "run lint",
+          "run typecheck",
+          "run test",
+          "run types:check"
+        ],
+        "screenshots": 11
+      }
+    }
+  },
+  "screenshots_sha256": {
+    "api-stopped.png": "bc8efe8489bfbc6172f410a5063ed18610087148653c4ff37643d1134159c325",
+    "case-with-trace.png": "3b7b11fa4df2232e8e1ad3f56cb7d174661789be3326f5dd6b8ae2efe1134f33",
+    "trace-broken.png": "4d641bc7337c7e92d4b793c12fbc7a0cc70cf8716176da11b24a7056fc2f405e",
+    "trace-cut.png": "14e4f83ea686c542e78d85f83cda0b2c752e8d33beee94186ce95e87c6973410",
+    "trace-cycle.png": "b0ff25ccece9aab1b67c3f9826637a3a8c3a27fb5aaff27a4d7a1460f23ddaba",
+    "trace-in-proportion.png": "fbe81fd0dc138b65acb3671d0fa5a41aff2ee472cb1b85436f5b2102b62a5466",
+    "trace-large.png": "eb3a1b214c3771079d9651a47a89613808503d94706b8027c3f1dcc10a548a31",
+    "trace-second-bank.png": "82a53a8582cdd0124630e744a487f6f1692577bea7e6996dbe096b32b8386edd",
+    "trace-victims-bank.png": "9523d1f2662f795c72d9e7148c5a7c1dd2f9b2bd0b1bbb0367b942c793909d47",
+    "trace-waiting.png": "9f2d7a7361954ba851e9ebc4785e931fb8bca473ba9ae593e453661a43b574b5",
+    "traces-and-recovery.png": "5e5535ef5c6cb005063aeb973fa254f23076d8029bd00d1257aca0170133a06b"
+  },
+  "inputs_sha256": {
+    "showcase/level_23_u.py": "217649887f214396cd88d79a2a3544698c14844248f71f00f366799de510fb7a",
+    "showcase/level_23_stack.py": "83e46994a7a7b2ad85468f3d63b594faf1b9d3c49cb3070d72fa9a90a4be07dc",
+    "ui/e2e/showcase-u23.spec.ts": "75462433f0fcb1e506642ee48d933f1389012324902fb5055500a965cc2b0674",
+    "ui/src/lib/trace.ts": "69fbfbc856c3aff15d93cca876d7f8dceefc90a20b5f5c095ddf9acc910351f3",
+    "ui/src/trace/TraceGraph.tsx": "923b61ce312eebb4cbba79413ab64453d48a588f886a24e1cb011d6319aa1981",
+    "ui/src/trace/TracePanel.tsx": "e08127c5a333a76b343b3d844fd4994d12625cc37a1a7ef465d185f68f390987",
+    "ui/src/trace/TraceView.tsx": "f87fa67f2a2c430eb9cb73853c10185954754f9dae8344420db59e790b87ec89",
+    "ui/src/trace/AccountRanking.tsx": "bbc38b756042c49e30b512b08e91d367dc379a80744c3be942314c6e13f4a202",
+    "ui/src/trace/RecoveryChart.tsx": "b3ea5e66ea63d259e2ea392ac37f74ba5a568f6b26ff4f58b417b278ed35b1d2",
+    "ui/src/trace/RuleSwitch.tsx": "8f05f5efba610962cce152139515e101e91e7ba672efa4cac52106a5651cc8e6",
+    "ui/src/trace/TraceStatus.tsx": "4169737b93b1775c32311611788c3202fe85cc528bc735e459cbc284ee62352a",
+    "ui/src/pages/TracePage.tsx": "a6e2936ffceb0b4c7eba2e7dc549a7f5fb9d4aab361ca68cc4501b8283d3fd39",
+    "ui/src/pages/TracesPage.tsx": "1c05e2d4e305b3ad918b09b85dcb192408746543838c791ac21a96b7deb1dc79",
+    "ui/src/cases/CaseTrace.tsx": "e9533d05ec5be598d56b7d35f94a3d600b51113d2602df14813759941eb71811",
+    "api/v1/console_trace_router.py": "57df2d2316a50614dec76aaaf7900d136807471b9c3100451077218dc490710f",
+    "api/v1/console_trace_models.py": "552e7b88d181f6d374996d1725e6360791f6fd4b2a067aae70e5b58cbce15d01",
+    "api/v1/console_traces.py": "c7b38a063ee7e1f4e7df5600280c36964da83984328b21f0fabb832da73967fa"
+  }
+}
