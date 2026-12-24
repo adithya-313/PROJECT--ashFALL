@@ -166,7 +166,7 @@ async def check_23_1(workspace: Any) -> CheckOutcome:
     )
 
 
-def puzzle_book() -> LedgerBook:
+def puzzle_book(theft: str = THEFT, tag: str = "") -> LedgerBook:
     """
     One bank, amounts in rupees. a has 10,000 of its own and receives 40,000 stolen.
 
@@ -174,15 +174,17 @@ def puzzle_book() -> LedgerBook:
         merge    b and c each pay their 20,000 to d
         cycle    d pays 10,000 back to a
         partial  d withdraws 15,000 at an ATM
+
+    theft and tag rename the payments, so the same puzzle can stand beside another story in one database.
     """
     book = LedgerBook(START, {"a": 1_000_000, "b": 0, "c": 0, "d": 0}, bank="bank_1")
-    book.pay_in(0, THEFT, "a", 4_000_000, "bank_0")
-    book.pay(1, ref("split-1"), "a", "b", 2_000_000)
-    book.pay(2, ref("split-2"), "a", "c", 2_000_000)
-    book.pay(3, ref("merge-1"), "b", "d", 2_000_000)
-    book.pay(4, ref("merge-2"), "c", "d", 2_000_000)
-    book.pay(5, ref("cycle"), "d", "a", 1_000_000)
-    book.withdraw(6, ref("partial"), "d", 1_500_000)
+    book.pay_in(0, theft, "a", 4_000_000, "bank_0")
+    book.pay(1, ref(tag + "split-1"), "a", "b", 2_000_000)
+    book.pay(2, ref(tag + "split-2"), "a", "c", 2_000_000)
+    book.pay(3, ref(tag + "merge-1"), "b", "d", 2_000_000)
+    book.pay(4, ref(tag + "merge-2"), "c", "d", 2_000_000)
+    book.pay(5, ref(tag + "cycle"), "d", "a", 1_000_000)
+    book.withdraw(6, ref(tag + "partial"), "d", 1_500_000)
     return book
 
 
