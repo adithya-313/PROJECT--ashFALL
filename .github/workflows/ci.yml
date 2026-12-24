@@ -334,6 +334,8 @@ jobs:
             tests/integration/test_action_store.py \
             tests/integration/test_action_cases.py \
             tests/integration/test_live_score_equals_day_close.py \
+            tests/integration/test_live_account_risk.py \
+            tests/integration/test_trace_actions.py \
             -q -rs -p no:cacheprovider 2>&1 | tee "$RUNNER_TEMP/integration.log"
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then

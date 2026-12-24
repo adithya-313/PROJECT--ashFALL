@@ -382,8 +382,7 @@ async def score_accounts_at(
     *,
     run_id: str,
     bank_id: str,
-    account_ids: Sequence[str],
-    moment: datetime,
+    moments: Mapping[str, datetime],
     arrival_cutoff: datetime,
     scorer: PayeeRiskScorer,
     settings: AccountFeaturesSettings | None = None,
@@ -397,8 +396,7 @@ async def score_accounts_at(
     Inputs:
         redis_client: Client holding the account state that ingestion keeps up to date.
         run_id, bank_id: The run and the bank the accounts belong to.
-        account_ids: The accounts to score.
-        moment: The moment to look at, in event time. Later events are left out.
+        moments: The accounts to score, each with the moment to look at, in event time. Later events are left out.
         arrival_cutoff: The bank's ingestion watermark. Events that arrived later are left out. The caller must
             wait until it has passed the event it wants in the score; this function does not check that.
         scorer, settings, rules_config: As for close_bank_day.
@@ -425,10 +423,10 @@ async def score_accounts_at(
                 settings=acct_settings,
             )
         )
-        for account_id in account_ids
+        for account_id, moment in moments.items()
     ]
     return await score_feature_rows(
-        account_ids, feature_rows, scorer=scorer, rules_config=rules_config
+        list(moments), feature_rows, scorer=scorer, rules_config=rules_config
     )
 
 

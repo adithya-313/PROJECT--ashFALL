@@ -81,3 +81,42 @@ async def test_a_task_that_returns_is_an_error() -> None:
         await pipeline.run_jobs_until_stopped(
             {"early": returns_at_once()}, stop_event=asyncio.Event(), seconds=10
         )
+
+
+@pytest.mark.parametrize("switched_on", [False, True])
+async def test_live_scoring_is_a_job_of_its_own_only_when_switched_on(
+    monkeypatch: pytest.MonkeyPatch, switched_on: bool
+) -> None:
+    """Off: the jobs and the pool are the ones from before. On: one job and one connection more."""
+    pools: list[int] = []
+    started: list[set[str]] = []
+
+    class ClosingPool(FakePool):
+        async def close(self) -> None:
+            return None
+
+    async def create_pool(*, dsn: str, min_size: int, max_size: int) -> ClosingPool:
+        pools.append(max_size)
+        return ClosingPool()
+
+    async def note_jobs(jobs: dict[str, Any], **_: Any) -> None:
+        started.append(set(jobs))
+        for job in jobs.values():
+            job.close()
+
+    monkeypatch.setattr(pipeline.asyncpg, "create_pool", create_pool)
+    monkeypatch.setattr(pipeline, "TritonAccountScorer", lambda url: object())
+    monkeypatch.setattr(pipeline, "run_jobs_until_stopped", note_jobs)
+    monkeypatch.setattr(pipeline.config, "live_account_risk_enabled", switched_on)
+    run_id = "66db9aa439b092ee"
+    await pipeline.run(pipeline.parse_args(["--run-id", run_id, "--banks", *BANKS, "--closed-through", "2026-09-01"]))
+
+    extra = {"live-risk"} if switched_on else set()
+    pollers = {f"{source}:{bank}" for source in ("account-events", "withdrawals", "complaints", "feedback")
+               for bank in BANKS}
+    assert started == [pollers | {"day-close", "payment-updater"} | extra]
+    assert pools == [1 + len(pollers) + len(extra)]
+
+
+def test_live_account_risk_is_off_by_default() -> None:
+    assert type(pipeline.config).model_fields["live_account_risk_enabled"].default is False

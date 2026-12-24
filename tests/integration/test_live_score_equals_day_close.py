@@ -147,7 +147,7 @@ async def test_a_live_score_equals_the_day_close_score(
     live = {}
     for account in reversed(ACCOUNTS):
         [scored] = await score_accounts_at(
-            redis_client, run_id=run_id, bank_id=BANK, account_ids=[account], moment=moment, arrival_cutoff=moment,
+            redis_client, run_id=run_id, bank_id=BANK, moments={account: moment}, arrival_cutoff=moment,
             scorer=WholeRowScorer(),
         )
         live[scored.account_id] = (scored.raw_score, scored.rules_fired)
@@ -183,7 +183,7 @@ async def test_a_live_score_does_not_see_the_future(
 
     async def score() -> float:
         [scored] = await score_accounts_at(
-            redis_client, run_id=run_id, bank_id=BANK, account_ids=[LAST_ACCOUNT], moment=MIDDAY,
+            redis_client, run_id=run_id, bank_id=BANK, moments={LAST_ACCOUNT: MIDDAY},
             arrival_cutoff=MIDDAY, scorer=WholeRowScorer(),
         )
         return scored.raw_score
