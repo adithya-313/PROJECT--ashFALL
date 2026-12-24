@@ -162,7 +162,7 @@ def watermark_after_poll(
     """
     if rows_read >= batch_size:
         return None
-    return to_unix_seconds(poll_started_at) - commit_grace_seconds
+    return int(to_unix_seconds(poll_started_at)) - commit_grace_seconds
 
 
 def get_payment_watermark(client: Any, partition: int, run_id: str | None = None) -> datetime | None:
