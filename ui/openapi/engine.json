@@ -2078,6 +2078,187 @@
         "title": "QueuedCaseItem",
         "type": "object"
       },
+      "RecoveryCurve": {
+        "additionalProperties": false,
+        "description": "The committed result of evaluation/recovery_curve.py, exactly as stored. Every number is SIMULATED.",
+        "properties": {
+          "complaints": {
+            "title": "Complaints",
+            "type": "integer"
+          },
+          "complaints_too_late_in_the_world": {
+            "title": "Complaints Too Late In The World",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RecoveryPolicy"
+          },
+          "simulated": {
+            "const": true,
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "split": {
+            "title": "Split",
+            "type": "string"
+          },
+          "worlds": {
+            "title": "Worlds",
+            "type": "integer"
+          },
+          "worlds_with_complaints": {
+            "title": "Worlds With Complaints",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "simulated",
+          "split",
+          "worlds",
+          "worlds_with_complaints",
+          "complaints",
+          "complaints_too_late_in_the_world",
+          "policy",
+          "points"
+        ],
+        "title": "RecoveryCurve",
+        "type": "object"
+      },
+      "RecoveryMethod": {
+        "additionalProperties": false,
+        "description": "One method at one delay, as shares of the stolen money.",
+        "properties": {
+          "held_paise": {
+            "title": "Held Paise",
+            "type": "integer"
+          },
+          "held_share": {
+            "title": "Held Share",
+            "type": "number"
+          },
+          "held_share_95": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Held Share 95",
+            "type": "array"
+          },
+          "returned_share": {
+            "title": "Returned Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "held_paise",
+          "held_share",
+          "held_share_95",
+          "returned_share"
+        ],
+        "title": "RecoveryMethod",
+        "type": "object"
+      },
+      "RecoveryPoint": {
+        "additionalProperties": false,
+        "description": "Both methods for victims who complained this long after their last payment.",
+        "properties": {
+          "delay_minutes": {
+            "title": "Delay Minutes",
+            "type": "integer"
+          },
+          "gain": {
+            "title": "Gain",
+            "type": "number"
+          },
+          "gain_95": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Gain 95",
+            "type": "array"
+          },
+          "gone_as_cash_share": {
+            "title": "Gone As Cash Share",
+            "type": "number"
+          },
+          "gone_as_goods_share": {
+            "title": "Gone As Goods Share",
+            "type": "number"
+          },
+          "one_hop": {
+            "$ref": "#/components/schemas/RecoveryMethod"
+          },
+          "one_hop_any_money_share": {
+            "title": "One Hop Any Money Share",
+            "type": "number"
+          },
+          "refunded_share": {
+            "title": "Refunded Share",
+            "type": "number"
+          },
+          "stolen_paise": {
+            "title": "Stolen Paise",
+            "type": "integer"
+          },
+          "tracer": {
+            "$ref": "#/components/schemas/RecoveryMethod"
+          }
+        },
+        "required": [
+          "delay_minutes",
+          "stolen_paise",
+          "one_hop",
+          "tracer",
+          "gain",
+          "gain_95",
+          "one_hop_any_money_share",
+          "gone_as_cash_share",
+          "gone_as_goods_share",
+          "refunded_share"
+        ],
+        "title": "RecoveryPoint",
+        "type": "object"
+      },
+      "RecoveryPolicy": {
+        "additionalProperties": false,
+        "description": "The tracer's settings the curve was measured with.",
+        "properties": {
+          "hold_rule": {
+            "enum": [
+              "fifo",
+              "proportional"
+            ],
+            "title": "Hold Rule",
+            "type": "string"
+          },
+          "max_accounts": {
+            "title": "Max Accounts",
+            "type": "integer"
+          },
+          "max_hops": {
+            "title": "Max Hops",
+            "type": "integer"
+          },
+          "min_followed_paise": {
+            "title": "Min Followed Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hold_rule",
+          "max_hops",
+          "max_accounts",
+          "min_followed_paise"
+        ],
+        "title": "RecoveryPolicy",
+        "type": "object"
+      },
       "ShadowLogItem": {
         "additionalProperties": false,
         "description": "One decision with what the bank has learned about it since.",
@@ -2268,6 +2449,687 @@
           "ms"
         ],
         "title": "StageTime",
+        "type": "object"
+      },
+      "TraceAccount": {
+        "additionalProperties": false,
+        "description": "One account the money reached, ranked by how much of it is still there and how recently it came.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_type": {
+            "enum": [
+              "person",
+              "shop"
+            ],
+            "title": "Account Type",
+            "type": "string"
+          },
+          "balance_paise": {
+            "title": "Balance Paise",
+            "type": "integer"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "first_traced_at": {
+            "title": "First Traced At",
+            "type": "string"
+          },
+          "last_traced_at": {
+            "title": "Last Traced At",
+            "type": "string"
+          },
+          "present": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "received": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          }
+        },
+        "required": [
+          "rank",
+          "account_id",
+          "account_type",
+          "depth",
+          "received",
+          "present",
+          "balance_paise",
+          "first_traced_at",
+          "last_traced_at"
+        ],
+        "title": "TraceAccount",
+        "type": "object"
+      },
+      "TraceAmounts": {
+        "additionalProperties": false,
+        "description": "One amount of the victim's money under both rules.",
+        "properties": {
+          "fifo_paise": {
+            "title": "Fifo Paise",
+            "type": "integer"
+          },
+          "proportional_paise": {
+            "title": "Proportional Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fifo_paise",
+          "proportional_paise"
+        ],
+        "title": "TraceAmounts",
+        "type": "object"
+      },
+      "TraceDetail": {
+        "additionalProperties": false,
+        "description": "One trace. Everything below is empty or null until it is complete.",
+        "properties": {
+          "account_count": {
+            "title": "Account Count",
+            "type": "integer"
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "requested",
+                  "applied",
+                  "too_late",
+                  "missed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "complaint_id": {
+            "title": "Complaint Id",
+            "type": "string"
+          },
+          "disputed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "from_bank_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Bank Id"
+          },
+          "held_elsewhere_paise": {
+            "title": "Held Elsewhere Paise",
+            "type": "integer"
+          },
+          "held_here_paise": {
+            "title": "Held Here Paise",
+            "type": "integer"
+          },
+          "hold_count": {
+            "title": "Hold Count",
+            "type": "integer"
+          },
+          "hold_rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fifo",
+                  "proportional"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Rule"
+          },
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/TraceHold"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "hops": {
+            "items": {
+              "$ref": "#/components/schemas/TraceHop"
+            },
+            "title": "Hops",
+            "type": "array"
+          },
+          "origin": {
+            "enum": [
+              "complaint",
+              "hold_request"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "present": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/TraceProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "interrupted",
+              "complete",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceStopped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trace_id",
+          "run_id",
+          "complaint_id",
+          "origin",
+          "from_bank_id",
+          "status",
+          "as_of",
+          "disputed",
+          "present",
+          "account_count",
+          "hold_count",
+          "attempts",
+          "failure_reason",
+          "hold_rule",
+          "stopped",
+          "accounts",
+          "hops",
+          "proposals",
+          "holds",
+          "answer",
+          "held_here_paise",
+          "held_elsewhere_paise"
+        ],
+        "title": "TraceDetail",
+        "type": "object"
+      },
+      "TraceHold": {
+        "additionalProperties": false,
+        "description": "One hold request to another bank and its answer. held_paise is null until the bank answers.",
+        "properties": {
+          "answered_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "held_paise": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Paise"
+          },
+          "payment_id": {
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_paise": {
+            "title": "Requested Paise",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "applied",
+              "too_late",
+              "missed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "to_bank_id": {
+            "title": "To Bank Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payment_id",
+          "to_bank_id",
+          "requested_paise",
+          "requested_at",
+          "status",
+          "held_paise",
+          "answered_at"
+        ],
+        "title": "TraceHold",
+        "type": "object"
+      },
+      "TraceHop": {
+        "additionalProperties": false,
+        "description": "One payment or withdrawal that carried the victim's money.",
+        "properties": {
+          "amount_paise": {
+            "title": "Amount Paise",
+            "type": "integer"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "from_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Account"
+          },
+          "kind": {
+            "enum": [
+              "account",
+              "shop",
+              "cash_out",
+              "other_bank",
+              "refunded",
+              "not_followed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "to_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Account"
+          },
+          "to_bank_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Bank Id"
+          },
+          "traced": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          }
+        },
+        "required": [
+          "ref",
+          "at",
+          "depth",
+          "kind",
+          "from_account",
+          "to_account",
+          "to_bank_id",
+          "amount_paise",
+          "traced",
+          "note"
+        ],
+        "title": "TraceHop",
+        "type": "object"
+      },
+      "TraceList": {
+        "additionalProperties": false,
+        "description": "A bank's traces, newest first.",
+        "properties": {
+          "bank_id": {
+            "title": "Bank Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TraceSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bank_id",
+          "total",
+          "truncated",
+          "items"
+        ],
+        "title": "TraceList",
+        "type": "object"
+      },
+      "TraceProposal": {
+        "additionalProperties": false,
+        "description": "What the action chooser was asked about one account that still holds the money, and what it decided.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "action_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Id"
+          },
+          "action_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending_approval",
+                  "active",
+                  "rejected",
+                  "released",
+                  "expired"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Status"
+          },
+          "asked_paise": {
+            "title": "Asked Paise",
+            "type": "integer"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held_paise": {
+            "title": "Held Paise",
+            "type": "integer"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          },
+          "traced_paise": {
+            "title": "Traced Paise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "traced_paise",
+          "asked_paise",
+          "held_paise",
+          "skip_reason",
+          "decision",
+          "action_id",
+          "action_status",
+          "case_id"
+        ],
+        "title": "TraceProposal",
+        "type": "object"
+      },
+      "TraceStopped": {
+        "additionalProperties": false,
+        "description": "The victim's money that this bank can no longer hold, by where it went.",
+        "properties": {
+          "cash_out": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          },
+          "not_followed": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          },
+          "other_bank": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          },
+          "refunded": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          },
+          "shop": {
+            "$ref": "#/components/schemas/TraceAmounts"
+          }
+        },
+        "required": [
+          "shop",
+          "cash_out",
+          "other_bank",
+          "refunded",
+          "not_followed"
+        ],
+        "title": "TraceStopped",
+        "type": "object"
+      },
+      "TraceSummary": {
+        "additionalProperties": false,
+        "description": "One line of the trace list. Amounts are null until the trace is complete.",
+        "properties": {
+          "account_count": {
+            "title": "Account Count",
+            "type": "integer"
+          },
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "complaint_id": {
+            "title": "Complaint Id",
+            "type": "string"
+          },
+          "disputed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_bank_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Bank Id"
+          },
+          "hold_count": {
+            "title": "Hold Count",
+            "type": "integer"
+          },
+          "origin": {
+            "enum": [
+              "complaint",
+              "hold_request"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "present": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceAmounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "interrupted",
+              "complete",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trace_id",
+          "run_id",
+          "complaint_id",
+          "origin",
+          "from_bank_id",
+          "status",
+          "as_of",
+          "disputed",
+          "present",
+          "account_count",
+          "hold_count"
+        ],
+        "title": "TraceSummary",
         "type": "object"
       },
       "ValidationError": {
@@ -2538,6 +3400,28 @@
           }
         },
         "summary": "Read Model Page",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/recovery": {
+      "get": {
+        "description": "Returns the committed SIMULATED result: money held against how long the victim waited, for the tracer and for the\none-hop baseline. No bank is involved. A missing file answers 503 naming it.",
+        "operationId": "read_recovery_v1_console_recovery_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCurve"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Recovery",
         "tags": [
           "console"
         ]
@@ -3575,6 +4459,193 @@
           }
         },
         "summary": "Stream Decisions",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/traces": {
+      "get": {
+        "description": "Returns the bank's money traces, newest first, with the number of all that match. Unknown bank -> 404.",
+        "operationId": "read_traces_v1_console__bank_id__traces_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only traces in this state.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "running",
+                    "interrupted",
+                    "complete",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only traces in this state.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Only traces of this complaint.",
+            "in": "query",
+            "name": "complaint_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only traces of this complaint.",
+              "title": "Complaint Id"
+            }
+          },
+          {
+            "description": "Only traces of this run.",
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only traces of this run.",
+              "title": "Run Id"
+            }
+          },
+          {
+            "description": "Only traces whose money reached this account.",
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only traces whose money reached this account.",
+              "title": "Account Id"
+            }
+          },
+          {
+            "description": "How many traces to list at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many traces to list at most.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Traces",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/traces/{trace_id}": {
+      "get": {
+        "description": "Returns one trace: every step with its amounts under both rules, the accounts that still hold money, the liens\nproposed for them with every action that was compared, and the hold requests with their answers.\n\nA trace of another bank, or one that does not exist, is a 404 trace_not_found.",
+        "operationId": "read_trace_v1_console__bank_id__traces__trace_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "title": "Trace Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Trace",
         "tags": [
           "console"
         ]

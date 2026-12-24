@@ -29,6 +29,7 @@ from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.console_case_router import router as console_case_router
 from api.v1.console_router import router as console_router
+from api.v1.console_trace_router import router as console_trace_router
 from api.v1.decision_scoring import start_payment_scoring
 from api.v1.errors import ApiError, handle_api_error, handle_bank_auth_error
 from api.v1.request_auth import BankAuthError
@@ -212,6 +213,7 @@ def include_console_routes(app: fastapi.FastAPI) -> None:
     console_explain.init_explanations()
     app.include_router(console_router)
     app.include_router(console_case_router)
+    app.include_router(console_trace_router)
 
 
 # The demo console is gated: see include_console_routes and config.console_api_enabled.
