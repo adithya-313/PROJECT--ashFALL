@@ -12,13 +12,14 @@ mislead the bank and the victim.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from showcase import level_23_c as live
 from showcase import level_23_checks as c
 from showcase import level_23_d as facts
 from showcase import level_23_u as u
 from showcase.framework import CheckDefinition, CheckOutcome
-from showcase.isolation import get_showcase_database_url
+from showcase.isolation import cleanup_workspace, create_workspace, get_showcase_database_url
 from showcase.level_22_u import find_missing_ui_tools
 from showcase.preconditions import check_database
 
@@ -54,6 +55,24 @@ async def find_missing_preconditions() -> list[str]:
     if not c.RECOVERY_PATH.is_file():
         missing.append(f"{c.RECOVERY_PATH} is missing; run python -m evaluation.recovery_curve --out {c.RECOVERY_PATH}")
     return missing + find_missing_ui_tools()
+
+
+def in_its_own_workspace(check: CheckDefinition) -> CheckDefinition:
+    """
+    Gives a check an empty workspace instead of the one all checks of a level share. The part d checks read whole
+    tables, so rows that an earlier check left there would be taken for their own.
+    """
+
+    async def run(shared: object) -> CheckOutcome:
+        """Runs the check in a new workspace and always removes it."""
+        del shared
+        workspace = await create_workspace()
+        try:
+            return await check.run(workspace)
+        finally:
+            await cleanup_workspace(workspace)
+
+    return replace(check, run=run)
 
 
 def get_checks(quick: bool = False) -> list[CheckDefinition]:
@@ -135,6 +154,6 @@ def get_checks(quick: bool = False) -> list[CheckDefinition]:
             "b",
         ),
         *live.get_checks(),
-        *facts.get_checks(),
+        *[in_its_own_workspace(check) for check in facts.get_checks()],
         *u.get_checks(),
     ]
