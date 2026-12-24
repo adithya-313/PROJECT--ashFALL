@@ -114,8 +114,20 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "Postgres, Redis and Triton. The limits are 100 and 50 ms. One of the three runs without live scoring reached "
         "100.4 ms; the pre-registered verdict is the median. Live scoring needed about 4.5 seconds for a round "
         "of 128 accounts, about 21 accounts a second.",
-        "Open: a crypto exchange in the world (23-1), and the pollers' watermark moves past unread rows when more than "
-        "one batch is waiting (23-3).",
+        "Part 23d (A-080) made the facts under live scores correct. A poller that reads a full batch leaves its "
+        "watermark where it was, and the first pass that is not full moves it (features/ingest_watermark.py, "
+        "watermark_after_poll; closes 23-3). During a backlog a live score therefore comes later, never from half the "
+        "facts.",
+        "A complaint and its trace are stored by one function in one transaction (api/v1/bank_service.py, "
+        "store_complaint; closes 23-4). The HTTP route follows MONEY_TRACER_ENABLED. The in-process client and the "
+        "replay have their own option trace_complaints, off by default and written in the dataset manifest as "
+        "complaints_traced; they never read the environment.",
+        "replay/engine_day.py runs a recorded world through the whole engine: day close, live scores, traces and "
+        "liens, each as an option that is off by default. With all of them off a dataset keeps its hash.",
+        "decisions.risk_source (live or day_close) and decisions.risk_scored_at say which account score a decision "
+        "was made with (migration 0028; closes 23-5). Both are empty for payment cases and older rows. No API or "
+        "screen shows them yet; Level 25 does that.",
+        "Open: a crypto exchange in the world (23-1).",
         "Screens (part 23u): the trace list with the recovery chart, one trace as a picture (React Flow), and the same "
         "picture on the case page. They follow a mockup drawn before they were built. A bank's screen shows other "
         "banks only as a box with the answer to its hold request; the reader switches the bank to go on.",
@@ -135,6 +147,7 @@ LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {
     23: (
         "py -3.12 -m showcase --level 23",
         "py -3.12 -m showcase --level 23 --part c",
+        "py -3.12 -m showcase --level 23 --part d",
         "py -3.12 -m showcase --level 23 --part u",
         "py -3.12 -m evaluation.tracing_time --computer \"author's laptop\" --out reports/level_23/tracing_time.json",
         "py -3.12 -m pytest -q -p no:cacheprovider tests/integration/test_money_traces.py "

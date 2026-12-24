@@ -70,7 +70,8 @@ def test_level_23_lists_only_its_own_keys_and_says_what_is_missing() -> None:
         "live_account_risk_enabled", "live_account_risk_pause_seconds", "live_account_risk_kept_scores",
     ]
     assert "- `/v1/console/{bank_id}/traces/{trace_id}`" in document
-    assert "- `23-1` (partial)" in document and "- `23-2` (built)" in document and "- `23-3` (planned)" in document
+    assert "- `23-1` (partial)" in document and "- `23-2` (built)" in document and "- `23-3` (built)" in document
+    assert "- `23-4` (built)" in document and "- `23-5` (built)" in document
     assert "50 of them had no score at that moment, and 117 more" in document
     assert "of 25 similar complaints in the search, 12 did" in document
     assert "Held is not returned (L3)" in document
