@@ -1,0 +1,14 @@
+{
+  "simulated_worlds": true,
+  "computer": "author's laptop",
+  "system": "Windows-11-10.0.26300-SP0",
+  "worlds": 10,
+  "ledger_rows": 298040,
+  "traces": 500,
+  "days_between_payment_and_complaint": 7,
+  "p50_ms": 17.7,
+  "p95_ms": 22.9,
+  "max_ms": 37.7,
+  "most_hops": 16,
+  "traces_that_differ_from_the_feed": 0
+}

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -71,7 +72,7 @@ from core.decision_spans import (
 )
 from core.event_clock import IST
 from decisions.action_chooser import money_at_risk, restricted_share
-from decisions.action_config import DEFAULT_COSTS_PATH, load_decision_costs
+from decisions.action_config import DEFAULT_COSTS_PATH, DecisionCosts, load_decision_costs
 from decisions.action_store import costs_file_sha256
 
 #: The two buckets a stage is reported in. Stages that wait on another service are one bucket; the stages this
@@ -1101,6 +1102,13 @@ def candidates_from_jsonb(raw: Any) -> list[Candidate]:
 COSTS_CHANGED_NOTE = "costs changed since this decision"
 
 
+@functools.lru_cache(maxsize=2)
+def costs_with_hash(sha256: str) -> DecisionCosts:
+    """The costs file whose content has this hash. A page can show a hundred decisions made with the same file."""
+    del sha256
+    return load_decision_costs(DEFAULT_COSTS_PATH)
+
+
 def candidates_with_formulas(candidates: list[Candidate], row: asyncpg.Record) -> tuple[list[Candidate], str | None]:
     """
     WHAT: Adds to each stored candidate the inputs it was priced from.
@@ -1121,9 +1129,10 @@ def candidates_with_formulas(candidates: list[Candidate], row: asyncpg.Record) -
         ValueError: If a stored candidate names an action the matching costs file does not price.
         OSError: If the costs file cannot be read.
     """
-    if costs_file_sha256(DEFAULT_COSTS_PATH) != row["costs_sha256"]:
+    current = costs_file_sha256(DEFAULT_COSTS_PATH)
+    if current != row["costs_sha256"]:
         return candidates, COSTS_CHANGED_NOTE
-    costs = load_decision_costs(DEFAULT_COSTS_PATH)
+    costs = costs_with_hash(current)
     at_risk_paise = money_at_risk(row["case_kind"], row["payment_amount_paise"], row["balance_paise"])
     priced: list[Candidate] = []
     for candidate in candidates:

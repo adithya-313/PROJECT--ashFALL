@@ -9,7 +9,7 @@ export type ApiSection = "engine" | "testbed" | "none";
 export interface AppRoute {
   /** Stable identifier used by the command menu and by tests. */
   readonly id: string;
-  /** The react-router path, with ":accountId", ":caseId" or ":paymentId" where a value comes from the URL. */
+  /** The react-router path, with ":accountId", ":caseId", ":paymentId" or ":traceId" where a value comes from the URL. */
   readonly path: string;
   /** Short human label for navigation and the command menu. */
   readonly label: string;
@@ -53,6 +53,22 @@ export const ROUTES: readonly AppRoute[] = [
     label: "Case",
     description: "One account under review, its evidence and the verdict.",
     keywords: ["case", "verdict", "decide", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-traces",
+    path: "/engine/traces",
+    label: "Traces",
+    description: "Where stolen money went after each complaint, and what tracing is worth.",
+    keywords: ["traces", "money", "follow", "holds", "recovery", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-trace",
+    path: "/engine/traces/:traceId",
+    label: "Trace",
+    description: "One complaint's money, account by account, under both allocation rules.",
+    keywords: ["trace", "graph", "fifo", "proportional", "lien", "engine"],
     api: "engine",
   },
   {

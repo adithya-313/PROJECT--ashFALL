@@ -20,7 +20,8 @@ gunicorn==23.0.0
 # uvloop — a drop-in replacement for asyncio's default event loop, built on libuv (the same
 # C library that powers Node.js). It eliminates Python-level overhead on I/O wait operations,
 # reducing latency for async routes like /health.
-uvloop==0.21.0
+# It cannot be built on Windows, where api/main.py uses the standard loop, so pip skips it there.
+uvloop==0.21.0; sys_platform != "win32"
 
 # orjson — a JSON encoder/decoder written in Rust. Faster than Python's stdlib json
 # and faster than ujson for small to mid-size payloads. FastAPI's ORJSONResponse uses it.

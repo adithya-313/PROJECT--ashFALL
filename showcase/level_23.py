@@ -14,8 +14,10 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from showcase import level_23_checks as c
+from showcase import level_23_u as u
 from showcase.framework import CheckDefinition, CheckOutcome
 from showcase.isolation import get_showcase_database_url
+from showcase.level_22_u import find_missing_ui_tools
 from showcase.preconditions import check_database
 
 LEVEL_NUMBER = 23
@@ -31,7 +33,8 @@ WHAT_YOU_SAW = (
     "asked for each hold once. On 120 test worlds the tracer holds about as much as one hop when the victim calls "
     "at once, and much more when the victim calls days later. Last, the money that bought gold stopped at the shop, "
     "which was left alone, and one hold came too late. Held money has not been returned: the two are always "
-    "reported separately."
+    "reported separately. The screens were then used in a real browser, and every amount was compared with the API; "
+    "in quick mode that part is read from the committed record of a full run."
 )
 
 
@@ -41,11 +44,11 @@ async def find_missing_preconditions() -> list[str]:
     missing = [] if problem is None else [problem]
     if not c.RECOVERY_PATH.is_file():
         missing.append(f"{c.RECOVERY_PATH} is missing; run python -m evaluation.recovery_curve --out {c.RECOVERY_PATH}")
-    return missing
+    return missing + find_missing_ui_tools()
 
 
 def get_checks(quick: bool = False) -> list[CheckDefinition]:
-    """Returns the Level 23 checks. Checks 1 to 6 are the same in quick mode, because they take seconds."""
+    """Returns the Level 23 checks. Quick mode changes part u only, because the others take seconds."""
     del quick
 
     def d(
@@ -122,4 +125,5 @@ def get_checks(quick: bool = False) -> list[CheckDefinition]:
             "decisions/trace_ledger.py (account_type), nationalsim/hold_flow.py",
             "b",
         ),
+        *u.get_checks(),
     ]

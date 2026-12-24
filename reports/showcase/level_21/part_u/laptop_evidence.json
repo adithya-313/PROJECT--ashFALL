@@ -1,9 +1,9 @@
 {
-  "commit": "e307a5d9f2a8eae9771ed7b15643295cfaf706dd+dirty",
-  "run_id": "e125eb98264167b8",
-  "started_at": "2026-12-23T23:01:11+00:00",
-  "finished_at": "2026-12-23T23:09:00+00:00",
-  "total_wall_seconds": 468.816324,
+  "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty",
+  "run_id": "5b485e16d7051645",
+  "started_at": "2026-12-24T14:21:19+00:00",
+  "finished_at": "2026-12-24T14:28:38+00:00",
+  "total_wall_seconds": 438.828814,
   "playwright": {
     "tests": 4,
     "passed": 4,
@@ -36,10 +36,10 @@
     ]
   },
   "screenshots": {
-    "actions-seeded.png": "3440c226963de2eaf857acca0cb9a835d7494bf7f0b6b4064945bb0199a4a65c",
-    "actions-unavailable.png": "ded8dcedfa8b874b704fe16839119ce2a1bbe64a4c7d51324c422c176c5801ed",
-    "approvals-unavailable.png": "3349d544bc8df4b96223de3d9d5a2bdd664ba6daccfec1bd62026a842f6b305c",
-    "consistency.png": "0fc7378675fc239728a304cc0b2508235ae5b2bca41969a5663936371832c450",
+    "actions-seeded.png": "e15926907afd9b7ff3171ae9f984a974769e9d2f650f9decece10236f37c07a7",
+    "actions-unavailable.png": "6340ee34cebcc1c49fd61e37dc0e68159a716145489af17839629c68cc3d600d",
+    "approvals-unavailable.png": "38318f0eaa1072a31bdc3f6d76ba2fc51ea6a634ee6b117b5822bb301f997288",
+    "consistency.png": "08ca31e9bc78c7cade72b3c4edc23c337f115677094e16736fb4485f95d655cc",
     "stacked-liens.png": "95fcd2376a7466588e6afa1ed823328ee53accd294fa5a184dafec92754a3e3a"
   },
   "inputs_sha256": {
@@ -47,12 +47,12 @@
     "ui/e2e/showcase-u21.spec.ts": "258297ff0abea0661078e4a29c6f86cc2f9baf084823e1be2cff49d00c7ab1ef",
     "ui/src/pages/ActionsPage.tsx": "3934f6bed1e5d11577d462e6d450c93a8d874d45e2b08315b9fdf64233ed4382",
     "ui/src/pages/ApprovalsPage.tsx": "71072209dcbdf3c0fcbdea9d54a8d7268f92e3ed99c0dc855604e0597579ef7c",
-    "ui/src/routes.ts": "b8442acf46ff20ba4e3497261ec5230079570c12edadcae7c8533fa6a5bd67ae",
-    "ui/src/App.tsx": "c72a031bfae263b9cf606dbc1a52b8e85efaf8c3bfc1752ae6ba188cffe5a7ad",
+    "ui/src/routes.ts": "68c1f7c7c5b30b767ccf7e75fe1c08ed0d41c1fadb1ac51e0cb967e75ddf75d8",
+    "ui/src/App.tsx": "2fecb05a30a2630d128ccbf54d69f318329e959166049681c9c2a36139fb211b",
     "ui/src/lib/actions.ts": "213ac1f846504b05236211cb592bee1faa3d6ffe5c0cb796eb6761face3c81ca",
     "ui/src/lib/format.ts": "c1ede85c6b614261632278e9265a9f5b182225fa5477b6b2be5e429bc3d95e71",
     "ui/src/api/engine/client.ts": "02666fe7d3fcea1a64bd883aaa3350edd6b5456ac7cf6e69a793626475565ca4",
-    "api/v1/console_service.py": "6484a79965e16e0c6c8769989c0ac04a5097c7dee195fe9304042167b6275311",
+    "api/v1/console_service.py": "500bee91d713ca9a441f6b138f349bb3e4095e04d58151e1b1db1e07fd731c48",
     "api/v1/console_router.py": "ea82c27a64cb00998fe396c6a3c36e3576f2337a63913d4bbcd6f5689f4dd99f"
   },
   "checks": {
@@ -65,10 +65,10 @@
         "browser_passed": 1,
         "screenshots": 1
       },
-      "started_at": "2026-12-23T23:01:11+00:00",
-      "finished_at": "2026-12-23T23:07:54+00:00",
-      "run_id": "e125eb98264167b8",
-      "commit": "e307a5d9f2a8eae9771ed7b15643295cfaf706dd+dirty"
+      "started_at": "2026-12-24T14:21:19+00:00",
+      "finished_at": "2026-12-24T14:27:32+00:00",
+      "run_id": "5b485e16d7051645",
+      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
     },
     "21u-2": {
       "status": "PASS",
@@ -94,10 +94,10 @@
         "browser_passed": 1,
         "screenshots": 2
       },
-      "started_at": "2026-12-23T23:07:54+00:00",
-      "finished_at": "2026-12-23T23:08:04+00:00",
-      "run_id": "e125eb98264167b8",
-      "commit": "e307a5d9f2a8eae9771ed7b15643295cfaf706dd+dirty"
+      "started_at": "2026-12-24T14:27:32+00:00",
+      "finished_at": "2026-12-24T14:27:42+00:00",
+      "run_id": "5b485e16d7051645",
+      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
     },
     "21u-3": {
       "status": "PASS",
@@ -114,10 +114,10 @@
         "browser_passed": 1,
         "screenshots": 3
       },
-      "started_at": "2026-12-23T23:08:04+00:00",
-      "finished_at": "2026-12-23T23:08:13+00:00",
-      "run_id": "e125eb98264167b8",
-      "commit": "e307a5d9f2a8eae9771ed7b15643295cfaf706dd+dirty"
+      "started_at": "2026-12-24T14:27:42+00:00",
+      "finished_at": "2026-12-24T14:27:53+00:00",
+      "run_id": "5b485e16d7051645",
+      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
     },
     "21u-4": {
       "status": "PASS",
@@ -129,14 +129,14 @@
         "browser_passed": 1,
         "screenshots": 5
       },
-      "started_at": "2026-12-23T23:08:13+00:00",
-      "finished_at": "2026-12-23T23:08:24+00:00",
-      "run_id": "e125eb98264167b8",
-      "commit": "e307a5d9f2a8eae9771ed7b15643295cfaf706dd+dirty"
+      "started_at": "2026-12-24T14:27:53+00:00",
+      "finished_at": "2026-12-24T14:28:04+00:00",
+      "run_id": "5b485e16d7051645",
+      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
     },
     "21u-5": {
       "status": "PASS",
-      "key_number": "7 gates exited 0 in 458 s; evidence written",
+      "key_number": "7 gates exited 0 in 432 s; evidence written",
       "numbers": {
         "gates": [
           {
@@ -184,14 +184,14 @@
         ],
         "gate_count": 7,
         "ui_dependencies_installed": false,
-        "total_wall_seconds": 457.941169,
+        "total_wall_seconds": 432.019513,
         "screenshots": 5,
         "evidence_path": "reports\\showcase\\level_21\\part_u\\laptop_evidence.json"
       },
-      "started_at": "2026-12-23T23:08:24+00:00",
-      "finished_at": "2026-12-23T23:09:00+00:00",
-      "run_id": "e125eb98264167b8",
-      "commit": "e307a5d9f2a8eae9771ed7b15643295cfaf706dd+dirty"
+      "started_at": "2026-12-24T14:28:04+00:00",
+      "finished_at": "2026-12-24T14:28:38+00:00",
+      "run_id": "5b485e16d7051645",
+      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
     }
   }
 }

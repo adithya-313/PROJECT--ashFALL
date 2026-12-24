@@ -24,6 +24,8 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 import { PastRunsPage } from "@/pages/PastRunsPage";
 import { ProofPage } from "@/pages/ProofPage";
 import { ShadowLogPage } from "@/pages/ShadowLogPage";
+import { TracePage } from "@/pages/TracePage";
+import { TracesPage } from "@/pages/TracesPage";
 
 /** The console application. */
 export function App() {
@@ -77,6 +79,10 @@ function elementFor(routeId: string) {
       return <CasesPage />;
     case "engine-case":
       return <CasePage />;
+    case "engine-traces":
+      return <TracesPage />;
+    case "engine-trace":
+      return <TracePage />;
     case "engine-shadow-log":
       return <ShadowLogPage />;
     case "engine-account":

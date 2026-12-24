@@ -46,6 +46,9 @@ const OPEN_CASE = {
 
 const ACCOUNT = { sent: [], received: [], labels: [], recent_payments: [], sent_truncated: false, received_truncated: false };
 
+/** No money trace reached the account of these cases. */
+const NO_TRACES = { bank_id: "bank_0", total: 0, truncated: false, items: [] };
+
 type Answer = { readonly status?: number; readonly body: unknown };
 
 /** Answers every API request from the first matching path ending; an unlisted path fails the test loudly. */
@@ -70,6 +73,7 @@ test("a verdict needs a choice and a reason, is sent once, and shows what the AP
   await mock(page, {
     "/cases/1": () => ({ body: OPEN_CASE }),
     "/accounts/acc_0": () => ({ body: ACCOUNT }),
+    "/traces": () => ({ body: NO_TRACES }),
     "/cases/1/decision": (request) => {
       sent.push(request.postDataJSON());
       return {
@@ -100,6 +104,7 @@ test("a refused verdict shows the API's words and keeps the typed reason", async
   await mock(page, {
     "/cases/1": () => ({ body: OPEN_CASE }),
     "/accounts/acc_0": () => ({ status: 404, body: { error: { code: "account_not_found", message: "no account" } } }),
+    "/traces": () => ({ body: NO_TRACES }),
     "/cases/1/decision": () => ({ status: 409, body: { error: { code: "case_already_decided", message: "case 1 is already closed" } } }),
   });
   await page.goto("/engine/cases/1?bank=bank_0");
@@ -116,6 +121,7 @@ test("nothing can be sent while the API says console writes are off", async ({ p
   await mock(page, {
     "/cases/1": () => ({ body: { ...OPEN_CASE, can_decide: false } }),
     "/accounts/acc_0": () => ({ body: ACCOUNT }),
+    "/traces": () => ({ body: NO_TRACES }),
   });
   await page.goto("/engine/cases/1?bank=bank_0");
   const panel = page.getByTestId("decide-panel");
@@ -166,6 +172,7 @@ test("the fact board ranks by push and explains the fact that is picked", async 
       },
     }),
     "/accounts/acc_0": () => ({ body: ACCOUNT }),
+    "/traces": () => ({ body: NO_TRACES }),
     "/decisions": () => ({
       body: {
         decisions: [

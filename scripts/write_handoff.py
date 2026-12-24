@@ -71,7 +71,7 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "Its full run needs Postgres, Node and a browser, but no Docker.",
     ),
     23: (
-        "A trace starts with a complaint (POST /v1/bank/complaints) or with another bank's hold request, and only when "
+        "A trace starts with a complaint (POST /v1/complaints) or with another bank's hold request, and only when "
         "MONEY_TRACER_ENABLED=true. The switch is off by default; without it nothing changes.",
         "The walk (decisions/money_trace.py) keeps every amount under FIFO and proportional. The hold rule in "
         "config/money_tracer.yaml (fifo) decides how much is held; the other rule is for comparison.",
@@ -93,6 +93,11 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "at 10 test worlds, because two victims were counted for the same rupee.",
         "Not built: a crypto exchange in the world (23-1) and live account risk, without which a live trace proposes no "
         "liens (23-2).",
+        "Screens (part 23u): the trace list with the recovery chart, one trace as a picture (React Flow), and the same "
+        "picture on the case page. They follow a mockup drawn before they were built. A bank's screen shows other "
+        "banks only as a box with the answer to its hold request; the reader switches the bank to go on.",
+        "The part 23u evidence (reports/showcase/level_23/part_u/evidence.json) needs Postgres, Node and a browser for "
+        "its full run, but no Docker.",
         "asyncpg is 0.32.0. Up to 0.31.0 a connection ended by Postgres could keep its pool place for ever.",
     ),
 }
@@ -106,6 +111,7 @@ LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {
     ),
     23: (
         "py -3.12 -m showcase --level 23",
+        "py -3.12 -m showcase --level 23 --part u",
         "py -3.12 -m evaluation.tracing_time --computer \"author's laptop\" --out reports/level_23/tracing_time.json",
         "py -3.12 -m pytest -q -p no:cacheprovider tests/integration/test_money_traces.py "
         "tests/integration/test_trace_actions.py tests/integration/test_console_traces.py",
