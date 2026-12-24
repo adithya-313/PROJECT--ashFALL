@@ -49,6 +49,8 @@ COVERED_FILES: tuple[str, ...] = (
     "showcase/level_23_c.py",
     "showcase/level_23_live_day.py",
     "showcase/fixtures/level_23/gang_same_day_complaint.yaml",
+    "replay/engine_day.py",
+    "api/v1/bank_service.py",
     "features/live_account_risk.py",
     "features/live_risk_store.py",
     "features/day_close.py",

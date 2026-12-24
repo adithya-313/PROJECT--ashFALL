@@ -12,37 +12,27 @@ What is SIMULATED
     not take an hour.
 
 How the day is run
-    Before every payment decision the replay brings the pipeline up to date and then calls LiveDay.step. With live
-    account risk switched on, step scores the accounts that changed. As soon as the complaint has been stored, step
-    has it traced and settled, notes what came of it and stops the run: the rest of the world is not needed.
+    replay/engine_day.py runs it, with the day close, live account risk and the traces as options. The complaint starts
+    its trace by itself, as it would at a bank. ComplaintWatcher looks at every step, and as soon as the trace has been
+    settled it notes what came of it and ends the run: the rest of the world is not needed.
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import asyncpg
-
-from api.v1.bank_service import request_trace
-from api.v1.models import ComplaintRequest
-from core.config import config
 from core.config_validator import load_yaml
 from decisions.analyst_cases import load_daily_capacity, read_case_queue
-from decisions.money_trace import load_trace_policy
-from decisions.trace_actions import settle_traces
 from decisions.trace_store import bank_session, load_trace
-from decisions.trace_worker import build_trace_desk, no_national_delay
-from features.account_keys import get_default_settings
 from features.account_summaries import IST
-from features.live_account_risk import BankProgress, rescore_changed_accounts
 from features.live_risk_store import read_live_risk
-from features.payee_risk_store import read_day_close_risk
+from features.payee_risk_store import AccountRisk, read_day_close_risk
+from replay.engine_day import EngineDayOptions, EngineStep, run_engine_day
 from replay.pipeline import feed_with_labels
-from replay.runner import ReplayHookContext, run_replay
 from showcase.isolation import get_showcase_database_url
 from showcase.level_16_support import RejectingTransport, host_redis_factory, host_side_redis_url
 from showcase.level_23_checks import require, setting
@@ -75,6 +65,7 @@ class DayOutcome:
         trace_states: How each bank's trace ended.
         proposal: What the accused account's bank did: skip reason, held amount and decision.
         queue: The accused account's bank's analyst queue, as (account, chosen action).
+        risk_source, risk_scored_at: What the stored decision says about its score. None when there is no decision.
     """
 
     live_scores: bool
@@ -89,14 +80,12 @@ class DayOutcome:
     trace_states: dict[str, list[str]]
     proposal: dict[str, Any]
     queue: list[tuple[str, str]]
+    risk_source: str | None = None
+    risk_scored_at: str | None = None
 
     def as_numbers(self) -> dict[str, Any]:
         """The outcome as plain values, for the showcase report."""
         return asdict(self)
-
-
-class _DayIsOver(Exception):
-    """Stops the replay once the complaint has been dealt with."""
 
 
 def record_world() -> tuple[RecordedWorld, BankFeed]:
@@ -153,102 +142,66 @@ def find_same_day_complaint(feed: BankFeed, world_start: datetime) -> tuple[Bank
     raise ValueError("this world has no complaint about an account that first moved on the same day")
 
 
-class LiveDay:
-    """The part of the day that happens beside the replay: live scoring, and the answer to the complaint."""
+class ComplaintWatcher:
+    """Looks at every step of the run, and notes what the banks knew and did once the complaint has been dealt with."""
 
     def __init__(
-        self, run_id: str, feed: BankFeed, complaint: BankFeedComplaint, first_activity: datetime, scorer: Any,
-        live_scores: bool,
+        self, feed: BankFeed, complaint: BankFeedComplaint, first_activity: datetime, live_scores: bool
     ) -> None:
         """
         Args:
-            run_id: The world's run id.
             feed: What the banks get to see.
             complaint, first_activity: From find_same_day_complaint.
-            scorer: The account model.
-            live_scores: The live account risk switch.
+            live_scores: Whether live account risk is switched on in this run. Only written down here.
         """
-        self.run_id, self.complaint, self.scorer = run_id, complaint, scorer
-        self.first_activity, self.live_scores = first_activity, live_scores
+        self.complaint, self.first_activity, self.live_scores = complaint, first_activity, live_scores
         self.disputed_paise = sum(
             side.amount_paise for side in feed.payments_by_bank[complaint.reported_bank_id]
             if side.payment_id in complaint.payment_ids and side.side == "credit"
         )
-        self.progress = {bank: BankProgress(bank) for bank in load_bank_modes()}
         self.scored_at: datetime | None = None
         self.outcome: DayOutcome | None = None
 
-    async def step(self, context: ReplayHookContext) -> None:
-        """Runs before each payment decision, when the pipeline has taken in everything up to that moment."""
-        now = context.decision_step.world_time
-        redis_client = host_redis_factory(context.workspace)
-        async with asyncpg.create_pool(
-            get_showcase_database_url(), min_size=1, max_size=4,
-            server_settings={"search_path": context.workspace.postgres_schema},
-        ) as pool:
-            if self.live_scores:
-                await self._score_changed_accounts(pool, redis_client, now)
-            if await pool.fetchval(
-                "SELECT count(*) FROM bank_complaints WHERE complaint_id = $1", self.complaint.complaint_id
-            ):
-                self.outcome = await self._answer_complaint(pool, redis_client, now)
-        redis_client.close()
-        if self.outcome is not None:
-            raise _DayIsOver
-
-    async def _score_changed_accounts(self, pool: asyncpg.Pool, redis_client: Any, now: datetime) -> None:
-        """One round of live account risk per bank, as the live pipeline does it, on the world's clock."""
-        async with pool.acquire() as connection:
-            for progress in self.progress.values():
-                await rescore_changed_accounts(
-                    connection, redis_client, run_id=self.run_id, progress=progress, scorer=self.scorer,
-                    settings=get_default_settings(), kept_scores=config.live_account_risk_kept_scores,
-                    run_scoped_watermarks=True,
-                )
-        # The opening of an account, years ago, is an event too and gives it a first score. Only a score that has seen
-        # the account's first activity in this world counts here.
-        live = self._accused_live_risk(redis_client)
-        if self.scored_at is None and live is not None and live.moment >= self.first_activity:
-            self.scored_at = now
-
-    def _accused_live_risk(self, redis_client: Any) -> Any:
+    def _accused_live_risk(self, step: EngineStep) -> AccountRisk | None:
         """The accused account's newest live score from before the complaint."""
         complaint = self.complaint
         return read_live_risk(
-            redis_client, self.run_id, complaint.reported_bank_id, complaint.reported_account, complaint.received_at
+            step.redis_client, step.run_id, complaint.reported_bank_id, complaint.reported_account,
+            complaint.received_at,
         )
 
-    async def _answer_complaint(self, pool: asyncpg.Pool, redis_client: Any, now: datetime) -> DayOutcome:
-        """
-        Has the complaint traced and settled, and notes the result. The API starts the trace itself when a complaint
-        arrives over HTTP; the replay's bank client writes the complaint without HTTP, so the same function is called
-        here.
-        """
-        complaint = self.complaint
-        request = ComplaintRequest(
-            complaint_id=complaint.complaint_id, complainant_account=complaint.complainant_account,
-            reported_account=complaint.reported_account, reported_bank_id=complaint.reported_bank_id,
-            payment_ids=list(complaint.payment_ids), claimed_type=complaint.claimed_type,  # type: ignore[arg-type]
-            received_at=complaint.received_at,
-        )
-        async with bank_session(pool, complaint.bank_id)() as connection:
-            await request_trace(connection, complaint.bank_id, request)
-        policy = load_trace_policy()
-        desk = build_trace_desk(redis_client, policy, live_scores=self.live_scores)
-        states = await settle_traces(pool, tuple(self.progress), policy, desk, no_national_delay)
+    async def look(self, step: EngineStep) -> bool:
+        """Called after every step. Returns True, which ends the run, as soon as the complaint has been answered."""
+        # The opening of an account, years ago, is an event too and gives it a first score. Only a score that has seen
+        # the account's first activity in this world counts here.
+        live = self._accused_live_risk(step)
+        if self.scored_at is None and live is not None and live.moment >= self.first_activity:
+            self.scored_at = step.now
+        if not await step.pool.fetchval(
+            "SELECT count(*) FROM traces WHERE complaint_id = $1", self.complaint.complaint_id
+        ):
+            return False
+        self.outcome = await self._note_outcome(step)
+        return True
 
-        bank = complaint.reported_bank_id
-        async with bank_session(pool, bank)() as connection:
-            traces = [await load_trace(connection, bank, trace_id) for trace_id in states[bank]]
-            queue = await read_case_queue(connection, bank, self.run_id, load_daily_capacity(), limit=100)
-        proposals = [
-            proposal for trace in traces if trace is not None and trace.result is not None
-            for proposal in trace.result["actions"]["proposals"] if proposal["account_id"] == complaint.reported_account
-        ]
-        require(len(proposals) == 1, f"expected one proposal about the accused account, got {proposals}")
-        live = self._accused_live_risk(redis_client)
+    async def _note_outcome(self, step: EngineStep) -> DayOutcome:
+        """Reads, with the rights of the accused account's bank, what came of the complaint."""
+        complaint, bank = self.complaint, self.complaint.reported_bank_id
+        async with bank_session(step.pool, bank)() as connection:
+            traces = [await load_trace(connection, bank, trace_id) for trace_id in step.settled[bank]]
+            queue = await read_case_queue(connection, bank, step.run_id, load_daily_capacity(), limit=100)
+            proposals = [
+                proposal for trace in traces if trace is not None and trace.result is not None
+                for proposal in trace.result["actions"]["proposals"]
+                if proposal["account_id"] == complaint.reported_account
+            ]
+            require(len(proposals) == 1, f"expected one proposal about the accused account, got {proposals}")
+            decision = await connection.fetchrow(
+                "SELECT risk_source, risk_scored_at FROM decisions WHERE id = $1", proposals[0]["decision_id"]
+            )
+        live = self._accused_live_risk(step)
         day_close = read_day_close_risk(
-            redis_client, self.run_id, bank, complaint.reported_account, complaint.received_at
+            step.redis_client, step.run_id, bank, complaint.reported_account, complaint.received_at
         )
         return DayOutcome(
             live_scores=self.live_scores,
@@ -258,16 +211,18 @@ class LiveDay:
             },
             disputed_paise=self.disputed_paise,
             first_activity=_ist(self.first_activity),
-            traced_at=_ist(now),
-            day_close_scores=sum(1 for _ in redis_client.scan_iter(match=f"*:{self.run_id}:*:payee_risk:*")),
+            traced_at=_ist(step.now),
+            day_close_scores=sum(1 for _ in step.redis_client.scan_iter(match=f"*:{step.run_id}:*:payee_risk:*")),
             accused_day_close_score=None if day_close is None else day_close.raw_score,
             accused_live_score=None if live is None else {
                 "moment": _ist(live.moment), "raw_score": live.raw_score, "rules_fired": live.rules_fired,
             },
             scored_at=None if self.scored_at is None else _ist(self.scored_at),
-            trace_states={name: sorted(found.values()) for name, found in states.items()},
+            trace_states={name: sorted(found.values()) for name, found in step.settled.items()},
             proposal=proposals[0],
             queue=[(case.account_id, case.chosen_action) for case in queue.cases],
+            risk_source=None if decision is None else decision["risk_source"],
+            risk_scored_at=None if decision is None else _ist(decision["risk_scored_at"]),
         )
 
 
@@ -293,19 +248,15 @@ async def run_live_day(recorded: RecordedWorld, feed: BankFeed, scorer: Any, *, 
     start = recorded.output.plan.clock.start_date
     world_start = datetime(start.year, start.month, start.day, tzinfo=IST)
     complaint, first_activity = find_same_day_complaint(feed, world_start)
-    day = LiveDay(recorded.output.result.run_id, feed, complaint, first_activity, scorer, live_scores)
-    try:
-        await run_replay(
-            recorded, feed, admin_pg=get_showcase_database_url(), base_redis_url=host_side_redis_url(),
-            redis_client_factory=host_redis_factory, decisions_per_event_payment=True,
-            before_decision_hook=day.step, idle_partition_advance=True,
-            account_settings=replace(get_default_settings(), replay_payee_risk_scoring=True),
-        )
-    except _DayIsOver:
-        pass
-    require(day.outcome is not None, "the world ended before the complaint was answered")
-    assert day.outcome is not None
-    return day.outcome
+    watcher = ComplaintWatcher(feed, complaint, first_activity, live_scores)
+    await run_engine_day(
+        recorded, feed, database_url=get_showcase_database_url(), base_redis_url=host_side_redis_url(),
+        redis_client_factory=host_redis_factory, scorer=scorer, inspect=watcher.look,
+        options=EngineDayOptions(day_close_scores=True, live_scores=live_scores, trace_complaints=True),
+    )
+    require(watcher.outcome is not None, "the world ended before the complaint was answered")
+    assert watcher.outcome is not None
+    return watcher.outcome
 
 
 def same_day(first: str, second: str) -> bool:
