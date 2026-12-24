@@ -5,90 +5,24 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
 import fakeredis
 import pytest
 
-from decisions.action_config import DEFAULT_COSTS_PATH, load_decision_costs
-from decisions.action_store import costs_file_sha256
 from decisions.money_trace import TracePolicy
-from decisions.payment_calibration import Calibrator
-from decisions.trace_actions import TraceDesk, settle_traces
-from decisions.trace_ledger import Disputed
-from decisions.trace_store import StoredTrace, bank_session, load_trace, start_trace
+from decisions.trace_actions import TraceDesk
+from decisions.trace_store import StoredTrace
 from decisions.trace_worker import trace_loop
 from evaluation.ledger_in_memory import LedgerBook
-from features.payee_risk_store import write_payee_risk
+from showcase.level_23_banks import BANKS, COMPLAINT, START, THEFT, Banks, ref
 from tests.integration.conftest import get_test_database_url
-from tests.integration.test_money_traces import store_book
 
 pytestmark = pytest.mark.anyio
 
-RUN = "a1b2c3d4e5f60718"
-BANKS = ("bank_0", "bank_1", "bank_2")
-START = datetime(2026, 9, 10, 10, 0, tzinfo=timezone.utc)
-COMPLAINT = f"{RUN}-L000001"
-THEFT = f"{RUN}-theft"
 POLICY = TracePolicy("fifo", 10, 50, 1)
-
-
-def ref(name: str) -> str:
-    """A payment id of this run."""
-    return f"{RUN}-{name}"
-
-
-def no_delay(message: dict[str, Any]) -> int | None:
-    """Every hold request arrives at once."""
-    del message
-    return 0
-
-
-class Banks:
-    """The three banks of one test: their rows, the scores of their accounts, and the shared desk."""
-
-    def __init__(self, owner: asyncpg.Connection, pool: asyncpg.Pool) -> None:
-        """Starts with empty ledgers and no scores."""
-        self.owner, self.pool = owner, pool
-        self.redis = fakeredis.FakeRedis()
-        line = Calibrator(x_thresholds=(0.0, 1.0), y_thresholds=(0.0, 1.0))
-        costs = load_decision_costs()
-        self.desk = TraceDesk(self.redis, line, costs, costs_file_sha256(DEFAULT_COSTS_PATH), POLICY.hold_rule)
-
-    async def load(self, book: LedgerBook, scores: dict[str, float]) -> None:
-        """Stores a bank's rows, opens its accounts and scores them the day before."""
-        await store_book(self.owner, book, book.bank)
-        for account, score in scores.items():
-            kind = "current" if account in book.shops else "savings"
-            await self.owner.execute(
-                "INSERT INTO bank_account_events (bank_id, event_id, account_id, kind, event_time, details) "
-                "VALUES ($1, $2, $3, 'account_opened', $4, jsonb_build_object('account_type', $5::text))",
-                book.bank, f"open-{account}", account, START - timedelta(days=30), kind,
-            )
-            write_payee_risk(self.redis, RUN, book.bank, account, START - timedelta(days=1), score, 0)
-
-    async def complain(self, bank: str = "bank_0", minute: int = 60, complaint: str = COMPLAINT, *refs: str) -> int:
-        """The victim complains to their bank."""
-        async with bank_session(self.pool, bank)() as connection:
-            disputed = [Disputed(name) for name in refs or (THEFT,)]
-            return await start_trace(connection, RUN, bank, complaint, disputed, START + timedelta(minutes=minute))
-
-    async def settle(self, latency: Any = no_delay) -> dict[str, dict[int, str]]:
-        """Runs everything until nothing is left to do."""
-        return await settle_traces(self.pool, BANKS, POLICY, self.desk, latency)
-
-    async def trace(self, bank: str, trace_id: int) -> StoredTrace:
-        """One finished trace as its bank sees it."""
-        async with bank_session(self.pool, bank)() as connection:
-            trace = await load_trace(connection, bank, trace_id)
-        assert trace is not None and trace.result is not None
-        return trace
-
-    async def rows(self, query: str) -> list[dict[str, Any]]:
-        """Reads anything, as the owner of the test."""
-        return [dict(row) for row in await self.owner.fetch(query)]
 
 
 @pytest.fixture
@@ -98,7 +32,7 @@ async def banks(isolated_schema) -> AsyncIterator[Banks]:
     async with asyncpg.create_pool(
         get_test_database_url(), min_size=1, max_size=4, server_settings={"search_path": schema}
     ) as pool:
-        yield Banks(owner, pool)
+        yield Banks(owner, pool, fakeredis.FakeRedis(), POLICY)
 
 
 async def sita(banks: Banks) -> int:
@@ -262,6 +196,31 @@ async def test_the_background_loop_picks_up_a_complaint_by_itself(banks: Banks) 
         assert not loop.done()
     finally:
         loop.cancel()
+
+
+async def test_the_victim_is_never_held_when_the_money_comes_back_from_another_bank(banks: Banks) -> None:
+    """
+    The mule at bank_1 pays part of the money back to Sita at bank_0. The hold request for that payment reaches her
+    own bank, which must see that the account is hers. A stranger's account at bank_0 that got the rest is held.
+    """
+    home = LedgerBook(START, {"sita": 900_000, "friend": 0})
+    home.pay_away(0, THEFT, "sita", 500_000)
+    home.pay_in(5, ref("profit"), "sita", 100_000)
+    home.pay_in(6, ref("loot"), "friend", 400_000)
+    away = LedgerBook(START, {"mule": 0}, bank="bank_1")
+    away.pay_in(0, THEFT, "mule", 500_000, "bank_0")
+    away.pay_away(5, ref("profit"), "mule", 100_000, "bank_0")
+    away.pay_away(6, ref("loot"), "mule", 400_000, "bank_0")
+    # Even a very bad score must not matter for the victim.
+    await banks.load(home, {"sita": 0.99, "friend": 0.99})
+    await banks.load(away, {"mule": 0.9})
+    await banks.complain()
+    await banks.settle()
+    actions = await banks.rows("SELECT account_id, amount_paise FROM actions")
+    assert actions == [{"account_id": "friend", "amount_paise": 400_000}]
+    [refund] = await banks.rows("SELECT result->'stopped'->'refunded'->>'fifo_paise' AS paise FROM traces "
+                                f"WHERE origin_ref = '{ref('profit')}'")
+    assert refund == {"paise": "100000"}
 
 
 async def test_a_hold_that_lands_after_the_money_left_is_too_late(banks: Banks) -> None:
