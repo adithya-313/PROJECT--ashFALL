@@ -103,6 +103,9 @@ class StoredDecision:
         needs_approval: True when the winner needed an analyst.
         reasons: The reason lines, in the order they were saved.
         actions: The saved actions rows, in insertion order (complaint order for a lien or hold).
+        risk_source: The account score the decision was made with: "day_close" or "live". None when it was not
+            recorded: a payment case, or a decision from before migration 0028.
+        risk_scored_at: The moment that score looked at, or None.
     """
 
     decision_id: int
@@ -111,6 +114,8 @@ class StoredDecision:
     needs_approval: bool
     reasons: tuple[str, ...]
     actions: tuple[StoredAction, ...]
+    risk_source: str | None
+    risk_scored_at: datetime | None
 
 
 def costs_file_sha256(path: Path) -> str:
@@ -294,13 +299,15 @@ async def save_action_choice(
                 run_id, bank_id, case_id, account_id, case_kind, account_type,
                 mule_probability, balance_paise, payment_amount_paise, complaint_ids,
                 chosen_action, needs_approval, expected_harm_paise,
-                reasons, candidates, costs_sha256, decided_at, expires_at
+                reasons, candidates, costs_sha256, decided_at, expires_at,
+                risk_source, risk_scored_at
             )
             VALUES (
                 $1, $2, $3, $4, $5, $6,
                 $7, $8, $9, $10,
                 $11, $12, $13,
-                $14::jsonb, $15::jsonb, $16, $17, $18
+                $14::jsonb, $15::jsonb, $16, $17, $18,
+                $19, $20
             )
             ON CONFLICT (run_id, bank_id, case_id) DO NOTHING
             RETURNING id
@@ -323,6 +330,8 @@ async def save_action_choice(
             costs_sha256,
             decided_at,
             expires_at,
+            case.risk_source,
+            case.risk_scored_at,
         )
 
         if decision_id is None:
@@ -607,7 +616,7 @@ async def load_stored_decision(
     """
     row = await connection.fetchrow(
         """
-        SELECT id, chosen_action, expected_harm_paise, needs_approval, reasons
+        SELECT id, chosen_action, expected_harm_paise, needs_approval, reasons, risk_source, risk_scored_at
         FROM decisions
         WHERE run_id = $1 AND bank_id = $2 AND case_id = $3
         """,
@@ -652,4 +661,6 @@ async def load_stored_decision(
         needs_approval=row["needs_approval"],
         reasons=reasons,
         actions=stored_actions,
+        risk_source=row["risk_source"],
+        risk_scored_at=row["risk_scored_at"],
     )

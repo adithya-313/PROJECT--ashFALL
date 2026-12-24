@@ -216,6 +216,7 @@ class ReplayDropContext:
     dpip_key: str
     registry_wired: bool = False
     registry_wired_reason: str = "no nationalsim screener or DPIP key in replay until 16d"
+    complaints_traced: bool = False
 
 
 @dataclass(frozen=True)
@@ -242,6 +243,7 @@ class ReplayResult:
     registry_screens_unknown: int = 0
     feature_log_sha256: str = ""
     profile: dict[str, Any] = field(default_factory=dict)
+    complaints_traced: bool = False
 
 
 def compute_feature_log_sha256(rows: Sequence[asyncpg.Record]) -> str:
@@ -1107,11 +1109,15 @@ async def run_replay(
     world_registry_reporting: bool | None = None,
     registry_settings: RegistryReplaySettings | None = None,
     payee_risk_triton_url: str | None = None,
+    trace_complaints: bool = False,
 ) -> ReplayResult:
     """
     WHAT: Drives the complete operational pipeline in world-time order to replay a recorded simulation run.
     WHY: Implements architect decisions C2, 16b Q1-Q3, P1, S1, S2, and 16b-3b Ruling (R1-R3).
     The profile times each phase of the run and is returned in ReplayResult for measurement.
+    trace_complaints: a complaint starts a money trace, as it does over HTTP with MONEY_TRACER_ENABLED. Off by default
+    and never read from the environment, so a dataset cannot change because a switch was left on. The value is part of
+    ReplayDropContext and ReplayResult, and the dataset manifest records it.
     """
     profile = ReplayProfile()
     started = time.perf_counter()
@@ -1348,6 +1354,7 @@ async def run_replay(
                 payment_scorer=model_scorer if model_bank else None,
                 payment_calibrator=model_calibrator if model_bank else None,
                 dpip_key=registry_driver.key if bank_screener is not None and registry_driver is not None else None,
+                trace_complaints=trace_complaints,
             )
 
         connectors = MockBankConnectors(
@@ -1626,6 +1633,7 @@ async def run_replay(
                 registry_wired_reason=(
                     REGISTRY_WIRED_REASON if registry_driver is not None else REGISTRY_NOT_WIRED_REASON
                 ),
+                complaints_traced=trace_complaints,
             )
             await before_drop_hook(drop_ctx)
 
@@ -1659,6 +1667,7 @@ async def run_replay(
             registry_screens_unknown=registry_driver.stats.unknown if registry_driver is not None else 0,
             feature_log_sha256=sha256_hash,
             profile=profile.to_dict(),
+            complaints_traced=trace_complaints,
         )
 
     finally:

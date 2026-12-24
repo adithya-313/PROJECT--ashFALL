@@ -17,9 +17,9 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from decisions.payee_visibility import REASON_NO_PRIOR_DAY
 from features.account_keys import get_default_settings
@@ -50,6 +50,10 @@ def make_payee_risk_key(
     return f"{prefix}:{run_id}:{bank_id}:payee_risk:{account_id}"
 
 
+#: Which of the two stores a score was read from: the day close at midnight, or live account risk (A-079).
+RiskSource = Literal["day_close", "live"]
+
+
 @dataclass(frozen=True)
 class AccountRisk:
     """
@@ -60,11 +64,14 @@ class AccountRisk:
         moment: The moment the account was looked at: midnight for a day close, any time for a live score.
         raw_score: The account model's probability before calibration, from 0 to 1.
         rules_fired: How many serving rules fired on the same feature values.
+        source: The store it was read from, set by the reader. None for a score that has not been stored yet. It says
+            where a score came from, not what it is, so it does not count when two scores are compared.
     """
 
     moment: datetime
     raw_score: float
     rules_fired: int
+    source: RiskSource | None = field(default=None, compare=False)
 
 
 def _parse_iso_datetime(value: str | datetime) -> datetime:
@@ -297,7 +304,8 @@ def read_day_close_risk(
     newest = prior_entries[-1]
 
     return AccountRisk(
-        _parse_iso_datetime(newest["snapshot_time"]), float(newest["raw_score"]), int(newest["rules_fired"])
+        _parse_iso_datetime(newest["snapshot_time"]), float(newest["raw_score"]), int(newest["rules_fired"]),
+        source="day_close",
     )
 
 

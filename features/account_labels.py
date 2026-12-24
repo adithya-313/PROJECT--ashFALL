@@ -32,7 +32,7 @@ from features.account_keys import (
 from features.account_reader import read_side_records_many
 from features.account_records import arrival_from_row
 from features.account_summaries import read_counterparty_days_many
-from features.ingest_watermark import record_poller_watermark
+from features.ingest_watermark import record_poller_watermark, watermark_after_poll
 
 logger = logging.getLogger(__name__)
 
@@ -218,8 +218,9 @@ async def apply_feedback_since(
                 last_id = row_id
             await apply_feedback_row(connection, redis_client, row, cfg)
 
-    watermark_ts = int(to_unix_seconds(poll_start_time)) - cfg.commit_grace
-    record_poller_watermark(redis_client, bank_id, "feedback", watermark_ts, run_id=run_id)
+    watermark_ts = watermark_after_poll(poll_start_time, len(rows), batch_size, cfg.commit_grace)
+    if watermark_ts is not None:
+        record_poller_watermark(redis_client, bank_id, "feedback", watermark_ts, run_id=run_id)
 
     return last_id
 
@@ -341,8 +342,9 @@ async def apply_complaints_since(
                 last_id = row_id
             apply_complaint_row(redis_client, row, cfg)
 
-    watermark_ts = int(to_unix_seconds(poll_start_time)) - cfg.commit_grace
-    record_poller_watermark(redis_client, bank_id, "complaints", watermark_ts, run_id=run_id)
+    watermark_ts = watermark_after_poll(poll_start_time, len(rows), batch_size, cfg.commit_grace)
+    if watermark_ts is not None:
+        record_poller_watermark(redis_client, bank_id, "complaints", watermark_ts, run_id=run_id)
 
     return last_id
 

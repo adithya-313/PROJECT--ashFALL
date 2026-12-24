@@ -12,12 +12,14 @@ mislead the bank and the victim.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from showcase import level_23_c as live
 from showcase import level_23_checks as c
+from showcase import level_23_d as facts
 from showcase import level_23_u as u
 from showcase.framework import CheckDefinition, CheckOutcome
-from showcase.isolation import get_showcase_database_url
+from showcase.isolation import cleanup_workspace, create_workspace, get_showcase_database_url
 from showcase.level_22_u import find_missing_ui_tools
 from showcase.preconditions import check_database
 
@@ -38,8 +40,11 @@ WHAT_YOU_SAW = (
     f"no score and no case. That world (seed {c.setting('live_day_world')['seed']}) was chosen because it leads to a "
     f"lien: of {c.setting('live_day_similar_complaints')} similar complaints in the search, "
     f"{c.setting('live_day_similar_liens')} did. Held money has not been returned: the two are always reported "
-    "separately. The screens were then used in a real browser, and every amount was compared with the API. In quick "
-    "mode the screens and the day with live account risk are read from the committed records of a full run."
+    "separately. Part d looked at the facts underneath: with more rows waiting than one batch holds, the watermark "
+    "stood still and no account was scored until the last row was read; one complaint gave the same trace over HTTP "
+    "and in-process; a replayed dataset kept its hash; and the lien decision named the score it was made with. The "
+    "screens were then used in a real browser, and every amount was compared with the API. In quick mode the screens, "
+    "the replayed dataset and the day with live account risk are read from the committed records of a full run."
 )
 
 
@@ -52,8 +57,26 @@ async def find_missing_preconditions() -> list[str]:
     return missing + find_missing_ui_tools()
 
 
+def in_its_own_workspace(check: CheckDefinition) -> CheckDefinition:
+    """
+    Gives a check an empty workspace instead of the one all checks of a level share. The part d checks read whole
+    tables, so rows that an earlier check left there would be taken for their own.
+    """
+
+    async def run(shared: object) -> CheckOutcome:
+        """Runs the check in a new workspace and always removes it."""
+        del shared
+        workspace = await create_workspace()
+        try:
+            return await check.run(workspace)
+        finally:
+            await cleanup_workspace(workspace)
+
+    return replace(check, run=run)
+
+
 def get_checks(quick: bool = False) -> list[CheckDefinition]:
-    """Returns the Level 23 checks. Quick mode changes parts c and u only, because the others take seconds."""
+    """Returns the Level 23 checks. Quick mode changes parts c, d and u only, because the others take seconds."""
     del quick
 
     def d(
@@ -131,5 +154,6 @@ def get_checks(quick: bool = False) -> list[CheckDefinition]:
             "b",
         ),
         *live.get_checks(),
+        *[in_its_own_workspace(check) for check in facts.get_checks()],
         *u.get_checks(),
     ]

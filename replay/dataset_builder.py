@@ -78,6 +78,7 @@ class WorldExtract:
     label_rows: list[dict[str, Any]]
     clock_start: str = "2026-09-01"
     label_status_rows: list[dict[str, Any]] = field(default_factory=list)
+    complaints_traced: bool = False
 
 
 @dataclass
@@ -227,6 +228,7 @@ async def extract_world(
         label_rows=label_rows,
         label_status_rows=label_status_rows,
         clock_start=clock_start,
+        complaints_traced=ctx.complaints_traced,
     )
 
 
@@ -562,6 +564,7 @@ def build_dataset(
         "registry_wired_reason": (
             extracts[0].registry_wired_reason if extracts else ""
         ),
+        "complaints_traced": any(e.complaints_traced for e in extracts),
         "code_version": code_ver,
         "content_hash": "",
         "row_counts": {

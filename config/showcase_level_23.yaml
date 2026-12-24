@@ -58,3 +58,21 @@ showcase_level_23:
     label: policy
     reason: "The scam gang of that world."
     derived_from: "the Level 12 complaint fixture, scaled down as in tests/integration/test_replay_labels_snapshots.py"
+
+  backlog_rows:
+    value: 1200
+    label: policy
+    reason: "How many account events are waiting when the pipeline starts in part d. More than two batches of account_event_batch_size (500), so the watermark has to wait through several full passes."
+    derived_from: "Level 23d; the size named in its test plan"
+
+  dataset_code_version:
+    value: "level-23d-dataset-check"
+    label: policy
+    reason: "The code version the dataset check of part d gives its world. A run id contains the code version, normally the git commit, so without a fixed one every commit would give other ids and another hash."
+    derived_from: "world/run_identity.py (make_run_id)"
+
+  dataset_content_hash:
+    value: "c8e7e230ce7fac04279dbde09e8c201acf819fba4c572873dc0ec7d360c1caf1"
+    label: measured
+    reason: "content_hash of the dataset that the part c world gives when it is replayed with every option off. Measured before Level 23d changed anything; part d replays it again and must get the same."
+    derived_from: "main at 259f9bd (Level 23c merged), 2026-12-25: 928 payments, 941 snapshots, 4 labels"

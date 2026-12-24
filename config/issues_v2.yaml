@@ -1206,7 +1206,33 @@ issues:
   23-3:
     title: "A poller moves its watermark forward although rows are still waiting, when more than one batch is due"
     origin: revision_2
-    status: planned
+    status: built
     levels: [15, 23]
-    parts: []
-    later_work: ["Level 23: part 23d, a full batch must not move the watermark. Until then a score or a payment decision made during a backlog can miss facts the watermark says were read (features/account_stream.py, features/account_labels.py)."]
+    parts: [23d]
+    evidence:
+      - {kind: test, file: tests/integration/test_poller_backlog.py, name: test_the_watermark_waits_until_the_last_batch_is_read}
+      - {kind: test, file: tests/integration/test_poller_backlog.py, name: test_exactly_one_batch_moves_the_watermark_on_the_next_pass}
+      - {kind: test, file: tests/integration/test_poller_backlog.py, name: test_a_decision_during_the_backlog_uses_only_what_the_watermark_covers}
+      - {kind: test, file: tests/integration/test_poller_backlog.py, name: test_live_scoring_waits_for_the_backlog_and_then_gives_the_usual_score}
+    later_work: []
+  23-4:
+    title: "A complaint sent in-process is stored but starts no trace, while the same complaint over HTTP does"
+    origin: revision_2
+    status: built
+    levels: [14, 23]
+    parts: [23d]
+    evidence:
+      - {kind: test, file: tests/integration/test_complaint_traces.py, name: test_a_complaint_leads_to_the_same_trace_over_http_and_in_process}
+      - {kind: test, file: tests/integration/test_complaint_traces.py, name: test_the_environment_switch_does_not_reach_the_in_process_client}
+      - {kind: test, file: tests/integration/test_complaint_traces.py, name: test_a_complaint_whose_trace_fails_is_not_stored}
+    later_work: []
+  23-5:
+    title: "A stored decision does not say whether its account score was live or from the day close"
+    origin: revision_2
+    status: built
+    levels: [21, 23]
+    parts: [23d]
+    evidence:
+      - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_an_account_decision_names_its_score}
+      - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_a_payment_decision_names_no_account_score}
+    later_work: ["Level 25: show the source and its time in the case API and on the case page."]

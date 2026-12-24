@@ -627,6 +627,40 @@ async def request_trace(connection: asyncpg.Connection, bank_id: str, complaint:
     return await start_trace(connection, run_id, bank_id, complaint.complaint_id, disputed, complaint.received_at)
 
 
+async def store_complaint(
+    connection: asyncpg.Connection,
+    bank_id: str,
+    complaint: ComplaintRequest,
+    *,
+    trace: bool,
+    ingestion_clock: Clock | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """
+    Purpose:
+        Stores a complaint and, when tracing is on, writes down that its payments must be traced. The HTTP route and
+        InProcessBankClient both call this, so a complaint leads to the same trace whichever way it came in.
+
+    Inputs:
+        connection: An open connection with the bank's rights, inside the caller's transaction.
+        bank_id: The bank that received the complaint.
+        complaint: The checked complaint.
+        trace: Whether to start a trace. The caller decides: the route from MONEY_TRACER_ENABLED, the in-process
+            client from its own option.
+        ingestion_clock: Stamps the arrival time, for runs on a world clock.
+
+    Returns:
+        The status code and the answer for the bank.
+
+    Side effects / errors:
+        Writes one complaint and at most one trace in the same transaction. When the trace cannot be written the error
+        is passed on, so the caller's transaction ends without the complaint: no stored complaint can miss its trace.
+    """
+    answer = await record_complaint(connection, bank_id, complaint, ingestion_clock=ingestion_clock)
+    if trace:
+        await request_trace(connection, bank_id, complaint)
+    return answer
+
+
 async def record_withdrawal(
     pool_or_conn: asyncpg.Pool | asyncpg.Connection,
     bank_id: str,
@@ -755,6 +789,7 @@ class InProcessBankClient:
         dpip_key: str | None = None,
         payment_scorer: PaymentScorer | None = None,
         payment_calibrator: PaymentCalibrator | None = None,
+        trace_complaints: bool = False,
     ) -> None:
         """
         Initializes an in-process client instance.
@@ -775,6 +810,9 @@ class InProcessBankClient:
                 the offline path honours no deadline and no in-flight cap, so the caller builds it with
                 enforce_latency_limits=False; a timing-dependent answer would break replay determinism.
             payment_calibrator: The shipped calibrator, used to store the calibrated score of a model answer.
+            trace_complaints: Whether a complaint starts a money trace. Only this option decides it. The setting
+                MONEY_TRACER_ENABLED is for the HTTP route: a switch left on in the environment must not change what
+                a replay or a dataset build stores.
 
         Raises:
             ValueError: If payment_scorer enforces the live latency limits. A-076 (b) keeps no deadline and no
@@ -798,6 +836,7 @@ class InProcessBankClient:
         self._decision_feature_logging = decision_feature_logging
         self._payment_scorer = payment_scorer
         self._payment_calibrator = payment_calibrator
+        self._trace_complaints = trace_complaints
 
     async def post(self, path: str, body_bytes: bytes, idempotency_key: str) -> IdempotentOutcome:
         """
@@ -887,10 +926,11 @@ class InProcessBankClient:
             complaint_model = parse_raw_body(body_bytes, ComplaintRequest)
 
             async def handler(connection: asyncpg.Connection) -> tuple[int, dict[str, Any]]:
-                return await record_complaint(
+                return await store_complaint(
                     connection,
                     self._bank_id,
                     complaint_model,
+                    trace=self._trace_complaints,
                     ingestion_clock=self._ingestion_clock,
                 )
 
