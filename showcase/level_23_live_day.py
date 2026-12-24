@@ -133,9 +133,12 @@ def find_same_day_complaint(feed: BankFeed, world_start: datetime) -> tuple[Bank
     """
     active: dict[str, datetime] = {}
     records: list[Any] = []
-    for by_bank in (feed.payments_by_bank, feed.account_events_by_bank, feed.withdrawals_by_bank):
-        for bank_records in by_bank.values():
-            records.extend(bank_records)
+    for payments in feed.payments_by_bank.values():
+        records.extend(payments)
+    for events in feed.account_events_by_bank.values():
+        records.extend(events)
+    for withdrawals in feed.withdrawals_by_bank.values():
+        records.extend(withdrawals)
     for record in records:
         if record.event_time >= world_start:
             active[record.account_id] = min(active.get(record.account_id, record.event_time), record.event_time)
