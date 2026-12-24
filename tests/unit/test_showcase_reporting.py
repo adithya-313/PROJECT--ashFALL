@@ -7,6 +7,8 @@ from pathlib import Path
 import orjson
 
 from showcase.framework import CheckResult, LevelResult
+import pytest
+
 from showcase.reporting import make_timeline_chart_svg, render_chart, write_level_report
 
 EVIL_NAME = "<script>alert(1)</script>"
@@ -109,3 +111,23 @@ def test_timeline_chart_renders_exactly_as_before():
     )
     assert render_chart(chart) == expected
     assert render_chart({"type": "pie"}) == "<p>Unknown chart type: pie</p>"
+
+
+def test_a_money_graph_draws_every_payment_and_escapes_its_text() -> None:
+    """One box per account, one arrow per payment, and an arrow to nowhere is an error instead of a missing payment."""
+    chart = {
+        "type": "money_graph",
+        "title": "t",
+        "columns": ["bank_0", "bank_1"],
+        "nodes": [
+            {"id": "a", "column": 0, "row": 0, "title": "<b>a</b>", "note": "n"},
+            {"id": "b", "column": 1, "row": 0, "title": "b", "note": "n"},
+            {"id": "c", "column": 1, "row": 1, "title": "c", "note": "n"},
+        ],
+        "edges": [{"from": "a", "to": "b", "label": "10"}, {"from": "b", "to": "c", "label": "7"}],
+    }
+    svg = render_chart(chart)
+    assert (svg.count("<rect"), svg.count("<line")) == (3, 2)
+    assert "&lt;b&gt;a" in svg and "<b>" not in svg
+    with pytest.raises(KeyError):
+        render_chart({**chart, "edges": [{"from": "a", "to": "missing", "label": "10"}]})

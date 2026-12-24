@@ -196,11 +196,66 @@ def _scatter_marker(shape: str, x: float, y: float, color: str) -> str:
     return f'<polygon points="{points}" fill="{color}" opacity="0.8"/>'
 
 
+#: Space for one column and one row of a money graph, the size of its boxes, and the room above for the headings.
+GRAPH_COLUMN, GRAPH_ROW, GRAPH_BOX_W, GRAPH_BOX_H, GRAPH_TOP = 280, 84, 150, 46, 62
+
+
+def make_money_graph_svg(chart: dict[str, Any]) -> str:
+    """
+    WHAT: Draws who paid whom: boxes in columns, and an arrow with its amount for every payment.
+
+    Args:
+        chart: {"title", "columns": [heading, ...], "nodes": [{"id", "column", "row", "title", "note"}, ...],
+            "edges": [{"from", "to", "label"}, ...]}. An edge goes to a later column or down within one.
+
+    Returns:
+        The SVG text, with every string escaped.
+
+    Raises:
+        KeyError: when an edge names a node that does not exist, because a missing arrow would hide a payment.
+    """
+    places = {node["id"]: (20 + node["column"] * GRAPH_COLUMN, GRAPH_TOP + node["row"] * GRAPH_ROW)
+              for node in chart["nodes"]}
+    width = 20 + len(chart["columns"]) * GRAPH_COLUMN
+    height = max(y for _, y in places.values()) + GRAPH_BOX_H + 20
+    parts = [
+        f'<svg viewBox="0 0 {width} {height}" width="{width}" role="img" xmlns="http://www.w3.org/2000/svg" '
+        'font-family="sans-serif" font-size="12">',
+        '<defs><marker id="money" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" '
+        'orient="auto"><path d="M0 0L8 4L0 8z" fill="#c2410c"/></marker></defs>',
+        f'<text x="20" y="18" font-weight="bold">{escape(str(chart.get("title", "")))}</text>',
+    ]
+    for column, heading in enumerate(chart["columns"]):
+        parts.append(f'<text x="{20 + column * GRAPH_COLUMN}" y="46" fill="#555">{escape(str(heading))}</text>')
+    for edge in chart["edges"]:
+        (x1, y1), (x2, y2) = places[edge["from"]], places[edge["to"]]
+        if x1 == x2:
+            start, end = (x1 + GRAPH_BOX_W / 2, y1 + GRAPH_BOX_H), (x2 + GRAPH_BOX_W / 2, y2)
+            label_x, anchor = start[0] + 8, "start"
+        else:
+            start, end = (x1 + GRAPH_BOX_W, y1 + GRAPH_BOX_H / 2), (x2, y2 + GRAPH_BOX_H / 2)
+            label_x, anchor = (start[0] + end[0]) / 2, "middle"
+        label_y = (start[1] + end[1]) / 2 + (4 if x1 == x2 else -6)
+        parts.append(f'<line x1="{start[0]}" y1="{start[1]}" x2="{end[0]}" y2="{end[1]}" stroke="#c2410c" '
+                     'stroke-width="1.6" marker-end="url(#money)"/>')
+        parts.append(f'<text x="{label_x}" y="{label_y}" text-anchor="{anchor}">{escape(str(edge["label"]))}</text>')
+    for node in chart["nodes"]:
+        x, y = places[node["id"]]
+        parts.append(f'<rect x="{x}" y="{y}" width="{GRAPH_BOX_W}" height="{GRAPH_BOX_H}" rx="8" fill="#fff" '
+                     'stroke="#475569"/>')
+        parts.append(f'<text x="{x + 10}" y="{y + 19}" font-weight="bold">{escape(str(node["title"]))}</text>')
+        parts.append(f'<text x="{x + 10}" y="{y + 36}" fill="#555">{escape(str(node["note"]))}</text>')
+    return "".join(parts) + "</svg>"
+
+
 def render_chart(chart: dict[str, Any]) -> str:
     """
-    Turn the chart dict a check attached into SVG text: {"type": "timeline", ...} as before, or
-    {"type": "scatter", "title", "x_label", "y_label", "series": [{"name", "points": [[x, y], ...]}, ...]}.
+    Turn the chart dict a check attached into SVG text: {"type": "timeline", ...} as before,
+    {"type": "scatter", "title", "x_label", "y_label", "series": [{"name", "points": [[x, y], ...]}, ...]}, or
+    {"type": "money_graph", ...} (see make_money_graph_svg).
     """
+    if chart.get("type") == "money_graph":
+        return make_money_graph_svg(chart)
     if chart.get("type") == "scatter":
         series = [
             (str(item["name"]), [(float(x), float(y)) for x, y in item["points"]]) for item in chart.get("series", [])
