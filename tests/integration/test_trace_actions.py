@@ -3,6 +3,7 @@
 #          liens that never hold the same rupee twice, one hold request per payment, an honest answer, and a trace
 #          that goes on at the next bank without either bank seeing the other's rows.
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -18,6 +19,7 @@ from decisions.payment_calibration import Calibrator
 from decisions.trace_actions import TraceDesk, settle_traces
 from decisions.trace_ledger import Disputed
 from decisions.trace_store import StoredTrace, bank_session, load_trace, start_trace
+from decisions.trace_worker import trace_loop
 from evaluation.ledger_in_memory import LedgerBook
 from features.payee_risk_store import write_payee_risk
 from tests.integration.conftest import get_test_database_url
@@ -188,6 +190,78 @@ async def test_a_split_sends_one_request_per_payment(banks: Banks) -> None:
     assert len(states["bank_1"]) == 3
     [total] = await banks.rows("SELECT sum(amount_paise)::bigint AS held, count(*) AS liens FROM actions")
     assert total == {"held": 600_000, "liens": 3}
+
+
+async def test_each_payment_gets_its_own_answer(banks: Banks) -> None:
+    """Of two payments of one complaint, one is held and the other was already withdrawn at the other bank."""
+    book = LedgerBook(START, {"victim": 900_000, "mule": 0})
+    book.pay(0, THEFT, "victim", "mule", 600_000)
+    book.pay_away(5, ref("kept"), "mule", 400_000)
+    book.pay_away(5, ref("gone"), "mule", 200_000)
+    away = LedgerBook(START, {"x": 0, "y": 0}, bank="bank_1")
+    away.pay_in(5, ref("kept"), "x", 400_000, "bank_0")
+    away.pay_in(5, ref("gone"), "y", 200_000, "bank_0")
+    away.withdraw(9, ref("w-1"), "y", 200_000)
+    await banks.load(book, {"mule": 0.9})
+    await banks.load(away, {"x": 0.9, "y": 0.9})
+    await banks.complain()
+    await banks.settle()
+    holds = await banks.rows("SELECT payment_id, status, held_paise FROM trace_holds ORDER BY payment_id")
+    assert holds == [
+        {"payment_id": ref("gone"), "status": "too_late", "held_paise": 0},
+        {"payment_id": ref("kept"), "status": "applied", "held_paise": 400_000},
+    ]
+
+
+async def test_a_defect_in_one_trace_does_not_stop_the_others(banks: Banks, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The error is raised and named on the trace, and the next round finishes the other complaint."""
+    await sita(banks)
+    real_follow_up = TraceDesk.follow_up
+
+    async def broken_once(desk: TraceDesk, connection: Any, trace: StoredTrace, result: Any) -> dict[str, Any]:
+        """Fails for the first complaint only."""
+        if trace.complaint_id == COMPLAINT:
+            raise ZeroDivisionError("a defect")
+        return await real_follow_up(desk, connection, trace, result)
+
+    monkeypatch.setattr(TraceDesk, "follow_up", broken_once)
+    await banks.complain("bank_0", 61, ref("L2"))
+    with pytest.raises(ZeroDivisionError):
+        await banks.settle()
+    await banks.settle()
+    found = await banks.rows("SELECT status, failure_reason FROM traces WHERE bank_id = 'bank_0' ORDER BY id")
+    assert found == [
+        {"status": "failed", "failure_reason": "internal error: ZeroDivisionError"},
+        {"status": "complete", "failure_reason": None},
+    ]
+
+
+async def test_the_background_loop_picks_up_a_complaint_by_itself(banks: Banks) -> None:
+    """The loop is started first, survives a round without a database, and then finishes the complaint."""
+    outages = [asyncpg.InterfaceError("pool is closing")]
+
+    class PoolAfterRestart:
+        """The real pool, whose first use fails the way it does while Postgres restarts."""
+
+        def acquire(self) -> Any:
+            """Raises once, then hands out real connections."""
+            if outages:
+                raise outages.pop()
+            return banks.pool.acquire()
+
+    pool: Any = PoolAfterRestart()
+    loop = asyncio.create_task(trace_loop(pool, BANKS, POLICY, banks.desk, pause_seconds=0.01))
+    try:
+        await sita(banks)
+        for _ in range(300):
+            [done] = await banks.rows("SELECT count(*) FILTER (WHERE status = 'applied') AS answered FROM trace_holds")
+            if done["answered"] == 2:
+                break
+            await asyncio.sleep(0.02)
+        assert (done["answered"], outages) == (2, [])
+        assert not loop.done()
+    finally:
+        loop.cancel()
 
 
 async def test_a_hold_that_lands_after_the_money_left_is_too_late(banks: Banks) -> None:

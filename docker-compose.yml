@@ -21,6 +21,10 @@ services:
       - "8000:8000"
     volumes:
       - ./models/mule_payment:/app/models/mule_payment:ro
+      # Only the money tracer (MONEY_TRACER_ENABLED) reads these: the account calibrator and the model card that
+      # proves it is the right one.
+      - ./models/mule_account:/app/models/mule_account:ro
+      - ./reports/level_18/model_cards:/app/reports/level_18/model_cards:ro
     depends_on:
       postgres:
         condition: service_healthy

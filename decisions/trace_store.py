@@ -296,7 +296,8 @@ async def run_trace(
     Side effects / errors:
         Raises LookupError for an unknown trace. Rows that do not add up make the trace "failed". A lost connection
         makes it "interrupted", or leaves it "running" when even that cannot be written; both are resumed. Any other
-        error is raised: it is a defect, and hiding it would leave a trace silently unfinished.
+        error is a defect: the trace is marked as failed, so it cannot stop the ones behind it, and the error is
+        raised.
     """
     try:
         async with session() as connection:
@@ -314,14 +315,15 @@ async def run_trace(
             result = await walk_money(ledger, bank_id, await ledger.seeds(trace.disputed), policy)
         return await _store_result(session, trace, result, policy, follow_up)
     except LedgerGap as gap:
-        async with session() as connection:
-            await connection.execute(
-                "UPDATE traces SET status = $2, failure_reason = $3 WHERE id = $1 AND status = $4",
-                trace_id, FAILED, str(gap), RUNNING,
-            )
+        await _mark_failed(session, trace_id, str(gap))
         return FAILED
     except CONNECTION_ERRORS:
         return await _mark_interrupted(session, trace_id)
+    except LookupError:
+        raise
+    except Exception as error:
+        await _mark_failed(session, trace_id, f"internal error: {type(error).__name__}")
+        raise
 
 
 async def _store_result(
@@ -344,6 +346,15 @@ async def _store_result(
             trace.trace_id, COMPLETE, orjson.dumps(document).decode(),
         )
     return COMPLETE
+
+
+async def _mark_failed(session: BankSession, trace_id: int, reason: str) -> None:
+    """Ends an attempt that cannot succeed by being repeated, with the reason."""
+    async with session() as connection:
+        await connection.execute(
+            "UPDATE traces SET status = $2, failure_reason = $3 WHERE id = $1 AND status = $4",
+            trace_id, FAILED, reason, RUNNING,
+        )
 
 
 async def _mark_interrupted(session: BankSession, trace_id: int) -> str:

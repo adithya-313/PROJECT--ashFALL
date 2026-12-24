@@ -86,6 +86,11 @@ class AppConfig(BaseSettings):
     # Lets the console decide cases and approve or reject actions. The console has no login, so anyone who can reach
     # it could then change a bank's data: for local use only, off by default. Reading is not affected by it.
     console_writes_enabled: bool = False
+    # The money tracer (Level 23): a complaint starts a trace, and the API runs the traces and carries the hold
+    # requests between the banks. Off by default; complaints are then stored exactly as before.
+    money_tracer_enabled: bool = False
+    # How long the tracer waits before it looks for new work again.
+    money_tracer_pause_seconds: float = Field(default=1.0, gt=0)
     # Policy decision: a local demo console; keeps a click-happy user from flooding the model server.
     console_what_if_per_minute: int = 60
 
