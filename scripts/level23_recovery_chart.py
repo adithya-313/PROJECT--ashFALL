@@ -77,8 +77,9 @@ def make_chart_png(document: dict[str, Any]) -> bytes:
     last = points[-1]
     figure.text(
         0.01, 0.01,
-        f"The world has no crypto exchange: {last['tracer']['at_collectors_share']:.1%} of the stolen money held by the "
-        f"tracer at {delay_label(int(last['delay_minutes']))} rests at crypto collectors and would be gone in real life.",
+        f"The world has no crypto exchange. Of the {last['tracer']['held_share']:.1%} the tracer holds at "
+        f"{delay_label(int(last['delay_minutes']))}, {last['tracer']['at_collectors_share']:.1%} rests at crypto "
+        "collectors and would be gone in real life.",
         fontsize=8, color="#475569",
     )
     figure.tight_layout(rect=(0, 0.03, 1, 1))
