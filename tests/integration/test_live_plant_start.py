@@ -25,7 +25,7 @@ from features.account_keys import get_default_settings
 from features.feature_partitions import create_missing_partitions
 from features.ingest_watermark import POLLER_SOURCES, record_payment_watermark, record_poller_watermark
 from features.live_account_risk import BankProgress, rescore_changed_accounts
-from features.live_lag import measure_lag_once, note_score_delays
+from features.live_lag import measure_analyst_work, measure_lag_once, note_score_delays
 from tests.integration.conftest import get_test_database_url
 from tests.integration.test_live_score_equals_day_close import WholeRowScorer, pay
 
@@ -164,3 +164,18 @@ async def test_the_delay_runs_from_the_first_unscored_arrival_and_skips_the_firs
     before = metric("ashfall_live_score_delay_seconds_sum", bank="bank_2") or 0.0
     note_score_delays("bank_2", now, [now - 7 * SECOND])
     assert metric("ashfall_live_score_delay_seconds_sum", bank="bank_2") == before + 7
+
+
+async def test_the_queue_and_the_labels_are_counted_per_bank_and_run(isolated_schema: Any) -> None:
+    connection, _ = isolated_schema
+    now = await connection.fetchval("SELECT now()")
+    for run, count in ((RUN, 2), ("f" * 16, 1)):
+        for number in range(count):
+            await connection.execute(
+                "INSERT INTO labels (run_id, bank_id, label_id, source, account_id, verdict, arrival_time) "
+                "VALUES ($1, $2, $3, 'complaint', 'acc', 'fraud', $4)", run, BANK, f"{run}-l{number}", now,
+            )
+    await measure_analyst_work(connection, run_id=RUN, banks=[BANK], cases_per_day=30)
+    assert metric("ashfall_labels_known", bank=BANK, source="complaint") == 2, "the other run is not counted"
+    assert metric("ashfall_cases_open", bank=BANK) == 0
+    assert metric("ashfall_cases_per_day", bank=BANK) == 30

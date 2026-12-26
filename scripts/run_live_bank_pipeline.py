@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.config import config  # noqa: E402
 from core.schema_check import require_migrated_database  # noqa: E402
+from decisions.analyst_cases import load_daily_capacity  # noqa: E402
 from decisions.payment_scorer import load_decision_scoring_modes  # noqa: E402
 from decisions.rules_config import load_serving_rules_config  # noqa: E402
 from features.account_keys import AccountFeaturesSettings, get_default_settings  # noqa: E402
@@ -61,6 +62,7 @@ from features.ingest_watermark import get_bank_watermark  # noqa: E402
 from features.live_account_risk import BankProgress, run_live_account_risk  # noqa: E402
 from features.live_lag import (  # noqa: E402
     PollerPositions,
+    measure_analyst_work,
     measure_lag_once,
     measure_lag_until_stopped,
     note_score_delays,
@@ -283,15 +285,21 @@ async def measure_lag(
     positions: PollerPositions,
     progress: dict[str, BankProgress] | None,
 ) -> None:
-    """Measures how far the other jobs are behind, on a connection of its own (features/live_lag.py)."""
+    """
+    Measures how far the other jobs are behind and what waits for the analysts, on a connection of its own
+    (features/live_lag.py).
+    """
+    cases_per_day = load_daily_capacity()
     async with pool.acquire() as connection:
-        await measure_lag_until_stopped(
-            partial(
-                measure_lag_once, connection, redis_client, run_id=run_id, banks=banks, positions=positions,
-                scoring_progress=progress,
-            ),
-            config.live_pipeline_lag_seconds,
-        )
+
+        async def measure() -> None:
+            """One round of all numbers."""
+            await measure_lag_once(
+                connection, redis_client, run_id=run_id, banks=banks, positions=positions, scoring_progress=progress
+            )
+            await measure_analyst_work(connection, run_id=run_id, banks=banks, cases_per_day=cases_per_day)
+
+        await measure_lag_until_stopped(measure, config.live_pipeline_lag_seconds)
 
 
 async def prepare_database(pool: Any, first_day: date) -> None:

@@ -9,6 +9,12 @@ facts and nothing looks broken. These four numbers show it:
     ashfall_accounts_awaiting_score    accounts with a new event and no new live score yet
     ashfall_live_score_delay_seconds   from an event's arrival at the bank to the score that includes it
 
+Three more show whether the analysts keep up with the engine:
+
+    ashfall_cases_open                 cases waiting for an analyst
+    ashfall_cases_per_day              how many cases the analysts of a bank can review in a day (config/case_queue.yaml)
+    ashfall_labels_known               answers known so far, by source: a complaint, the registry or an analyst
+
 The pipeline serves them on LIVE_PIPELINE_METRICS_PORT (core/config.py); Prometheus fetches them from there
 (infra/docker/prometheus.yml).
 """
@@ -24,7 +30,14 @@ from prometheus_client import Gauge, Histogram
 from features.ingest_watermark import get_bank_watermark
 from features.live_account_risk import BankProgress, find_changed_accounts
 
-__all__ = ["POLLER_TABLES", "PollerPositions", "measure_lag_once", "measure_lag_until_stopped", "note_score_delays"]
+__all__ = [
+    "POLLER_TABLES",
+    "PollerPositions",
+    "measure_analyst_work",
+    "measure_lag_once",
+    "measure_lag_until_stopped",
+    "note_score_delays",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +70,32 @@ LIVE_SCORE_DELAY = Histogram(
     # The upper edges of the counting groups, in seconds. The grace period alone is 5, so finer steps start there.
     buckets=(5, 6, 7, 8, 10, 12, 15, 20, 30, 60, 120, 300, 900),
 )
+
+
+CASES_OPEN = Gauge("ashfall_cases_open", "Cases of this run that wait for an analyst", ["bank"])
+CASES_PER_DAY = Gauge("ashfall_cases_per_day", "How many cases the bank's analysts can review in one day", ["bank"])
+LABELS_KNOWN = Gauge("ashfall_labels_known", "Labels of this run that have arrived so far", ["bank", "source"])
+
+
+async def measure_analyst_work(connection: Any, *, run_id: str, banks: list[str], cases_per_day: int) -> None:
+    """
+    Reads how many cases are open and how many labels have arrived, and puts them into the metrics.
+
+    In: the database owner's connection (it sees every bank), the run, its banks, and the daily capacity of one bank.
+    Changes: metrics only. Database errors are passed on.
+    """
+    for bank_id in banks:
+        waiting = await connection.fetchval(
+            "SELECT count(*) FROM analyst_cases WHERE bank_id = $1 AND run_id = $2 AND status = 'open'", bank_id, run_id
+        )
+        CASES_OPEN.labels(bank=bank_id).set(waiting)
+        CASES_PER_DAY.labels(bank=bank_id).set(cases_per_day)
+        rows = await connection.fetch(
+            "SELECT source, count(*) AS known FROM labels WHERE bank_id = $1 AND run_id = $2 GROUP BY source",
+            bank_id, run_id,
+        )
+        for row in rows:
+            LABELS_KNOWN.labels(bank=bank_id, source=row["source"]).set(row["known"])
 
 
 def note_score_delays(bank_id: str, scored_at: datetime, arrivals: Iterable[datetime]) -> None:
