@@ -246,12 +246,21 @@ class TritonAccountScorer:
         WHAT: Builds the binary FP32 input tensor, calls Triton, and reads the probabilities output.
         """
         import tritonclient.http as http_client
+        from geventhttpclient.response import HTTPConnectionClosed  # the network library inside tritonclient
 
         matrix = np.asarray(rows, dtype=np.float32)
         infer_input = http_client.InferInput("input", matrix.shape, "FP32")
         infer_input.set_data_from_numpy(matrix, binary_data=True)
         outputs = [http_client.InferRequestedOutput("probabilities", binary_data=True)]
-        result = self._client.infer(self._model_name, [infer_input], outputs=outputs)
+        try:
+            result = self._client.infer(self._model_name, [infer_input], outputs=outputs)
+        except (HTTPConnectionClosed, ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            # The client keeps one connection open between two calls, and the model server closes it after a quiet
+            # time, for example during the hours before the day close. We only notice when we send the next request.
+            # Asking once more opens a new connection. That is safe because a score is only calculated and changes
+            # nothing on the server. A second failure is a real one and is passed on.
+            logger.info("the model server had closed the idle connection; asking again on a new one")
+            result = self._client.infer(self._model_name, [infer_input], outputs=outputs)
         probabilities = result.as_numpy("probabilities")
         scores = [float(row[1]) for row in probabilities]
         if len(scores) != len(rows):
