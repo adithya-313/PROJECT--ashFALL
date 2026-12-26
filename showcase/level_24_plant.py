@@ -28,7 +28,8 @@ import orjson
 from api.v1.bank_clients import SignedHttpBankClient
 from benchmarks.in_process_mode import RESULT_MARK
 from benchmarks.load_run import day_the_pipeline_closes
-from showcase.level_19_live import REPO_ROOT, LiveStack, compose
+from showcase.level_19_checks import _wait_for_triton
+from showcase.level_19_live import API_URL, REPO_ROOT, LiveStack, compose
 
 __all__ = ["DockerPlant", "PIPELINE_METRICS_PORT", "PROMETHEUS_URL"]
 
@@ -45,6 +46,8 @@ class DockerPlant:
 
     #: Where k6 finds the API: the name of the container, because k6 runs in the same network.
     api_url_for_k6 = "http://api:8000"
+    #: Where this machine finds it.
+    api_url = API_URL
     prometheus_url = PROMETHEUS_URL
 
     def __init__(self, stack: LiveStack) -> None:
@@ -66,6 +69,20 @@ class DockerPlant:
     def bank_client(self) -> SignedHttpBankClient:
         """bank_0's own client: it signs every request, as a real bank would."""
         return self.stack.clients["bank_0"]
+
+    @property
+    def redis(self) -> Any:
+        """The plant's own Redis database, as seen from this machine."""
+        return self.stack.store
+
+    def stop_model_server(self) -> None:
+        """Stops Triton. The API and the pipeline are not told; they have to notice."""
+        compose(None, "stop", "triton")
+
+    async def start_model_server(self) -> None:
+        """Starts Triton again and waits until it answers."""
+        compose(None, "start", "triton")
+        await _wait_for_triton()
 
     def bank_access(self) -> dict[str, str]:
         """What bank_0 needs to sign its requests. It goes to k6 in a file that is deleted with the plant."""
