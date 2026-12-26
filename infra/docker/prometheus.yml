@@ -6,8 +6,8 @@
 # and that is expected and fine for now.
 
 global:
-  scrape_interval: 15s
-  evaluation_interval: 15s
+  scrape_interval: 5s
+  evaluation_interval: 5s
 
 scrape_configs:
   - job_name: "ashfall-api"

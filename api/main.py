@@ -37,6 +37,7 @@ from api.v1.request_auth import BankAuthError
 from core.config import config
 from core.gpu_monitor import poll_gpu_metrics
 from core.logging import configure_logging, get_logger
+from core.memory_monitor import watch_own_memory
 from core.schema_check import require_migrated_database
 from core.tracing import setup_tracing
 from features.live_scoring_status import read_live_scores_state
@@ -156,6 +157,8 @@ async def lifespan(app: fastapi.FastAPI):
     # Start the GPU metrics background task. asyncio.create_task schedules it to run
     # concurrently alongside request handling. It exits on its own if nvidia-smi is absent.
     asyncio.create_task(poll_gpu_metrics())
+    # The same for the memory of this process (core/memory_monitor.py).
+    asyncio.create_task(watch_own_memory())
 
     tracer = start_money_tracer(app) if config.money_tracer_enabled else None
     # Only the tracer reads live scores, so only with both switches on can anything be missing.

@@ -17,7 +17,7 @@ __all__ = ["LIVE_SCORES_UNAVAILABLE", "watch_live_scores"]
 
 logger = get_logger(__name__)
 
-#: How often the state is looked at. Prometheus asks every 15 seconds (infra/docker/prometheus.yml).
+#: How often the state is looked at. Prometheus asks every 5 seconds (infra/docker/prometheus.yml).
 CHECK_EVERY_SECONDS = 10.0
 
 LIVE_SCORES_UNAVAILABLE = Gauge(
