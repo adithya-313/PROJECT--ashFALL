@@ -56,13 +56,17 @@ EXPLAIN_TOLERANCE = 1e-5
 FULL_RUN_MIN_SECONDS = 60.0
 GATE_TIMEOUT_SECONDS = 900
 PLAYWRIGHT_TIMEOUT_SECONDS = 900
-CHECK_IDS = ("20u-1", "20u-2", "20u-3", "20u-4", "20u-5", "20u-6", "20u-7")
+CHECK_IDS = ("20u-1", "20u-2", "20u-3", "20u-4", "20u-5", "20u-6", "20u-8", "20u-7")
 # Files whose recorded sha256 the quick run re-checks: the part-u code, the browser checks and the pages they drive.
 COVERED_FILES = (
     "showcase/level_20_u.py",
     "ui/e2e/showcase-u.spec.ts",
     "ui/playwright.showcase.config.ts",
     "config/console_what_if_switches.yaml",
+    "api/v1/console_inside_model.py",
+    "ui/src/pages/InsideModelPage.tsx",
+    "ui/src/model/VoteStrip.tsx",
+    "ui/src/model/TreeQuestions.tsx",
     "ui/src/pages/AccountPage.tsx",
     "ui/src/pages/LivePage.tsx",
     "ui/src/pages/ProofPage.tsx",
@@ -174,21 +178,31 @@ def _install_console_start() -> None:
 
 def _container_database_url() -> str:
     """The run database's URL as a container sees it."""
-    return str(_STATE["stack"].host_database_url).replace("@localhost:", "@postgres:")
+    return str(_STATE["stack"].container_database_url)
 
 
-def _console_override() -> Path:
-    """The override that points the console API at this run's database and Redis database."""
+def _console_override(without_model_file: bool = False) -> Path:
+    """
+    The override that points the console API at this run's database and Redis database.
+
+    without_model_file: puts an empty folder in the place of the one with the payment model's trees. The file itself
+        is not touched; only this container does not see it.
+    """
     stack = _STATE["stack"]
     path = Path(stack.temp_dir) / "part_u_console.yml"
     bank_config = (Path(stack.temp_dir) / "bank_api.yaml").as_posix()
+    empty_folder = ""
+    if without_model_file:
+        folder = Path(stack.temp_dir) / "no_model"
+        folder.mkdir(exist_ok=True)
+        empty_folder = f"      - {folder.as_posix()}:/app/runs/full/payment_model_v2/C1:ro\n"
     path.write_text(
         "services:\n  console-api:\n    environment:\n"
         f"      DATABASE_URL: {_container_database_url()}\n"
         f"      REDIS_URL: redis://redis:6379/{REDIS_DATABASE}\n"
         '      DECISION_STAGE_SPANS_ENABLED: "true"\n'
         "    volumes:\n"
-        f"      - {bank_config}:/app/config/bank_api.yaml:ro\n",
+        f"      - {bank_config}:/app/config/bank_api.yaml:ro\n" + empty_folder,
         encoding="utf-8",
     )
     return path
@@ -207,10 +221,13 @@ async def _wait_for(url: str, attempts: int = 90) -> None:
     raise RuntimeError(f"{url} did not answer 200 within {attempts * 2} seconds")
 
 
-async def _ensure_console_api() -> None:
-    """Recreates the console API on 8100 against this run's database, whatever it was serving before."""
+async def _ensure_console_api(without_model_file: bool = False) -> None:
+    """
+    Recreates the console API on 8100 against this run's database, whatever it was serving before. It is built first:
+    the console has an image of its own, and an older one would not know the newest routes.
+    """
     started: list[str] = _STATE.setdefault("started_services", [])
-    compose(_console_override(), "--profile", "console", "up", "-d", "--force-recreate", "console-api")
+    compose(_console_override(without_model_file), "--profile", "console", "up", "-d", "--build", "--force-recreate", "console-api")
     if "console-api" not in started:
         started.append("console-api")
     await _wait_for(f"{CONSOLE_API}/v1/console/banks")
@@ -252,7 +269,7 @@ async def _stop_started_services() -> None:
         if "console-api" in started:
             if "console-api" in _STATE.get("services_before", set()):
                 # It was already running: put it back on the configured database, not this run's.
-                compose(None, "--profile", "console", "up", "-d", "--force-recreate", "console-api")
+                compose(None, "--profile", "console", "up", "-d", "--build", "--force-recreate", "console-api")
             else:
                 compose(override, "--profile", "console", "stop", "console-api")
         if "testbed-api" in started:
@@ -1045,6 +1062,115 @@ async def _full_u7() -> CheckOutcome:
     return CheckOutcome(key, numbers)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Check 8 (Console round 4), which runs before the gates: one decision seen from inside the model
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _require(condition: bool, message: str) -> None:
+    """Ends check 8 with this message when the condition does not hold."""
+    if not condition:
+        raise ValueError(f"20u-8: {message}")
+
+
+async def _look_inside(payment_id: str, change: dict[str, Any] | None = None) -> Any:
+    """Asks the console API for the votes behind one decision."""
+    return await _post_json(
+        CONSOLE_API, f"/v1/console/{BANK}/decisions/{payment_id}/inside-model", {"change": change}
+    )
+
+
+def _see_inside(payment_id: str, label: str) -> dict[str, Any]:
+    """Opens the page of one decision in the browser and returns what it showed."""
+    observed = PLAYWRIGHT_REPORT_DIR / f"inside-{label}.json"
+    observed.parent.mkdir(parents=True, exist_ok=True)
+    observed.unlink(missing_ok=True)
+    _run_playwright(
+        f"inside-model-{label}", "inside the model",
+        {"SHOWCASE_INSIDE_PAYMENT": payment_id, "SHOWCASE_INSIDE_OBSERVED": str(observed),
+         "SHOWCASE_INSIDE_LABEL": label},
+    )
+    seen: dict[str, Any] = orjson.loads(observed.read_bytes())
+    return seen
+
+
+async def _full_u8() -> CheckOutcome:
+    """
+    The votes of real model decisions add up to their stored scores; a changed fact makes the trees vote again and
+    writes nothing; without the model's file the page says so and shows no vote.
+    """
+    started = _utc()
+    await _live()
+    # A new container, because the checks before this one may have used up the replays allowed per minute.
+    await _ensure_console_api()
+    listed = (await _get_json(CONSOLE_API, f"/v1/console/{BANK}/decisions", {"limit": 100}))["decisions"]
+    payments = [item["payment_id"] for item in listed if item["decision_path"] == "model"][:3]
+    _require(len(payments) > 0, "the run stored no decision made by the model")
+    card = orjson.loads((REPO_ROOT / "reports/level_18/model_cards/mule_payment_xgb.json").read_bytes())
+    frozen = card["data"]["frozen_model"]
+
+    before = await _table_counts()
+    differences, answers = [], {}
+    for payment_id in payments:
+        answer = answers[payment_id] = await _look_inside(payment_id)
+        _require(answer["available"], f"{payment_id}: {answer['reason']}")
+        _require(answer["tree_count"] == len(answer["logged"]["trees"]) == frozen["rounds"], "a tree is missing")
+        _require(answer["fact_count"] == frozen["feature_count"], f"the model reads {answer['fact_count']} facts")
+        # Added up here once more, from the votes the page shows.
+        total = answer["start"] + sum(tree["vote"] for tree in answer["logged"]["trees"])
+        differences.append(abs(_sigmoid(total) - answer["stored_score"]))
+    _require(max(differences) <= EXPLAIN_TOLERANCE, f"the votes miss a stored score by {max(differences)}")
+
+    # The receiver's risk moves most votes. The other end of its range is certain to be a different value.
+    first = answers[payments[0]]
+    risk = next(fact["value"] for fact in first["facts"] if fact["name"] == "payee_risk")
+    other_risk = 0.0 if (risk or 0.0) > 0.5 else 1.0
+    changed = (await _look_inside(payments[0], {"fact": "payee_risk", "value": other_risk}))["changed"]
+    _require(len(changed["moved_trees"]) > 0, "no tree voted differently with another receiver risk")
+    seen = _see_inside(payments[0], "votes")
+    after = await _table_counts()
+    _require(after == before, f"looking inside changed the tables from {before} to {after}")
+    _require(seen["bars"] == frozen["rounds"], f"the page draws {seen['bars']} votes")
+    _require(abs(seen["voteSum"] + first["start"] - first["logged"]["margin"]) < 1e-6, "the drawn votes differ")
+
+    await _ensure_console_api(without_model_file=True)
+    try:
+        refused = await _look_inside(payments[0])
+        empty = _see_inside(payments[0], "no-file")
+    finally:
+        await _ensure_console_api()
+    _require(not refused["available"] and refused.get("logged") is None, "votes were given without the model's file")
+    _require(empty["bars"] == 0 and refused["reason"] in empty["text"], f"the page says {empty['text']}")
+
+    numbers = {
+        "decisions": len(payments), "trees": frozen["rounds"], "facts": frozen["feature_count"],
+        "largest_difference": max(differences), "score_before": first["logged"]["score"],
+        "score_with_change": changed["score"], "moved_trees": len(changed["moved_trees"]),
+        "counts_before": before, "counts_after": after, "bars_on_screen": seen["bars"],
+        "bars_without_file": empty["bars"], "reason_without_file": refused["reason"],
+    }
+    key = (
+        f"{frozen['rounds']} votes add up to {len(payments)} stored scores within {max(differences):.1e}; another "
+        f"receiver risk moved {len(changed['moved_trees'])} votes and wrote 0 rows; without the file: 0 votes"
+    )
+    _record("20u-8", PASS, key, numbers, started)
+    return CheckOutcome(key, numbers)
+
+
+def _verify_u8(document: dict[str, Any]) -> CheckOutcome:
+    entry = _entry(document, "20u-8")
+    numbers = entry["numbers"]
+    if float(numbers["largest_difference"]) > EXPLAIN_TOLERANCE:
+        raise ValueError("20u-8 evidence: the votes did not add up to a stored score")
+    if int(numbers["bars_on_screen"]) != int(numbers["trees"]):
+        raise ValueError("20u-8 evidence: the page did not draw every tree's vote")
+    if int(numbers["moved_trees"]) < 1 or numbers["counts_before"] != numbers["counts_after"]:
+        raise ValueError("20u-8 evidence: the changed fact moved no vote, or it wrote something")
+    if int(numbers["bars_without_file"]) != 0 or not numbers["reason_without_file"]:
+        raise ValueError("20u-8 evidence: votes were shown without the model's file")
+    return CheckOutcome(f"evidence ({document['commit'][:12]}): {entry['key_number']}", numbers)
+
+
 async def _guarded(check_id: str, run: Any) -> CheckOutcome:
     """Runs one full check and records a FAIL with its exact error before the framework reports it."""
     started = _utc()
@@ -1208,6 +1334,11 @@ async def check_u_4(workspace: Any) -> CheckOutcome:
 async def check_u_5(workspace: Any) -> CheckOutcome:
     """FULL: the cross-bank 404 and the stopped API; QUICK: the laptop evidence."""
     return _verify("20u-5", _verify_u5) if _quick() else await _guarded("20u-5", _full_u5)
+
+
+async def check_u_8(workspace: Any) -> CheckOutcome:
+    """FULL: the votes inside the model, a changed fact, a missing model file; QUICK: the laptop evidence."""
+    return _verify("20u-8", _verify_u8) if _quick() else await _guarded("20u-8", _full_u8)
 
 
 async def check_u_6(workspace: Any) -> CheckOutcome:
