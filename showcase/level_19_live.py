@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import asyncpg
 import httpx
@@ -129,6 +130,25 @@ def evidence_folder() -> Path:
     if "--part" in sys.argv:
         folder = folder / f"part_{sys.argv[sys.argv.index('--part') + 1]}"
     return folder / "evidence"
+
+
+def database_host_seen_from_here() -> str:
+    """
+    The name under which this computer, not a container, reaches Postgres. Normally "localhost".
+
+    On Windows "localhost" first means the newer address ::1. If another program answers there, for example a relay
+    left behind by WSL, Postgres seems to be down although Docker runs it on 127.0.0.1. Setting TEST_DATABASE_URL to an
+    address with 127.0.0.1 avoids that, as in showcase/isolation.py. Only its host is used here, because the live stack
+    creates a database of its own.
+    Example: TEST_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/ashfall -> "127.0.0.1"
+    """
+    test_url = os.environ.get("TEST_DATABASE_URL")
+    if not test_url:
+        return "localhost"
+    host = urlsplit(test_url).hostname
+    if host is None:
+        raise ValueError("TEST_DATABASE_URL is set but names no host")
+    return host
 
 
 @dataclass
@@ -275,7 +295,7 @@ class LiveStack:
         user = compose(None, "exec", "-T", "postgres", "printenv", "POSTGRES_USER").strip()
         database_url = env_file_value(".env", "DATABASE_URL")
         container_url = database_url.rsplit("/", 1)[0] + "/" + DATABASE_NAME
-        host_url = container_url.replace("@postgres:", "@localhost:")
+        host_url = container_url.replace("@postgres:", f"@{database_host_seen_from_here()}:")
         self.host_database_url = host_url
         self.container_database_url = container_url
         self._write_override(container_url)

@@ -52,3 +52,16 @@ def test_the_settings_reach_the_api_container(tmp_path: Path, monkeypatch: pytes
     assert changed["environment"].items() >= plain["environment"].items()
     assert changed["volumes"][1].endswith(":/app/config/nationalsim.yaml:ro")
     assert load_registry_pool_settings(tmp_path / "nationalsim.yaml")[1:] == (96, 96)
+
+
+@pytest.mark.parametrize(
+    ("test_url", "expected"),
+    [(None, "localhost"), ("", "localhost"), ("postgresql://user:secret@127.0.0.1:5432/ashfall", "127.0.0.1")],
+)
+def test_the_live_stack_reaches_postgres_where_the_other_showcases_do(
+    monkeypatch: pytest.MonkeyPatch, test_url: str | None, expected: str
+) -> None:
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    if test_url is not None:
+        monkeypatch.setenv("TEST_DATABASE_URL", test_url)
+    assert live.database_host_seen_from_here() == expected
