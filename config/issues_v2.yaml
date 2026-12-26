@@ -193,9 +193,14 @@ issues:
   X7:
     title: "Per-payment HTTP calls make large runs and replays slow"
     origin: revision_2
-    status: planned
+    status: built
     levels: [14, 16, 19, 24]
-    later_work: ["Level 14: In-process mode"]
+    parts: [24b]
+    # The mode itself is InProcessBankClient (Level 14c). Its pace beside HTTP is in reports/loadtest/level_24b_load.json.
+    evidence:
+      - {kind: test, file: tests/unit/test_in_process_mode.py, name: test_the_ways_take_turns_and_no_payment_is_sent_twice}
+      - {kind: test, file: tests/integration/test_live_plant_start.py, name: test_the_comparison_without_isolation_really_runs_without_it}
+    later_work: []
   X8:
     title: "Wrong registry entries would have been generated twice"
     origin: revision_2
