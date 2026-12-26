@@ -45,7 +45,9 @@ async def test_one_missing_answer_makes_a_service_unreliable() -> None:
 
 
 COMMANDS = {
-    "first": (["-m", "a"], ["a.json"]), "second": (["-m", "b"], ["b.json", "b.svg"]), "third": (["-m", "c"], ["c.json"]),
+    "first": (["-m", "a"], ["a.json"]),
+    "second": (["-m", "b"], ["b.json", "b.svg"]),
+    "third": (["-m", "c"], ["c.json"]),
 }
 
 
