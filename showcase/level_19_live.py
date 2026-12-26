@@ -62,8 +62,8 @@ BANKS = ("bank_0", "bank_1", "bank_2")
 DATABASE_NAME = "ashfall_l19_showcase"
 REDIS_DATABASE = 7
 TOPIC = "l19.showcase.upi.payments"
-# 127.0.0.1 and not localhost: on Windows localhost leads to ::1 first, and connections to Docker were dropped there
-# (A-081 d). A dropped connection would be counted as a payment that the API lost.
+# 127.0.0.1 and not localhost: on Windows localhost leads to ::1 first, a second way into Docker. One way is easier to
+# reason about when a connection breaks (A-081 d).
 API_URL = "http://127.0.0.1:8000"
 TRITON_READY_URL = "http://127.0.0.1:8003/v2/health/ready"
 PIPELINE_START_ATTEMPTS = 3

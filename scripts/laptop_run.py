@@ -9,7 +9,9 @@ has to copy commands or error texts by hand:
 Steps
     1. Check that the branch is right, that no tracked file is changed, and that git commits under the owner's name.
     2. Start the services and talk to each of them ten times.
-    3. Run every command of COMMANDS, one after the other. The first failure ends the run.
+    3. Run every command of COMMANDS, one after the other. The first failure ends the run, with one exception: when
+       the output shows that a connection to Docker broke, the whole command is run again, up to ATTEMPTS times. Every
+       attempt is written into the report. A wrong result is never tried again.
     4. Commit and push the results. After a failure only the report is pushed, so the cause can be read on GitHub.
 
 The report (REPORT_PATH) holds the answers of step 2, the outcome of every command and the last lines of a failed one.
@@ -63,6 +65,19 @@ SLOWEST_ACCEPTED_SECONDS = 1.0
 LINES_OF_A_FAILURE = 60
 #: The model server has to load its models first and has no health check in docker-compose.yml.
 START_UP_SECONDS = 180.0
+#: How often a command may be run when Docker's network failed it. On 27 December 2026 new connections from Windows to
+#: Postgres, Redis, Kafka and the model server were each dropped or left without an answer now and then.
+ATTEMPTS = 4
+#: The words with which the libraries we use report a broken connection. An ordinary wrong result has none of them.
+CONNECTION_ERRORS = (
+    "Error: TimeoutError: Timeout reading from socket",
+    "Error: HTTPConnectionClosed",
+    "Error: ConnectionResetError",
+    "Error: ConnectionDoesNotExistError",
+    "Error: KafkaConnectionError",
+    "Error: ConnectionError",
+    "not reachable (TimeoutError)",
+)
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
 
 Probe = Callable[[str], Awaitable[None]]
@@ -234,6 +249,46 @@ async def check_services(report: list[str]) -> None:
         raise RunStopped(f"not reliable: {', '.join(unreliable)}")
 
 
+def broke_on_a_connection(output: str) -> bool:
+    """
+    True when every failed check of a command failed because of a connection to Docker.
+
+    A showcase prints one line "Error: ..." or "not reachable" per failed check. If one of them is something else, for
+    example "Error: ValueError: no lien was proposed", the result itself is wrong and running again would hide it.
+    """
+    reasons = [line for line in output.splitlines() if line.strip().startswith("why:")]
+    return bool(reasons) and all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
+
+
+def describe_machine(environment: dict[str, str]) -> str:
+    """The free memory of Windows and the memory of every container, because a full computer drops connections too."""
+    commands = [["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}} {{.CPUPerc}}"]]
+    if platform.system() == "Windows":
+        question = "$s = Get-CimInstance Win32_OperatingSystem; "
+        answer = "'free memory: {0:N1} of {1:N1} GB' -f ($s.FreePhysicalMemory/1MB), ($s.TotalVisibleMemorySize/1MB)"
+        commands.insert(0, ["powershell", "-NoProfile", "-Command", question + answer])
+    lines = []
+    for command in commands:
+        done = subprocess.run(command, capture_output=True, env=environment, encoding="utf-8", errors="replace")
+        lines.append((done.stdout or done.stderr).strip())
+    return "\n".join(lines)
+
+
+def run_with_attempts(name: str, command: list[str], environment: dict[str, str], report: list[str]) -> None:
+    """Runs a command again while only Docker's network fails it. Every attempt stays in the report."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            run_step(f"{name}, attempt {attempt}", command, environment, report)
+            return
+        except RunStopped as stopped:
+            report.append(describe_machine(environment))
+            if attempt == ATTEMPTS or not broke_on_a_connection(str(stopped)):
+                raise
+            reasons = [line.strip() for line in str(stopped).splitlines() if line.strip().startswith("why:")]
+            report.extend(reasons)
+            print("a connection to Docker broke, trying again", flush=True)
+
+
 def run_step(name: str, command: list[str], environment: dict[str, str], report: list[str]) -> None:
     """Runs one command, keeps its output out of the window, and stops the run with its last lines if it fails."""
     print(f"running: {name} ...", flush=True)
@@ -260,10 +315,11 @@ def do_the_work(report: list[str]) -> None:
         ["docker", "compose", "--profile", "serving", "up", "-d", "--build", "--wait", *SERVICES],
         environment, report,
     )
+    report.append(describe_machine(environment))
     asyncio.run(check_services(report))
     asyncio.run(compare_model_server_addresses(report))
     for name, arguments in COMMANDS.items():
-        run_step(name, [sys.executable, "-B", *arguments], environment, report)
+        run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
 
 
 def push_results(report: list[str], finished: bool) -> None:

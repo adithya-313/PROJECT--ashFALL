@@ -164,8 +164,8 @@ account_features:
 
   payee_risk_triton_http_url:
     label: policy
-    # Not "localhost": on Windows that name leads to ::1 first, a different way into Docker, and on the author's laptop
-    # connections were dropped there on 27 December 2026 (A-081 d).
+    # Not "localhost": on Windows that name leads to ::1 first, a second way into Docker. One way is easier to reason
+    # about when a connection breaks (A-081 d).
     value: "127.0.0.1:8003"
     derived_from: "docker-compose triton port mapping 8003:8000 (Level 19d)"
 

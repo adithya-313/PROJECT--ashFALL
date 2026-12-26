@@ -69,3 +69,33 @@ async def test_a_service_that_is_still_loading_is_waited_for() -> None:
 
     await laptop_run.wait_for_first_answer(loading, "localhost")
     assert next(answers, "both used") == "both used"
+
+
+BROKEN_CONNECTION = "    why: The account was not scored. Look at: x.py. Error: TimeoutError: Timeout reading from socket"
+WRONG_RESULT = "    why: The account was not scored. Look at: x.py. Error: ValueError: no lien was proposed"
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (BROKEN_CONNECTION, True),
+        (WRONG_RESULT, False),
+        (f"{BROKEN_CONNECTION}\n{WRONG_RESULT}", False),
+        ("Traceback: something else", False),
+    ],
+)
+def test_only_a_broken_connection_is_a_reason_to_try_again(output: str, expected: bool) -> None:
+    assert laptop_run.broke_on_a_connection(output) is expected
+
+
+@pytest.mark.parametrize(("reason", "attempts"), [(BROKEN_CONNECTION, laptop_run.ATTEMPTS), (WRONG_RESULT, 1)])
+def test_every_attempt_is_reported_and_a_wrong_result_is_never_repeated(
+    monkeypatch: pytest.MonkeyPatch, reason: str, attempts: int
+) -> None:
+    monkeypatch.setattr(laptop_run, "describe_machine", lambda environment: "machine")
+    report: list[str] = []
+    with pytest.raises(RunStopped):
+        laptop_run.run_with_attempts(
+            "part c", [sys.executable, "-c", f"print({reason!r}); raise SystemExit(1)"], {}, report
+        )
+    assert sum("FAILED with exit code 1" in line for line in report) == attempts
