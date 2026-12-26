@@ -165,7 +165,7 @@ def indian(number: int) -> str:
     """A whole number with commas the Indian way: 1234567 -> "12,34,567", as the browser writes it for en-IN."""
     digits = str(number)
     head, tail = digits[:-3], digits[-3:]
-    groups = []
+    groups: list[str] = []
     while head:
         groups.insert(0, head[-2:])
         head = head[:-2]
@@ -191,8 +191,8 @@ def compare_with_report(seen: dict[str, Any], report: dict[str, Any]) -> int:
     for cells, result in zip(seen["overload"], results, strict=True):
         answers = result["beyond"]["answers"]
         rules = sum(count for name, count in answers.items() if name.startswith("rules_"))
-        wanted = [indian(answers.get("model", 0)), indian(rules), indian(answers.get("lost", 0))]
-        require(cells[2:5] == wanted, f"the overload row says {cells[2:5]}, the report {wanted}")
+        counts = [indian(answers.get("model", 0)), indian(rules), indian(answers.get("lost", 0))]
+        require(cells[2:5] == counts, f"the overload row says {cells[2:5]}, the report {counts}")
         compared += 3
     return compared
 
