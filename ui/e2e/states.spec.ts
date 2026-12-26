@@ -297,6 +297,30 @@ const FIXTURES: Record<string, PageFixture> = {
       recent_payments: [],
     },
   },
+  "engine-inside-model": {
+    empty: { available: false, reason: "model file not available" },
+    ready: {
+      available: true,
+      tree_count: 7,
+      fact_count: 2,
+      start: -2,
+      stored_score: 0.31,
+      changed: null,
+      logged: {
+        margin: -0.8,
+        score: 0.31,
+        trees: Array.from({ length: 7 }, (_unused, index) => ({
+          tree: index + 1,
+          vote: index % 2 === 0 ? 0.4 : -0.1,
+          questions: [{ fact: "payee_risk", value: 0.9, limit: 0.31, answer: "no" }],
+        })),
+      },
+      facts: [
+        { name: "payee_risk", value: 0.9, group: null, definition: null, words: null },
+        { name: "channel", value: "upi_app", group: "Channel", definition: "How it was paid.", words: ["atm", "upi_app"] },
+      ],
+    },
+  },
   "engine-ops": {
     empty: { report: null },
     ready: { report: { ...LOAD_REPORT, configurations: Array.from({ length: 7 }, (_unused, index) => ({ ...LOAD_CONFIGURATION, name: `run_${index}` })) } },

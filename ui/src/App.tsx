@@ -17,6 +17,7 @@ import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { CasePage } from "@/pages/CasePage";
 import { CasesPage } from "@/pages/CasesPage";
 import { ExperimentPage } from "@/pages/ExperimentPage";
+import { InsideModelPage } from "@/pages/InsideModelPage";
 import { InvestigatePage } from "@/pages/InvestigatePage";
 import { LivePage } from "@/pages/LivePage";
 import { ModelPage } from "@/pages/ModelPage";
@@ -94,6 +95,8 @@ function elementFor(routeId: string) {
       return <ApprovalsPage />;
     case "engine-model":
       return <ModelPage />;
+    case "engine-inside-model":
+      return <InsideModelPage />;
     case "engine-ops":
       return <OpsPage />;
     case "testbed-experiment":

@@ -40,6 +40,14 @@ export const ROUTES: readonly AppRoute[] = [
     api: "engine",
   },
   {
+    id: "engine-inside-model",
+    path: "/engine/payments/:paymentId/model",
+    label: "Inside the model",
+    description: "One payment: how every tree of the model voted, and why.",
+    keywords: ["model", "trees", "votes", "payment", "engine"],
+    api: "engine",
+  },
+  {
     id: "engine-cases",
     path: "/engine/cases",
     label: "Cases",
