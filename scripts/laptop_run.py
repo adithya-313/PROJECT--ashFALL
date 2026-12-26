@@ -24,6 +24,7 @@ import platform
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -37,6 +38,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from core.config import config  # noqa: E402
+from decisions.mule_account_model import account_model_feature_names  # noqa: E402
+from features.day_close import TritonAccountScorer  # noqa: E402
 
 BRANCH = "feature/level-24a-live-plant"
 OWNER = "adithya-313"
@@ -54,6 +57,7 @@ SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24a_laptop_run.txt"
 
 TRIES = 10
+MODEL_CONNECTIONS = 60
 #: A service that needs longer than this for one small question would spoil every measurement.
 SLOWEST_ACCEPTED_SECONDS = 1.0
 LINES_OF_A_FAILURE = 60
@@ -158,7 +162,7 @@ async def ask_kafka(host: str) -> None:
 PROBES: dict[str, tuple[Probe, str]] = {
     "postgres": (ask_postgres, "127.0.0.1"),
     "redis": (ask_redis, "localhost"),
-    "triton": (ask_triton, "localhost"),
+    "triton": (ask_triton, "127.0.0.1"),
     "nationalsim": (ask_nationalsim, "localhost"),
     "kafka": (ask_kafka, "localhost"),
 }
@@ -193,6 +197,27 @@ async def wait_for_first_answer(probe: Probe, host: str, limit_seconds: float = 
             return
         except Exception:  # noqa: BLE001 - a service that is still starting fails in many ways
             await asyncio.sleep(1)
+
+
+async def compare_model_server_addresses(report: list[str]) -> None:
+    """
+    Scores one row over MODEL_CONNECTIONS new connections per address, to see whether an address drops connections.
+    Only 127.0.0.1, the address the project uses, has to be free of errors. "localhost" is measured for comparison.
+    """
+    row = [0.0] * len(account_model_feature_names())
+    problems_by_host: dict[str, Counter[str]] = {}
+    for host in ("localhost", "127.0.0.1"):
+        problems_by_host[host] = Counter()
+        for _ in range(MODEL_CONNECTIONS):
+            try:
+                await TritonAccountScorer(f"{host}:8003").score([row])
+            except Exception as error:  # noqa: BLE001 - the kind of error is the finding
+                problems_by_host[host][type(error).__name__] += 1
+        failed = sum(problems_by_host[host].values())
+        report.append(f"model server on {host}: {failed} of {MODEL_CONNECTIONS} failed {dict(problems_by_host[host])}")
+        print(report[-1], flush=True)
+    if problems_by_host["127.0.0.1"]:
+        raise RunStopped("the model server drops connections on 127.0.0.1 too")
 
 
 async def check_services(report: list[str]) -> None:
@@ -236,6 +261,7 @@ def do_the_work(report: list[str]) -> None:
         environment, report,
     )
     asyncio.run(check_services(report))
+    asyncio.run(compare_model_server_addresses(report))
     for name, arguments in COMMANDS.items():
         run_step(name, [sys.executable, "-B", *arguments], environment, report)
 

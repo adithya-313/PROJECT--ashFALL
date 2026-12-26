@@ -6,9 +6,11 @@ author's laptop Docker's network stands in between, and there the connection sti
 the next request arrives. A small real server repeats that here, because the fault lies in how a connection behaves.
 """
 
+import asyncio
 import json
 import socket
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -70,3 +72,13 @@ async def test_a_server_that_never_answers_is_an_error_after_two_tries() -> None
         with pytest.raises((HTTPConnectionClosed, ConnectionError)):
             await TritonAccountScorer(address).score([[1.0]])
         assert connections == [1, 2], "one more try, not an endless loop"
+
+
+async def test_every_call_uses_the_connection_from_the_thread_that_opened_it() -> None:
+    """Keeps other threads busy, so that a scorer without a thread of its own would be handed a different one."""
+    with model_server(answers_per_connection=50) as (address, connections):
+        scorer = TritonAccountScorer(address)
+        for _ in range(4):
+            assert await scorer.score([[1.0]]) == [0.25]
+            asyncio.get_running_loop().run_in_executor(None, time.sleep, 0.5)
+        assert connections == [1], "one connection serves every call"

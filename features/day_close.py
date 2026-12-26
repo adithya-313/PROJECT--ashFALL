@@ -22,6 +22,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -230,16 +231,19 @@ class TritonAccountScorer:
         self._model_name = model_name
         self._client = http_client.InferenceServerClient(url=url)
         self._call_lock = asyncio.Lock()
+        # One thread of its own, used for every call. The connection belongs to the thread that opened it: used from
+        # another one it fails with "cannot switch to a different thread". asyncio.to_thread takes any free thread.
+        self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="account-scorer")
 
     async def score(self, rows: list[list[float]]) -> list[float]:
         """
         WHAT: Sends one batch to Triton and returns the raw P(1) probability of every row.
 
-        WHY: The HTTP client is synchronous, so the blocking call runs in a worker thread; one lock
+        WHY: The HTTP client is synchronous, so the blocking call runs in the scorer's own thread; one lock
         keeps a single client to one in-flight request at a time.
         """
         async with self._call_lock:
-            return await asyncio.to_thread(self._score_blocking, rows)
+            return await asyncio.get_running_loop().run_in_executor(self._thread, self._score_blocking, rows)
 
     def _score_blocking(self, rows: list[list[float]]) -> list[float]:
         """
