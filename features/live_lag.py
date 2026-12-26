@@ -12,7 +12,7 @@ facts and nothing looks broken. These four numbers show it:
 Three more show whether the analysts keep up with the engine:
 
     ashfall_cases_open                 cases waiting for an analyst
-    ashfall_cases_per_day              how many cases the analysts of a bank can review in a day (config/case_queue.yaml)
+    ashfall_cases_per_day              how many cases a bank's analysts can review in a day (config/case_queue.yaml)
     ashfall_labels_known               answers known so far, by source: a complaint, the registry or an analyst
 
 The pipeline serves them on LIVE_PIPELINE_METRICS_PORT (core/config.py); Prometheus fetches them from there
