@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -88,11 +89,18 @@ def test_the_metrics_page_adds_up_every_process(tmp_path: Path) -> None:
                 break
             except OSError:
                 time.sleep(0.1)
-        time.sleep(1)
-        workers = {get("/hit") for _ in range(60)}
+        # The system chooses the worker, and an idle machine may choose the same one again and again. So many requests
+        # come at the same time, for as long as it takes until a second worker had to help.
+        workers: set[str] = set()
+        hits = 1  # the one that was answered while the server started
+        deadline = time.monotonic() + 60
+        with ThreadPoolExecutor(max_workers=16) as callers:
+            while len(workers) < 2 and time.monotonic() < deadline:
+                workers |= set(callers.map(get, ["/hit"] * 48))
+                hits += 48
         assert len(workers) > 1, "only one process answered, so this test proves nothing"
         pages = [get("/metrics") for _ in range(10)]
-        assert {re.search(r"^tiny_hits_total (\S+)", page, re.M).group(1) for page in pages} == {"61.0"}  # type: ignore[union-attr]
+        assert {re.search(r"^tiny_hits_total (\S+)", page, re.M).group(1) for page in pages} == {f"{hits}.0"}  # type: ignore[union-attr]
     finally:
         server.terminate()
         server.wait(timeout=20)
