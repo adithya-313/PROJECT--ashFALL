@@ -122,6 +122,9 @@ class _FakePlant:
             metrics |= _summary(f"step_{rate}", {"model": 100}, 50.0 if rate < 16 else 150.0)["metrics"]
         return {"metrics": metrics}
 
+    async def compare_ways(self, payments_per_second: int) -> dict[str, Any]:
+        return {"payments_per_second": {"in_process": 60.0}, "pace": payments_per_second}
+
     async def memory_mib(self) -> dict[str, float]:
         return {"api": 900.0}
 
@@ -170,6 +173,7 @@ async def test_a_report_holds_every_configuration_with_its_peak_and_its_live_fac
     facts = results["with_tracer_and_live_scoring"]["live_facts"]
     assert facts == {"traces": {"complete": 6}, "complaints": 7, "days_closed": 1, "accounts_in_closed_days": 400,
                      "live_scoring_rounds": 2, "live_scores_written": 18}
+    assert report["in_process_mode"]["pace"] == 4  # the festival peak
     # The feed runs with the pipeline, the complaints only with the tracer that answers them.
     assert [(s["feed"], s["complaints"]) for s in plant.settings] == [(False, False), (True, False), (True, True)]
     # Three payments of an earlier day with two sides each, and no request key is used twice.

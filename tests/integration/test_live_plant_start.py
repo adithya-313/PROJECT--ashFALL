@@ -14,6 +14,8 @@ from prometheus_client import REGISTRY
 
 import api.main as main
 from api.services.outbox_relay import run_relay
+from api.v1.bank_scope import bank_scoped_transaction
+from benchmarks.in_process_mode import owner_transaction
 from core.config import config
 from core.schema_check import (
     MIGRATIONS_DIR,
@@ -179,3 +181,18 @@ async def test_the_queue_and_the_labels_are_counted_per_bank_and_run(isolated_sc
     assert metric("ashfall_labels_known", bank=BANK, source="complaint") == 2, "the other run is not counted"
     assert metric("ashfall_cases_open", bank=BANK) == 0
     assert metric("ashfall_cases_per_day", bank=BANK) == 30
+
+
+async def test_the_comparison_without_isolation_really_runs_without_it(isolated_schema: Any) -> None:
+    """
+    benchmarks/in_process_mode.py names a price for row-level security. That is only true when one way is bound by it
+    and the other is not. Here bank_0 has one payment; under the rules bank_1 sees none, as the owner it sees one.
+    """
+    connection, _ = isolated_schema
+    now = datetime.now().astimezone()
+    await pay(connection, fakeredis.FakeRedis(), RUN, "acc_1", "credit", 500, now, balance=500)
+    seen = {}
+    for name, transaction in (("bound", bank_scoped_transaction), ("free", owner_transaction)):
+        async with transaction(connection, "bank_1") as scoped:
+            seen[name] = await scoped.fetchval("SELECT count(*) FROM transactions")
+    assert seen == {"bound": 0, "free": 1}

@@ -16,6 +16,7 @@ The pipeline script runs on Windows and not in a container, as it does in daily 
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import uuid
 from datetime import datetime, timezone
@@ -25,6 +26,7 @@ import httpx
 import orjson
 
 from api.v1.bank_clients import SignedHttpBankClient
+from benchmarks.in_process_mode import RESULT_MARK
 from benchmarks.load_run import day_the_pipeline_closes
 from showcase.level_19_live import REPO_ROOT, LiveStack, compose
 
@@ -149,6 +151,30 @@ class DockerPlant:
         if done.returncode != 0 or not summary.is_file():
             raise RuntimeError(f"k6 ended with code {done.returncode}: {(done.stderr or done.stdout)[-1500:]}")
         result: dict[str, Any] = orjson.loads(summary.read_bytes())
+        return result
+
+    async def compare_ways(self, payments_per_second: int) -> dict[str, Any]:
+        """
+        Runs benchmarks/in_process_mode.py in a second container of the API's image, next to the running API and with
+        the same settings, so both ways use the same code, database and model.
+        Raises RuntimeError with the end of its output when it fails.
+        """
+        # "-e NAME" without a value passes the variable on, so the key is not in the command that others can see.
+        command = [
+            "docker", "compose", "-f", "docker-compose.yml", "-f", str(self.stack.override), "--profile", "serving",
+            "run", "--rm", "--no-deps", "-T", "-e", "LOAD_API_KEY",
+            "-v", f"{(REPO_ROOT / 'benchmarks').as_posix()}:/app/benchmarks:ro", "api",
+            "python", "-m", "benchmarks.in_process_mode", "--run-id", self.run_id, "--api-url", self.api_url_for_k6,
+            "--pace", str(payments_per_second),
+        ]
+        done = await asyncio.to_thread(
+            subprocess.run, command, cwd=REPO_ROOT, env={**os.environ, "LOAD_API_KEY": self.bank_client.api_key},
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        results = [line for line in done.stdout.splitlines() if line.startswith(RESULT_MARK)]
+        if done.returncode != 0 or not results:
+            raise RuntimeError(f"the in-process comparison failed: {(done.stderr + done.stdout)[-1500:]}")
+        result: dict[str, Any] = orjson.loads(results[-1].removeprefix(RESULT_MARK))
         return result
 
     async def memory_mib(self) -> dict[str, float]:

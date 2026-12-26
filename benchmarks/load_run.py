@@ -23,6 +23,9 @@ When a step counts as reached
     server's own time, for which the budget was set. A step that passes here passes there as well.
     The peak is the highest step that was reached with every lower step reached too.
 
+At the end the same payments are sent without HTTP, to compare the two ways and to measure what row-level security costs
+(benchmarks/in_process_mode.py). That part gives a pace and no waiting time, so it stands apart in the report.
+
 How to run, on the author's laptop with the services up:
     py -3.12 -m benchmarks.load_run            all three configurations, about 20 minutes
     py -3.12 -m benchmarks.load_run --short    one step per configuration, for a first look. Writes no report
@@ -77,6 +80,7 @@ class Plant(Protocol):
     def bank_access(self) -> dict[str, str]: ...
     async def use_configuration(self, *, pipeline: bool, live_facts: bool) -> None: ...
     async def run_k6(self, settings: dict[str, Any]) -> dict[str, Any]: ...
+    async def compare_ways(self, payments_per_second: int) -> dict[str, Any]: ...
     async def memory_mib(self) -> dict[str, float]: ...
     async def fetch(self, query: str, *arguments: Any) -> list[dict[str, Any]]: ...
     def pipeline_running(self) -> bool: ...
@@ -281,6 +285,10 @@ async def run(
     for name, configuration in configurations.items():
         results[name] = await measure(plant, name, configuration, plan, share)
         print(describe(name, results[name]), flush=True)
+    # The plant is quiet again for this one: it compares two ways to send, not the parts around them.
+    await plant.use_configuration(pipeline=False, live_facts=False)
+    in_process = await plant.compare_ways(plan["step_rates"][0])
+    print(f"in-process mode: {in_process['payments_per_second']} payments per second", flush=True)
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=REPO_ROOT)
     return {
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -291,6 +299,7 @@ async def run(
         "model_share_min": share,
         "plan": plan,
         "configurations": results,
+        "in_process_mode": in_process,
     }
 
 
