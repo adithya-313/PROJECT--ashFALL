@@ -26,6 +26,7 @@ from fastapi.responses import StreamingResponse
 from api.v1 import console_explain
 from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
 from api.v1.console_account_risk import find_account_run, read_account_risk
+from api.v1.console_inside_model import InsideModelRequest, InsideModelResponse, look_inside
 from api.v1.console_models import (
     AccountResponse,
     ActionDetail,
@@ -270,6 +271,24 @@ async def explain_decision(
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await console_explain.explain_with_connection(scoped, bank_id, payment_id, request)
+
+
+@router.post("/{bank_id}/decisions/{payment_id}/inside-model", response_model=InsideModelResponse)
+async def read_inside_model(
+    bank_id: str,
+    payment_id: str,
+    body: InsideModelRequest,
+    request: Request,
+) -> InsideModelResponse:
+    """
+    Shows one stored model decision from inside the model: every tree's vote, the questions of one tree, and with
+    `change` the votes for another value of one fact. Read-only. The votes are only given when they add up to the
+    stored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision
+    no model made -> 409; an unknown tree, fact or value -> 422; over the per-bank allowance -> 429.
+    """
+    require_known_bank(bank_id)
+    check_rate_limit(bank_id)
+    return await look_inside(bank_id, payment_id, body, request)
 
 
 @router.post("/{bank_id}/decisions/{payment_id}/what-if", response_model=WhatIfResponse)

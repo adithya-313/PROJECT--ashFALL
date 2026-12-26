@@ -1335,6 +1335,70 @@
         "title": "CaseQueueResponse",
         "type": "object"
       },
+      "ChangedVotes": {
+        "additionalProperties": false,
+        "description": "The votes with one fact changed. `moved_trees` are the trees (from 1) whose vote is another one now.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "margin": {
+            "title": "Margin",
+            "type": "number"
+          },
+          "moved_trees": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Moved Trees",
+            "type": "array"
+          },
+          "path": {
+            "$ref": "#/components/schemas/TreePath"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "votes": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Votes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "votes",
+          "margin",
+          "score",
+          "path",
+          "fact",
+          "before",
+          "after",
+          "moved_trees"
+        ],
+        "title": "ChangedVotes",
+        "type": "object"
+      },
       "DecisionCountSlice": {
         "additionalProperties": false,
         "description": "How one bank answered the payments whose event time falls in one slice of the window.",
@@ -1893,6 +1957,36 @@
         "title": "ExplainResponse",
         "type": "object"
       },
+      "FactChange": {
+        "additionalProperties": false,
+        "description": "One fact with another value. `value` is a number, one of the fact's words, or null for \"not known\".",
+        "properties": {
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "fact",
+          "value"
+        ],
+        "title": "FactChange",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1927,6 +2021,139 @@
           "isolation_cost_ms_per_payment"
         ],
         "title": "InProcessMode",
+        "type": "object"
+      },
+      "InsideModelRequest": {
+        "additionalProperties": false,
+        "description": "What to show: which tree's path (counted from 1; null for the strongest vote), and an optional changed fact.",
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tree": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree"
+          }
+        },
+        "title": "InsideModelRequest",
+        "type": "object"
+      },
+      "InsideModelResponse": {
+        "additionalProperties": false,
+        "description": "The model from inside for one stored decision, or the reason why it cannot be shown.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedVotes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fact_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact Count"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ModelFact"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facts"
+          },
+          "logged": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelVotes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "stored_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Score"
+          },
+          "tree_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Count"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "InsideModelResponse",
         "type": "object"
       },
       "LagLine": {
@@ -2143,6 +2370,64 @@
         "title": "ModelCards",
         "type": "object"
       },
+      "ModelFact": {
+        "additionalProperties": false,
+        "description": "One fact the model uses, with the value it had. `words` lists the allowed words of a fact made of words.",
+        "properties": {
+          "definition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "group",
+          "definition",
+          "words"
+        ],
+        "title": "ModelFact",
+        "type": "object"
+      },
       "ModelResponse": {
         "additionalProperties": false,
         "description": "The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using.",
@@ -2227,6 +2512,38 @@
           "source"
         ],
         "title": "ModelThresholds",
+        "type": "object"
+      },
+      "ModelVotes": {
+        "additionalProperties": false,
+        "description": "All votes for one set of facts. start + the sum of the votes = margin, and margin gives the score.",
+        "properties": {
+          "margin": {
+            "title": "Margin",
+            "type": "number"
+          },
+          "path": {
+            "$ref": "#/components/schemas/TreePath"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "votes": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Votes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "votes",
+          "margin",
+          "score",
+          "path"
+        ],
+        "title": "ModelVotes",
         "type": "object"
       },
       "OpsResponse": {
@@ -3601,6 +3918,76 @@
         "title": "TraceSummary",
         "type": "object"
       },
+      "TreePath": {
+        "additionalProperties": false,
+        "description": "The questions one tree asked, in order, and the vote at the end.",
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/TreeQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "tree": {
+            "title": "Tree",
+            "type": "integer"
+          },
+          "vote": {
+            "title": "Vote",
+            "type": "number"
+          }
+        },
+        "required": [
+          "tree",
+          "questions",
+          "vote"
+        ],
+        "title": "TreePath",
+        "type": "object"
+      },
+      "TreeQuestion": {
+        "additionalProperties": false,
+        "description": "One question on the way through a tree: is `fact` below `limit`? `answer` is \"unknown\" when the fact is missing; the\ntree then goes the way it learned for missing facts.",
+        "properties": {
+          "answer": {
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "number"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "fact",
+          "value",
+          "limit",
+          "answer"
+        ],
+        "title": "TreeQuestion",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4703,6 +5090,68 @@
           }
         },
         "summary": "Explain Decision",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/decisions/{payment_id}/inside-model": {
+      "post": {
+        "description": "Shows one stored model decision from inside the model: every tree's vote, the questions of one tree, and with\n`change` the votes for another value of one fact. Read-only. The votes are only given when they add up to the\nstored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision\nno model made -> 409; an unknown tree, fact or value -> 422; over the per-bank allowance -> 429.",
+        "operationId": "read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsideModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsideModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Inside Model",
         "tags": [
           "console"
         ]

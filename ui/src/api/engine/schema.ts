@@ -393,6 +393,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/decisions/{payment_id}/inside-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Inside Model
+         * @description Shows one stored model decision from inside the model: every tree's vote, the questions of one tree, and with
+         *     `change` the votes for another value of one fact. Read-only. The votes are only given when they add up to the
+         *     stored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision
+         *     no model made -> 409; an unknown tree, fact or value -> 422; over the per-bank allowance -> 429.
+         */
+        post: operations["read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decisions/{payment_id}/what-if": {
         parameters: {
             query?: never;
@@ -1047,6 +1070,27 @@ export interface components {
             total_open: number;
         };
         /**
+         * ChangedVotes
+         * @description The votes with one fact changed. `moved_trees` are the trees (from 1) whose vote is another one now.
+         */
+        ChangedVotes: {
+            /** After */
+            after: number | string | null;
+            /** Before */
+            before: unknown;
+            /** Fact */
+            fact: string;
+            /** Margin */
+            margin: number;
+            /** Moved Trees */
+            moved_trees: number[];
+            path: components["schemas"]["TreePath"];
+            /** Score */
+            score: number;
+            /** Votes */
+            votes: number[];
+        };
+        /**
          * DecisionCountSlice
          * @description How one bank answered the payments whose event time falls in one slice of the window.
          */
@@ -1203,6 +1247,16 @@ export interface components {
             /** Stored */
             stored?: number | null;
         };
+        /**
+         * FactChange
+         * @description One fact with another value. `value` is a number, one of the fact's words, or null for "not known".
+         */
+        FactChange: {
+            /** Fact */
+            fact: string;
+            /** Value */
+            value: number | string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1219,6 +1273,37 @@ export interface components {
             payments_per_second: {
                 [key: string]: number;
             };
+        };
+        /**
+         * InsideModelRequest
+         * @description What to show: which tree's path (counted from 1; null for the strongest vote), and an optional changed fact.
+         */
+        InsideModelRequest: {
+            change?: components["schemas"]["FactChange"] | null;
+            /** Tree */
+            tree?: number | null;
+        };
+        /**
+         * InsideModelResponse
+         * @description The model from inside for one stored decision, or the reason why it cannot be shown.
+         */
+        InsideModelResponse: {
+            /** Available */
+            available: boolean;
+            changed?: components["schemas"]["ChangedVotes"] | null;
+            /** Fact Count */
+            fact_count?: number | null;
+            /** Facts */
+            facts?: components["schemas"]["ModelFact"][] | null;
+            logged?: components["schemas"]["ModelVotes"] | null;
+            /** Reason */
+            reason?: string | null;
+            /** Start */
+            start?: number | null;
+            /** Stored Score */
+            stored_score?: number | null;
+            /** Tree Count */
+            tree_count?: number | null;
         };
         /**
          * LagLine
@@ -1302,6 +1387,22 @@ export interface components {
             };
         };
         /**
+         * ModelFact
+         * @description One fact the model uses, with the value it had. `words` lists the allowed words of a fact made of words.
+         */
+        ModelFact: {
+            /** Definition */
+            definition: string | null;
+            /** Group */
+            group: string | null;
+            /** Name */
+            name: string;
+            /** Value */
+            value: unknown;
+            /** Words */
+            words: string[] | null;
+        };
+        /**
          * ModelResponse
          * @description The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using.
          */
@@ -1346,6 +1447,19 @@ export interface components {
             source: string;
             /** Warn */
             warn: number;
+        };
+        /**
+         * ModelVotes
+         * @description All votes for one set of facts. start + the sum of the votes = margin, and margin gives the score.
+         */
+        ModelVotes: {
+            /** Margin */
+            margin: number;
+            path: components["schemas"]["TreePath"];
+            /** Score */
+            score: number;
+            /** Votes */
+            votes: number[];
         };
         /**
          * OpsResponse
@@ -1830,6 +1944,36 @@ export interface components {
             status: "running" | "interrupted" | "complete" | "failed";
             /** Trace Id */
             trace_id: number;
+        };
+        /**
+         * TreePath
+         * @description The questions one tree asked, in order, and the vote at the end.
+         */
+        TreePath: {
+            /** Questions */
+            questions: components["schemas"]["TreeQuestion"][];
+            /** Tree */
+            tree: number;
+            /** Vote */
+            vote: number;
+        };
+        /**
+         * TreeQuestion
+         * @description One question on the way through a tree: is `fact` below `limit`? `answer` is "unknown" when the fact is missing; the
+         *     tree then goes the way it learned for missing facts.
+         */
+        TreeQuestion: {
+            /**
+             * Answer
+             * @enum {string}
+             */
+            answer: "yes" | "no" | "unknown";
+            /** Fact */
+            fact: string;
+            /** Limit */
+            limit: number;
+            /** Value */
+            value: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2435,6 +2579,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExplainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsideModelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsideModelResponse"];
                 };
             };
             /** @description Validation Error */
