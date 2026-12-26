@@ -7,6 +7,7 @@
 # (3) for POST routes, claim the idempotency key and do the business write in ONE bank-scoped transaction.
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal, TypeVar
 
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import ORJSONResponse
 from pydantic import BaseModel, ValidationError
 
+from api.services.decision_metrics import note_decision
 from api.v1.bank_scope import bank_scoped_transaction
 from api.v1.bank_service import (
     compute_decision_features,
@@ -208,12 +210,15 @@ async def post_decision(request: Request) -> ORJSONResponse:
     models_with_fallback is answered by decide_for_transaction under its switch before the write, and that answer is
     what gets stored. The same payment id under a different idempotency key is a 409.
     """
+    started = time.perf_counter()
     ctx = await get_bank_context(request)
     decision_request = parse_body(ctx, DecisionRequest)
 
     # Groups the decision stage spans of this request (A-077); does nothing when they are switched off.
     with decision_trace():
-        return await _decide_and_store(request, ctx, decision_request)
+        response = await _decide_and_store(request, ctx, decision_request)
+    note_decision(ctx.bank_id, response, started)
+    return response
 
 
 async def _decide_and_store(request: Request, ctx: Any, decision_request: DecisionRequest) -> ORJSONResponse:
