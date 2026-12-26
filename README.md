@@ -1,6 +1,8 @@
 # PROJECT--ashFALL
 
-PROJECT--ashFALL is an enterprise-grade, high-throughput fraud detection system designed to deliver real-time, sub-millisecond fraud scoring coupled with asynchronous, deep agentic investigations.
+PROJECT--ashFALL is a fraud detection system for bank payments. It decides every payment while the customer waits, and investigates suspicious ones afterwards. All its data is SIMULATED.
+
+**How fast a decision is.** The budget is 100 ms for 99 of 100 decisions, measured inside the server (`config/evaluation.yaml`). Measured one after the other on the author's laptop, with the model, the feature step and the questions to the national registry: half of the decisions took less than 44 ms and 99 of 100 less than 68 ms (`reports/latency/level_19_decision_with_spans.json`). What the whole plant holds under load, with every part running, is in `reports/loadtest/level_24b_load.json`; `benchmarks/load_run.py` explains how it is measured.
 
 ## Hardware & Environment Prerequisites
 
