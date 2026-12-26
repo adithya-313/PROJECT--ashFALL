@@ -1,0 +1,48 @@
+# File: tests/unit/test_level_24_plant.py
+# Purpose: A load run does not start while Prometheus cannot reach a part, because its charts would stay empty.
+
+from typing import Any
+
+import httpx
+import pytest
+
+from showcase import level_24_plant
+from showcase.level_24_plant import wait_until_measured
+
+pytestmark = pytest.mark.anyio
+
+
+def _target(job: str, health: str, error: str = "") -> dict[str, Any]:
+    """One entry of Prometheus's list of targets."""
+    return {"labels": {"job": job}, "health": health, "lastError": error}
+
+
+def _prometheus(monkeypatch: pytest.MonkeyPatch, answers: list[list[dict[str, Any]]]) -> None:
+    """Answers each question with the next list, and the last list for ever."""
+    real_client = httpx.AsyncClient
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        targets = answers.pop(0) if len(answers) > 1 else answers[0]
+        return httpx.Response(200, json={"data": {"activeTargets": targets}})
+
+    monkeypatch.setattr(
+        level_24_plant.httpx, "AsyncClient",
+        lambda **options: real_client(transport=httpx.MockTransport(answer), **options),
+    )
+
+
+async def test_it_waits_until_every_target_is_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = [
+        [_target("ashfall-api", "unknown")],
+        [_target("ashfall-api", "up"), _target("live-pipeline", "down", "refused")],
+        [_target("ashfall-api", "up"), _target("live-pipeline", "up")],
+    ]
+    _prometheus(monkeypatch, answers)
+    await wait_until_measured(("ashfall-api", "live-pipeline"), pause_seconds=0)
+    assert len(answers) == 1, "it returned before the pipeline was reached"
+
+
+async def test_a_part_out_of_reach_stops_the_run_with_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    _prometheus(monkeypatch, [[_target("ashfall-api", "up"), _target("live-pipeline", "down", "connection refused")]])
+    with pytest.raises(RuntimeError, match="live-pipeline.*connection refused"):
+        await wait_until_measured(("ashfall-api", "live-pipeline"), limit_seconds=0.05, pause_seconds=0.01)
