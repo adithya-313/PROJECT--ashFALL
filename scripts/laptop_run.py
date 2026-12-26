@@ -1,5 +1,5 @@
 # File: scripts/laptop_run.py
-# Purpose: Runs on the author's laptop everything that cannot run elsewhere, and pushes the result (Level 24a).
+# Purpose: Runs on the author's laptop everything that cannot run elsewhere, and pushes the result (Level 24).
 """
 Some results need the laptop: its Docker, its model files, its speed. This script does that work in one go, so nobody
 has to copy commands or error texts by hand:
@@ -43,20 +43,25 @@ from core.config import config  # noqa: E402
 from decisions.mule_account_model import account_model_feature_names  # noqa: E402
 from features.day_close import TritonAccountScorer  # noqa: E402
 
-BRANCH = "feature/level-24a-live-plant"
+BRANCH = "feature/level-24b-load-and-dashboards"
 OWNER = "adithya-313"
 COMMANDS = {
-    "Level 23 part c": ["-m", "showcase", "--level", "23", "--part", "c"],
-    "Level 23 part d": ["-m", "showcase", "--level", "23", "--part", "d"],
     "burst capacity": ["-m", "benchmarks.burst_capacity"],
+    "load in three configurations": ["-m", "benchmarks.load_run"],
+    "Level 24": ["-m", "showcase", "--level", "24"],
 }
 RESULT_FILES = [
-    "reports/showcase/level_23/part_c/evidence.json",
-    "reports/showcase/level_23/part_d/evidence.json",
     "reports/loadtest/level_24a_burst_capacity.json",
+    "reports/loadtest/level_24b_load.json",
+    *(
+        f"reports/loadtest/level_24b_{name}.{kind}"
+        for name in ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
+        for kind in ("json", "svg")
+    ),
+    "reports/showcase/level_24/laptop_evidence.json",
 ]
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
-REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24a_laptop_run.txt"
+REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_laptop_run.txt"
 
 TRIES = 10
 MODEL_CONNECTIONS = 60
@@ -335,11 +340,12 @@ def push_results(report: list[str], finished: bool) -> None:
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
     REPORT_PATH.write_text(text, encoding="utf-8")
-    git("add", str(REPORT_PATH.relative_to(REPO_ROOT)), *(RESULT_FILES if finished else []))
+    # "-f": reports/showcase is in .gitignore, because most files there change with every run. Evidence does not.
+    git("add", "-f", str(REPORT_PATH.relative_to(REPO_ROOT)), *(RESULT_FILES if finished else []))
     message = (
-        "Record the Level 23 c and d evidence again and the burst capacity"
+        "Record the load, burst and showcase results of Level 24 on the laptop"
         if finished
-        else "Record why the laptop run for Level 24a stopped"
+        else "Record why the laptop run for Level 24 stopped"
     )
     git("commit", "-m", message)
     git("push", "origin", BRANCH)

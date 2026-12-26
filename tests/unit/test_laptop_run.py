@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 
+from benchmarks import load_run
 from scripts import laptop_run
 from scripts.laptop_run import RunStopped, hide_secrets, probe_service, push_results, run_step
+from showcase import level_24_checks
 
 
 def test_no_value_of_the_env_files_reaches_the_report(tmp_path: Path) -> None:
@@ -52,7 +54,8 @@ def test_results_are_committed_only_after_a_complete_run(
     monkeypatch.setattr(laptop_run, "git", lambda *arguments: commands.append(arguments) or "")
     push_results(["a line"], finished)
 
-    added = set(commands[0][2:])
+    assert commands[0][:3] == ("add", "-f", "reports/run.txt")
+    added = set(commands[0][3:])
     assert added == (set(laptop_run.RESULT_FILES) if finished else set())
     assert [command[0] for command in commands] == ["add", "commit", "push"]
     assert (tmp_path / "reports" / "run.txt").read_text(encoding="utf-8") == "a line\n"
@@ -101,3 +104,12 @@ def test_every_attempt_is_reported_and_a_wrong_result_is_never_repeated(
             "part c", [sys.executable, "-c", f"print({reason!r}); raise SystemExit(1)"], {}, report
         )
     assert sum("FAILED with exit code 1" in line for line in report) == attempts
+
+
+def test_every_file_that_the_load_run_writes_is_pushed() -> None:
+    """A chart that stays on the laptop would leave the report pointing at a file nobody else has."""
+    _, configurations, _ = load_run.load_plan()
+    written = {f"reports/loadtest/level_24b_{name}.{kind}" for name in configurations for kind in ("json", "svg")}
+    written.add(load_run.REPORT_PATH.relative_to(laptop_run.REPO_ROOT).as_posix())
+    written.add(level_24_checks.EVIDENCE_PATH.relative_to(laptop_run.REPO_ROOT).as_posix())
+    assert written <= set(laptop_run.RESULT_FILES)
