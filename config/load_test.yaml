@@ -1,0 +1,65 @@
+# File: config/load_test.yaml
+# Purpose: How hard, how long and with which parts the live plant is loaded (Level 24b).
+#
+# Who reads it: benchmarks/load_run.py, which hands the block "plan" to benchmarks/k6/live_plant.js.
+# To change a run: edit the values here. A report keeps a copy of them, so old reports stay readable.
+
+plan:
+  step_rates:
+    value: [4, 8, 16, 32]
+    label: policy
+    reason: >-
+      Decisions per second. The first is the festival peak: the busiest minute of a medium world (1,000 people, 120
+      shops, 61 days) held 207, 202 and 202 payments for seeds 101, 102 and 103, which is 3.4 per second, rounded up.
+      Each later step doubles it, to find the most the laptop can do within the budget.
+  step_seconds:
+    value: 60
+    label: policy
+    reason: "The smallest step then has 240 decisions, so its p99 rests on more than two of them."
+  beyond_rate:
+    value: 120
+    label: policy
+    reason: "Far above the last step, so that decisions have to move to the rules."
+  beyond_seconds:
+    value: 20
+    label: policy
+    reason: "Long enough to see the switch in a metric that is read every 5 seconds."
+  ramp_seconds:
+    value: 20
+    label: policy
+    reason: "The pace rises and falls gradually, as it does before and after a festival."
+  feed_rate:
+    value: 4
+    label: policy
+    reason: "Completed payments per second, the same festival peak as the first step of decisions."
+  seconds_between_complaints:
+    value: 10
+    label: policy
+    reason: "Each complaint starts a trace. Six per minute keep the tracer busy during every step."
+  accounts:
+    value: 400
+    label: policy
+    reason: "Accounts that pay each other. With 4 payments per second each one changes about once in 50 seconds."
+  waiting_callers:
+    value: 400
+    label: policy
+    reason: "At 120 per second a caller may wait more than 3 seconds before k6 runs out of them."
+  caller_gives_up_seconds:
+    value: 10
+    label: policy
+    reason: "Twice the 5 seconds after which the mock banks give up, so that slow and lost can be told apart."
+
+# The three configurations, measured one after the other on the same database.
+configurations:
+  value:
+    decisions_alone: {pipeline: false, live_facts: false}
+    with_pipeline_and_day_close: {pipeline: true, live_facts: false}
+    with_tracer_and_live_scoring: {pipeline: true, live_facts: true}
+  label: policy
+  reason: "Each adds one part, so the cost of that part is the difference to the one before."
+
+judgement:
+  model_share_min:
+    value: 0.99
+    label: policy
+    reason: "A step only counts as reached when the model answered. Rules answer fast and would flatter the time."
