@@ -2415,7 +2415,7 @@
       },
       "ModelResponse": {
         "additionalProperties": false,
-        "description": "The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using.",
+        "description": "The Level 18 saved files, unchanged, plus how the engine uses the models: the per-bank scoring switch, the cuts, and\nwhich part reads which score.",
         "properties": {
           "calibration": {
             "additionalProperties": true,
@@ -2440,10 +2440,24 @@
           "model_cards": {
             "$ref": "#/components/schemas/ModelCards"
           },
+          "operating_points": {
+            "items": {
+              "$ref": "#/components/schemas/OperatingPoint"
+            },
+            "title": "Operating Points",
+            "type": "array"
+          },
           "reason_codes": {
             "additionalProperties": true,
             "title": "Reason Codes",
             "type": "object"
+          },
+          "score_readers": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreReader"
+            },
+            "title": "Score Readers",
+            "type": "array"
           },
           "scoring_modes": {
             "additionalProperties": {
@@ -2464,6 +2478,8 @@
           "model_cards",
           "scoring_modes",
           "thresholds",
+          "operating_points",
+          "score_readers",
           "explanations"
         ],
         "title": "ModelResponse",
@@ -2525,6 +2541,52 @@
           "score"
         ],
         "title": "ModelVotes",
+        "type": "object"
+      },
+      "OperatingPoint": {
+        "additionalProperties": false,
+        "description": "One cut on a model's raw score, with what happens there. `share` is the part of all payments above it.",
+        "properties": {
+          "cut": {
+            "title": "Cut",
+            "type": "number"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "model": {
+            "enum": [
+              "payment",
+              "account"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          }
+        },
+        "required": [
+          "model",
+          "name",
+          "cut",
+          "share",
+          "meaning"
+        ],
+        "title": "OperatingPoint",
         "type": "object"
       },
       "OpsResponse": {
@@ -3024,6 +3086,47 @@
           "tracer_at_collectors"
         ],
         "title": "RecoveryWorldSums",
+        "type": "object"
+      },
+      "ScoreReader": {
+        "additionalProperties": false,
+        "description": "One part of the engine and the score it reads. `model` is null for a part that reads no score.",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "payment",
+                  "account"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "part": {
+            "title": "Part",
+            "type": "string"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "string"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "model",
+          "reads",
+          "where"
+        ],
+        "title": "ScoreReader",
         "type": "object"
       },
       "ShadowLogItem": {

@@ -22,20 +22,22 @@ const PAD = 48;
 
 /** Maps a model name to the mark's colour. */
 function markColor(model: string | undefined): string {
-  return model === "payment" ? "#f2b84b" : "#5b9bff";
+  return model === "payment" ? "var(--color-amber)" : "var(--color-violet)";
 }
 
-export function CalibrationChart({ calibration }: { calibration: Record<string, unknown> }) {
+/** One model's chart. The two models have charts of their own, because they answer different questions. */
+export function CalibrationChart({ calibration, model }: { calibration: Record<string, unknown>; model: "payment" | "account" }) {
   const data = (calibration.data as Record<string, unknown> | undefined) ?? calibration;
   const stored = Array.isArray(data.points) ? (data.points as CalibrationPoint[]) : [];
   const points = stored.filter(
-    (point): point is PlottedPoint => typeof point.mean_probability === "number" && typeof point.observed_rate === "number",
+    (point): point is PlottedPoint =>
+      point.model === model && typeof point.mean_probability === "number" && typeof point.observed_rate === "number",
   );
 
   if (points.length === 0) {
     return (
       <p className="text-xs text-muted" data-testid="calibration-empty">
-        The saved calibration file has no points.
+        The saved calibration file has no points for this model.
       </p>
     );
   }
@@ -98,18 +100,12 @@ export function CalibrationChart({ calibration }: { calibration: Record<string, 
         </text>
       </svg>
       <p className="text-xs text-muted" data-testid="calibration-legend">
-        <span className="mr-3">
-          <span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue" /> account
-        </span>
-        <span className="mr-3">
-          <span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber" /> payment
-        </span>
-        solid raw · faded calibrated
+        One mark per group of scores: solid before calibration, faded after. On the dashed line a predicted 30% happens 30% of the time.
       </p>
       <dl className="space-y-1 text-xs" data-testid="calibration-files">
-        {Object.entries(calibrator).map(([model, entry]) => (
-          <div key={model} className="flex flex-wrap gap-2">
-            <dt className="text-muted">{model}</dt>
+        {Object.entries(calibrator).filter(([name]) => name === model).map(([name, entry]) => (
+          <div key={name} className="flex flex-wrap gap-2">
+            <dt className="text-muted">calibrator</dt>
             <dd className="font-mono text-ink">
               {String(entry.file ?? "—")}
               {isSha256(entry.sha256) ? (

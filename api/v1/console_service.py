@@ -30,6 +30,7 @@ import orjson
 import yaml
 
 from api.v1.bank_scope import load_known_banks
+from api.v1.console_model_facts import operating_points, score_readers
 from api.v1.console_models import (
     AccountLabel,
     AccountPoint,
@@ -1028,6 +1029,8 @@ def get_model_page() -> ModelResponse:
             applies_to="raw_score",
             source="config/decision_thresholds.yaml:hold.value, warn.value",
         ),
+        operating_points=operating_points(response["comparison"]),
+        score_readers=score_readers(),
         explanations=_explanation_status(),
     )
 

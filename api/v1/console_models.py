@@ -262,8 +262,30 @@ class ModelThresholds(ConsoleModel):
     source: str
 
 
+class OperatingPoint(ConsoleModel):
+    """One cut on a model's raw score, with what happens there. `share` is the part of all payments above it."""
+
+    model: Literal["payment", "account"]
+    name: str
+    cut: float
+    share: float | None
+    meaning: str
+
+
+class ScoreReader(ConsoleModel):
+    """One part of the engine and the score it reads. `model` is null for a part that reads no score."""
+
+    part: str
+    model: Literal["payment", "account"] | None
+    reads: str
+    where: str
+
+
 class ModelResponse(ConsoleModel):
-    """The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using."""
+    """
+    The Level 18 saved files, unchanged, plus how the engine uses the models: the per-bank scoring switch, the cuts, and
+    which part reads which score.
+    """
 
     comparison: dict[str, Any]
     calibration: dict[str, Any]
@@ -272,6 +294,8 @@ class ModelResponse(ConsoleModel):
     model_cards: ModelCards
     scoring_modes: dict[str, str]
     thresholds: ModelThresholds
+    operating_points: list[OperatingPoint]
+    score_readers: list[ScoreReader]
     explanations: dict[str, Any]
 
 

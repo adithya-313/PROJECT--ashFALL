@@ -1401,7 +1401,8 @@ export interface components {
         };
         /**
          * ModelResponse
-         * @description The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using.
+         * @description The Level 18 saved files, unchanged, plus how the engine uses the models: the per-bank scoring switch, the cuts, and
+         *     which part reads which score.
          */
         ModelResponse: {
             /** Calibration */
@@ -1421,10 +1422,14 @@ export interface components {
                 [key: string]: unknown;
             };
             model_cards: components["schemas"]["ModelCards"];
+            /** Operating Points */
+            operating_points: components["schemas"]["OperatingPoint"][];
             /** Reason Codes */
             reason_codes: {
                 [key: string]: unknown;
             };
+            /** Score Readers */
+            score_readers: components["schemas"]["ScoreReader"][];
             /** Scoring Modes */
             scoring_modes: {
                 [key: string]: string;
@@ -1457,6 +1462,25 @@ export interface components {
             score: number;
             /** Trees */
             trees: components["schemas"]["TreePath"][];
+        };
+        /**
+         * OperatingPoint
+         * @description One cut on a model's raw score, with what happens there. `share` is the part of all payments above it.
+         */
+        OperatingPoint: {
+            /** Cut */
+            cut: number;
+            /** Meaning */
+            meaning: string;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "payment" | "account";
+            /** Name */
+            name: string;
+            /** Share */
+            share: number | null;
         };
         /**
          * OpsResponse
@@ -1658,6 +1682,20 @@ export interface components {
             tracer_at_collectors: number;
             /** Tracer Held */
             tracer_held: number;
+        };
+        /**
+         * ScoreReader
+         * @description One part of the engine and the score it reads. `model` is null for a part that reads no score.
+         */
+        ScoreReader: {
+            /** Model */
+            model: ("payment" | "account") | null;
+            /** Part */
+            part: string;
+            /** Reads */
+            reads: string;
+            /** Where */
+            where: string;
         };
         /**
          * ShadowLogItem

@@ -1,8 +1,8 @@
 // File: ui/src/pages/ModelPage.tsx
-// Purpose: The model page. It shows the saved Level 18 model files in readable form (comparison table, calibration
-// chart, hidden-depth bars, reason codes, model cards), plus the per-bank scoring mode, explanations status,
-// thresholds, and a button that opens a real model decision in the X-ray with the model-down what-if switched on.
-// Every value on this page comes from the saved file; nothing is invented and no raw JSON is printed.
+// Purpose: The model page. First which part of the engine reads which score, then the payment model and the account
+// model apart, from the saved Level 18 files (cuts, calibration, comparison with rules, mules by depth), then the
+// per-bank scoring mode, the explanations status, the thresholds, and a button that opens a real model decision with
+// the model-down what-if switched on. Every value comes from the API; nothing is invented and no raw JSON is printed.
 import { useEffect, useState } from "react";
 
 import { Empty } from "@/components/states/Empty";
@@ -16,6 +16,7 @@ import type { DecisionListResponse, ModelResponse } from "@/api/engine/client";
 import { CalibrationChart } from "@/model/CalibrationChart";
 import { ComparisonTable } from "@/model/ComparisonTable";
 import { DefinitionList } from "@/model/DefinitionList";
+import { ModelName, OperatingPoints, ScoreReaders } from "@/model/EngineUse";
 import { HiddenDepthChart } from "@/model/HiddenDepthChart";
 
 /** Formats a number to 4 significant digits. */
@@ -64,7 +65,7 @@ export function ModelPage() {
 
   return (
     <article className="space-y-6" data-testid="model-page">
-      <PageHeading title="Model" description="The saved Level 18 comparison, calibration, hidden depth and reason codes, unchanged." />
+      <PageHeading title="Model" description="What the two models are asked, how well they answer, and where their cuts lie. The saved Level 18 results, SIMULATED." />
 
       {state.kind === "loading" && <Loading label="model sections" />}
       {state.kind === "empty" && <Empty title="No model files" message="The API answered without any saved model section to show." />}
@@ -72,8 +73,44 @@ export function ModelPage() {
 
       {state.kind === "ready" && (
         <>
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Who is deciding</h2>
+          <ScoreReaders readers={state.data.score_readers ?? []} />
+
+          <section className="box space-y-6 p-5" data-testid="payment-model">
+            <h2 className="font-display text-section text-ink">
+              <ModelName model="payment" />
+            </h2>
+            <div className="grid gap-8 lg:grid-cols-2">
+              <OperatingPoints points={(state.data.operating_points ?? []).filter((point) => point.model === "payment")} />
+              <div data-testid="model-calibration">
+                <h3 className="mb-2 text-small font-medium text-ink">Can its probability be believed?</h3>
+                <CalibrationChart calibration={(state.data.calibration ?? {}) as Record<string, unknown>} model="payment" />
+              </div>
+            </div>
+          </section>
+
+          <section className="box space-y-6 p-5" data-testid="account-model">
+            <h2 className="font-display text-section text-ink">
+              <ModelName model="account" />
+            </h2>
+            <div data-testid="model-comparison">
+              <h3 className="mb-2 text-small font-medium text-ink">Compared with rules</h3>
+              <ComparisonTable comparison={(state.data.comparison ?? {}) as Record<string, unknown>} />
+            </div>
+            <div data-testid="model-hidden-depth">
+              <h3 className="mb-2 text-small font-medium text-ink">Mules nobody had reported, found by their place in the chain. Depth 1 comes right after the victim</h3>
+              <HiddenDepthChart hiddenDepth={(state.data.hidden_depth ?? {}) as Record<string, unknown>} />
+            </div>
+            <div className="grid gap-8 lg:grid-cols-2">
+              <OperatingPoints points={(state.data.operating_points ?? []).filter((point) => point.model === "account")} />
+              <div>
+                <h3 className="mb-2 text-small font-medium text-ink">Can its probability be believed?</h3>
+                <CalibrationChart calibration={(state.data.calibration ?? {}) as Record<string, unknown>} model="account" />
+              </div>
+            </div>
+          </section>
+
+          <section className="box p-5">
+            <h2 className="font-display text-section text-ink">Who is deciding</h2>
             <div className="mt-3 grid gap-4 md:grid-cols-2">
               <div>
                 <h3 className="text-xs text-muted">scoring modes</h3>
@@ -118,36 +155,15 @@ export function ModelPage() {
             </div>
           </section>
 
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Comparison</h2>
-            <div className="mt-3" data-testid="model-comparison">
-              <ComparisonTable comparison={(state.data.comparison ?? {}) as Record<string, unknown>} />
-            </div>
-          </section>
-
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Calibration</h2>
-            <div className="mt-3" data-testid="model-calibration">
-              <CalibrationChart calibration={(state.data.calibration ?? {}) as Record<string, unknown>} />
-            </div>
-          </section>
-
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Hidden depth</h2>
-            <div className="mt-3" data-testid="model-hidden-depth">
-              <HiddenDepthChart hiddenDepth={(state.data.hidden_depth ?? {}) as Record<string, unknown>} />
-            </div>
-          </section>
-
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Reason codes</h2>
+          <section className="box p-5">
+            <h2 className="font-display text-section text-ink">Reason codes</h2>
             <div className="mt-3" data-testid="model-reason-codes">
               <DefinitionList value={state.data.reason_codes ?? {}} />
             </div>
           </section>
 
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Model cards</h2>
+          <section className="box p-5">
+            <h2 className="font-display text-section text-ink">Model cards</h2>
             <div className="mt-3 grid gap-4 md:grid-cols-2">
               <div>
                 <h3 className="text-xs text-muted">payment</h3>
@@ -164,8 +180,8 @@ export function ModelPage() {
             </div>
           </section>
 
-          <section className="rounded-panel border border-line bg-panel p-6">
-            <h2 className="text-sm font-semibold text-ink">Fallback demonstration</h2>
+          <section className="box p-5">
+            <h2 className="font-display text-section text-ink">Fallback demonstration</h2>
             {fallbackHref !== null ? (
               <a
                 className="mt-3 inline-block rounded border border-line px-3 py-2 text-sm text-ink"
@@ -177,7 +193,7 @@ export function ModelPage() {
             ) : (
               <p className="mt-3 text-sm text-muted" data-testid="fallback-button">
                 {fallbackMessage ?? "No model decision in this bank yet"}
-              </p>
+                </p>
             )}
           </section>
 
