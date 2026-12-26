@@ -128,11 +128,14 @@
       },
       "AccountResponse": {
         "additionalProperties": false,
-        "description": "The \"payment risk over time\" page of one account.\n\nSENT points come from the decisions this bank made for the account; RECEIVED points come from the bank's\nown credit transactions joined to its decisions. Each series is the latest 2000 points, oldest first, and\nsays whether older points were left out.",
+        "description": "The page of one account: the risk of its payments, and apart from it the risk of the account itself.\n\nSENT points come from the decisions this bank made for the account; RECEIVED points come from the bank's\nown credit transactions joined to its decisions. Each series is the latest 2000 points, oldest first, and\nsays whether older points were left out.",
         "properties": {
           "account_id": {
             "title": "Account Id",
             "type": "string"
+          },
+          "account_risk": {
+            "$ref": "#/components/schemas/AccountRiskHistory"
           },
           "bank_id": {
             "title": "Bank Id",
@@ -183,9 +186,72 @@
           "sent_truncated",
           "received_truncated",
           "labels",
-          "recent_payments"
+          "recent_payments",
+          "account_risk"
         ],
         "title": "AccountResponse",
+        "type": "object"
+      },
+      "AccountRiskHistory": {
+        "additionalProperties": false,
+        "description": "The account's stored scores, oldest first. \"none\": it was never scored. \"unavailable\": the store did not answer,\nso nothing can be said; the points are then empty as well.",
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AccountRiskPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "scored",
+              "none",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "points"
+        ],
+        "title": "AccountRiskHistory",
+        "type": "object"
+      },
+      "AccountRiskPoint": {
+        "additionalProperties": false,
+        "description": "One stored score of the account itself: how likely it belongs to a money mule. This is not the risk of a payment.",
+        "properties": {
+          "moment": {
+            "title": "Moment",
+            "type": "string"
+          },
+          "raw_score": {
+            "title": "Raw Score",
+            "type": "number"
+          },
+          "rules_fired": {
+            "title": "Rules Fired",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "day_close",
+              "live"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "moment",
+          "source",
+          "raw_score",
+          "rules_fired"
+        ],
+        "title": "AccountRiskPoint",
         "type": "object"
       },
       "ActionDecision": {
@@ -584,6 +650,36 @@
           "expiring_24h"
         ],
         "title": "ActionTotals",
+        "type": "object"
+      },
+      "AnswerCounts": {
+        "additionalProperties": false,
+        "description": "How the requests of one part of the run ended. `lost` got no answer within the caller's patience.",
+        "properties": {
+          "by_model": {
+            "title": "By Model",
+            "type": "integer"
+          },
+          "by_rules": {
+            "title": "By Rules",
+            "type": "integer"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "by_model",
+          "by_rules",
+          "lost"
+        ],
+        "title": "AnswerCounts",
         "type": "object"
       },
       "Appeal": {
@@ -1810,6 +1906,221 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InProcessMode": {
+        "additionalProperties": false,
+        "description": "Payments per second with and without HTTP, and the cost of row-level security. A pace, never a waiting time.",
+        "properties": {
+          "isolation_cost_ms_per_payment": {
+            "title": "Isolation Cost Ms Per Payment",
+            "type": "number"
+          },
+          "payments_per_second": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Payments Per Second",
+            "type": "object"
+          }
+        },
+        "required": [
+          "payments_per_second",
+          "isolation_cost_ms_per_payment"
+        ],
+        "title": "InProcessMode",
+        "type": "object"
+      },
+      "LagLine": {
+        "additionalProperties": false,
+        "description": "The highest point of one chart about the live facts. `unit` is \"s\" for seconds and \"short\" for a number.",
+        "properties": {
+          "highest": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highest"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "unit",
+          "highest"
+        ],
+        "title": "LagLine",
+        "type": "object"
+      },
+      "LoadConfiguration": {
+        "additionalProperties": false,
+        "description": "One of the three ways the plant was run, with everything that was measured in it.",
+        "properties": {
+          "lag": {
+            "items": {
+              "$ref": "#/components/schemas/LagLine"
+            },
+            "title": "Lag",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overload": {
+            "$ref": "#/components/schemas/Overload"
+          },
+          "peak_per_second": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Per Second"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LoadStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "with_live_facts": {
+            "title": "With Live Facts",
+            "type": "boolean"
+          },
+          "with_pipeline": {
+            "title": "With Pipeline",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "with_pipeline",
+          "with_live_facts",
+          "peak_per_second",
+          "steps",
+          "overload",
+          "lag"
+        ],
+        "title": "LoadConfiguration",
+        "type": "object"
+      },
+      "LoadReport": {
+        "additionalProperties": false,
+        "description": "The committed load run.",
+        "properties": {
+          "budget_ms": {
+            "title": "Budget Ms",
+            "type": "number"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "configurations": {
+            "items": {
+              "$ref": "#/components/schemas/LoadConfiguration"
+            },
+            "title": "Configurations",
+            "type": "array"
+          },
+          "in_process": {
+            "$ref": "#/components/schemas/InProcessMode"
+          },
+          "model_share_min": {
+            "title": "Model Share Min",
+            "type": "number"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_on": {
+            "title": "Recorded On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorded_at",
+          "recorded_on",
+          "commit",
+          "budget_ms",
+          "model_share_min",
+          "configurations",
+          "in_process"
+        ],
+        "title": "LoadReport",
+        "type": "object"
+      },
+      "LoadStep": {
+        "additionalProperties": false,
+        "description": "One pace that was held for a while. `not_reached_because` is empty when everything about it was right.",
+        "properties": {
+          "answers": {
+            "$ref": "#/components/schemas/AnswerCounts"
+          },
+          "not_reached_because": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Reached Because",
+            "type": "array"
+          },
+          "not_sent_in_time": {
+            "title": "Not Sent In Time",
+            "type": "integer"
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Ms"
+          },
+          "p99_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P99 Ms"
+          },
+          "per_second": {
+            "title": "Per Second",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "per_second",
+          "answers",
+          "not_sent_in_time",
+          "p50_ms",
+          "p99_ms",
+          "not_reached_because"
+        ],
+        "title": "LoadStep",
+        "type": "object"
+      },
       "ModelCards": {
         "additionalProperties": false,
         "description": "The two Level 18 model cards, returned exactly as the saved files hold them.",
@@ -1916,6 +2227,50 @@
           "source"
         ],
         "title": "ModelThresholds",
+        "type": "object"
+      },
+      "OpsResponse": {
+        "additionalProperties": false,
+        "description": "The Ops page. `report` is null as long as no load run was committed; that is a normal state.",
+        "properties": {
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoadReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "title": "OpsResponse",
+        "type": "object"
+      },
+      "Overload": {
+        "additionalProperties": false,
+        "description": "A pace far beyond the capacity, and the calm time after it.",
+        "properties": {
+          "afterwards": {
+            "$ref": "#/components/schemas/AnswerCounts"
+          },
+          "during": {
+            "$ref": "#/components/schemas/AnswerCounts"
+          },
+          "per_second": {
+            "title": "Per Second",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "per_second",
+          "during",
+          "afterwards"
+        ],
+        "title": "Overload",
         "type": "object"
       },
       "OverviewResponse": {
@@ -3519,6 +3874,64 @@
         ]
       }
     },
+    "/v1/console/ops": {
+      "get": {
+        "description": "Returns the committed SIMULATED load run: times, answers and peak of every configuration, the overload, and how\nold the live facts were. `report` is null when no run was committed yet; an incomplete one answers 503.",
+        "operationId": "read_ops_page_v1_console_ops_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Ops Page",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/ops/charts/{configuration}": {
+      "get": {
+        "description": "Returns the saved charts of one configuration as an SVG picture. Unknown configuration -> 404.",
+        "operationId": "read_saved_charts_v1_console_ops_charts__configuration__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "configuration",
+            "required": true,
+            "schema": {
+              "title": "Configuration",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Saved Charts",
+        "tags": [
+          "console"
+        ]
+      }
+    },
     "/v1/console/recovery": {
       "get": {
         "description": "Returns the committed SIMULATED result: money held against how long the victim waited, for the tracer and for the\none-hop baseline. No bank is involved. A missing file answers 503 naming it.",
@@ -3543,7 +3956,7 @@
     },
     "/v1/console/{bank_id}/accounts/{account_id}": {
       "get": {
-        "description": "Returns \"payment risk over time\" for one account: the SENT series (this bank's decisions for payments from\nthe account), the RECEIVED series (this bank's credit payments to the account, with the decision behind\neach), the labels the bank holds, and the latest 20 decisions involving it.\n\nEach series is the latest 2000 points, oldest first, with a truncation flag. An account with no row in this\nbank answers 404; an unknown bank answers 404 too.",
+        "description": "Returns the risk of an account's payments and, apart from it, the stored scores of the account itself.\n\nThe payments come as the SENT series (this bank's decisions for payments from the account) and the RECEIVED\nseries (this bank's credit payments to the account, with the decision behind each). The labels the bank holds and\nthe latest 20 decisions involving the account are there as well.\n\nEach series is the latest 2000 points, oldest first, with a truncation flag. An account with no row in this\nbank answers 404; an unknown bank answers 404 too.",
         "operationId": "read_account_page_v1_console__bank_id__accounts__account_id__get",
         "parameters": [
           {

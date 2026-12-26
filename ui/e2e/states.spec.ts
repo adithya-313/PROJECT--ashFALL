@@ -41,6 +41,29 @@ function sevenItems(): Array<{ payment_id: string }> {
   return Array.from({ length: 7 }, (_unused, index) => ({ payment_id: `pmt_${index}` }));
 }
 
+/** One way the plant was run, as the Ops page gets it. */
+const LOAD_ANSWERS = { requests: 240, by_model: 240, by_rules: 0, lost: 0 };
+const LOAD_CONFIGURATION = {
+  name: "run_0",
+  with_pipeline: true,
+  with_live_facts: true,
+  peak_per_second: 4,
+  steps: [
+    { per_second: 4, answers: LOAD_ANSWERS, not_sent_in_time: 0, p50_ms: 31.2, p99_ms: 64.8, not_reached_because: [] },
+    { per_second: 8, answers: { ...LOAD_ANSWERS, by_model: 200, by_rules: 40 }, not_sent_in_time: 0, p50_ms: 70.1, p99_ms: 164.8, not_reached_because: ["p99 is 164.8 ms, the budget is 100.0 ms"] },
+  ],
+  overload: { per_second: 240, during: { requests: 1000, by_model: 200, by_rules: 780, lost: 20 }, afterwards: LOAD_ANSWERS },
+  lag: [{ title: "Age of the facts a decision may use", unit: "s", highest: 7.5 }],
+};
+const LOAD_REPORT = {
+  recorded_at: "2026-12-27T04:00:00+00:00",
+  recorded_on: "Windows",
+  commit: "0123456789abcdef",
+  budget_ms: 100,
+  model_share_min: 0.99,
+  in_process: { payments_per_second: { over_http: 30, in_process: 60, in_process_without_isolation: 62 }, isolation_cost_ms_per_payment: 0.9 },
+};
+
 /** The marker for "this API answers 404": a page about one payment or case is empty when the bank has no such row. */
 const NOT_FOUND = "answer 404";
 
@@ -119,6 +142,13 @@ const FIXTURES: Record<string, PageFixture> = {
       })),
       received: [],
       labels: [],
+      account_risk: {
+        state: "scored",
+        points: [
+          { moment: "2026-10-28T00:00:00+05:30", source: "day_close", raw_score: 0.12, rules_fired: 0 },
+          { moment: "2026-10-28T11:59:00+05:30", source: "live", raw_score: 0.81, rules_fired: 2 },
+        ],
+      },
       recent_payments: [],
       sent_truncated: false,
       received_truncated: false,
@@ -266,6 +296,10 @@ const FIXTURES: Record<string, PageFixture> = {
       received: [],
       recent_payments: [],
     },
+  },
+  "engine-ops": {
+    empty: { report: null },
+    ready: { report: { ...LOAD_REPORT, configurations: Array.from({ length: 7 }, (_unused, index) => ({ ...LOAD_CONFIGURATION, name: `run_${index}` })) } },
   },
   "engine-traces": {
     empty: { bank_id: "bank_0", total: 0, truncated: false, items: [] },

@@ -1,11 +1,12 @@
 // File: ui/src/pages/AccountPage.tsx
 // Purpose: The account page, built only from GET /accounts/{id}: the risk chart of sent and received payments, the
-// picked payment, the reports (labels) about the account and its recent payments.
+// picked payment, the risk of the account itself, the reports (labels) about it and its recent payments.
 
 import { useState } from "react";
 
 import { Link, useNavigate, useParams } from "react-router";
 
+import { AccountRiskSection } from "@/account/AccountRiskSection";
 import { RiskChart, timeRange } from "@/account/RiskChart";
 import type { AccountPoint } from "@/account/RiskChart";
 import { fetchAccount } from "@/api/engine/client";
@@ -155,6 +156,8 @@ function AccountBody({ bank, data }: { readonly bank: string; readonly data: Acc
               onSelect={setPicked}
             />
           </section>
+
+          <AccountRiskSection history={data.account_risk} />
 
           <section className="box overflow-hidden">
             <h2 className="px-4 py-3 font-display text-section text-ink">Recent payments</h2>

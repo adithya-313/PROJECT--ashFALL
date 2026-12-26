@@ -170,6 +170,7 @@ const ACCOUNT_NULL_SCORES: AccountResponse = {
   received_truncated: false,
   labels: [],
   recent_payments: [],
+  account_risk: { state: "none", points: [] },
 };
 for (let index = 0; index < 38; index += 1) {
   const minutes = String(index).padStart(2, "0");

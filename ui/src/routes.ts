@@ -75,7 +75,7 @@ export const ROUTES: readonly AppRoute[] = [
     id: "engine-account",
     path: "/engine/accounts/:accountId",
     label: "Account",
-    description: "Payment risk over time for one account.",
+    description: "One account: the risk of its payments, and the risk of the account itself.",
     keywords: ["account", "risk", "history", "engine"],
     api: "engine",
   },
@@ -109,6 +109,14 @@ export const ROUTES: readonly AppRoute[] = [
     label: "Shadow log",
     description: "Every decision next to what the bank has learned since.",
     keywords: ["shadow", "log", "outcomes", "labels", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-ops",
+    path: "/engine/ops",
+    label: "Ops",
+    description: "What the whole plant can carry, and what happens beyond that.",
+    keywords: ["ops", "load", "latency", "overload", "capacity", "engine"],
     api: "engine",
   },
   {
