@@ -227,7 +227,8 @@ async def _ensure_console_api(without_model_file: bool = False) -> None:
     the console has an image of its own, and an older one would not know the newest routes.
     """
     started: list[str] = _STATE.setdefault("started_services", [])
-    compose(_console_override(without_model_file), "--profile", "console", "up", "-d", "--build", "--force-recreate", "console-api")
+    override = _console_override(without_model_file)
+    compose(override, "--profile", "console", "up", "-d", "--build", "--force-recreate", "console-api")
     if "console-api" not in started:
         started.append("console-api")
     await _wait_for(f"{CONSOLE_API}/v1/console/banks")

@@ -44,21 +44,47 @@ async def test_one_missing_answer_makes_a_service_unreliable() -> None:
     assert (await probe_service("redis", fails_once, "localhost"))[0]
 
 
-@pytest.mark.parametrize("finished", [True, False])
-def test_results_are_committed_only_after_a_complete_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished: bool
+COMMANDS = {
+    "first": (["-m", "a"], ["a.json"]), "second": (["-m", "b"], ["b.json", "b.svg"]), "third": (["-m", "c"], ["c.json"]),
+}
+
+
+@pytest.mark.parametrize(("passed", "files"), [([], set()), (["first", "second"], {"a.json", "b.json", "b.svg"})])
+def test_only_the_results_of_passed_commands_are_pushed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, passed: list[str], files: set[str]
 ) -> None:
     commands: list[tuple[Any, ...]] = []
     monkeypatch.setattr(laptop_run, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(laptop_run, "REPORT_PATH", tmp_path / "reports" / "run.txt")
+    monkeypatch.setattr(laptop_run, "COMMANDS", COMMANDS)
     monkeypatch.setattr(laptop_run, "git", lambda *arguments: commands.append(arguments) or "")
-    push_results(["a line"], finished)
+    push_results(["a line"], passed)
 
     assert commands[0][:3] == ("add", "-f", "reports/run.txt")
-    added = set(commands[0][3:])
-    assert added == (set(laptop_run.RESULT_FILES) if finished else set())
+    assert set(commands[0][3:]) == files
     assert [command[0] for command in commands] == ["add", "commit", "push"]
     assert (tmp_path / "reports" / "run.txt").read_text(encoding="utf-8") == "a line\n"
+
+
+def test_a_failed_command_does_not_stop_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The commands take an hour together. A failure in the first must not cost the results of the rest."""
+
+    def run(name: str, *_: Any) -> None:
+        if name == "second":
+            raise RunStopped("second failed. Its last lines: ...")
+
+    async def reliable(_report: list[str]) -> None:
+        """The services answer."""
+
+    monkeypatch.setattr(laptop_run, "COMMANDS", COMMANDS)
+    monkeypatch.setattr(laptop_run, "run_step", lambda *_: None)
+    monkeypatch.setattr(laptop_run, "describe_machine", lambda _: "")
+    monkeypatch.setattr(laptop_run, "check_services", reliable)
+    monkeypatch.setattr(laptop_run, "compare_model_server_addresses", reliable)
+    monkeypatch.setattr(laptop_run, "run_with_attempts", run)
+    report: list[str] = []
+    assert laptop_run.do_the_work(report) == ["first", "third"]
+    assert any("second failed" in line for line in report)
 
 
 @pytest.mark.anyio
@@ -112,4 +138,5 @@ def test_every_file_that_the_load_run_writes_is_pushed() -> None:
     written = {f"reports/loadtest/level_24b_{name}.{kind}" for name in configurations for kind in ("json", "svg")}
     written.add(load_run.REPORT_PATH.relative_to(laptop_run.REPO_ROOT).as_posix())
     written.add(level_24_checks.EVIDENCE_PATH.relative_to(laptop_run.REPO_ROOT).as_posix())
-    assert written <= set(laptop_run.RESULT_FILES)
+    pushed = {file for _, files in laptop_run.COMMANDS.values() for file in files}
+    assert written <= pushed

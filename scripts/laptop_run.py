@@ -9,15 +9,16 @@ has to copy commands or error texts by hand:
 Steps
     1. Check that the branch is right, that no tracked file is changed, and that git commits under the owner's name.
     2. Start the services and talk to each of them ten times.
-    3. Run every command of COMMANDS, one after the other. The first failure ends the run, with one exception: when
-       the output shows that a connection to Docker broke, the whole command is run again, up to ATTEMPTS times. Every
-       attempt is written into the report. A wrong result is never tried again.
-    4. Commit and push the results. After a failure only the report is pushed, so the cause can be read on GitHub.
+    3. Run every command of COMMANDS, one after the other. A command that fails does not stop the others, because they
+       take an hour together. When the output shows that a connection to Docker broke, the whole command is run again,
+       up to ATTEMPTS times. Every attempt is written into the report. A wrong result is never tried again.
+    4. Commit and push the results of the commands that passed, and the report. The files of a failed command stay on
+       this computer, so half a result is never pushed.
 
-The report (REPORT_PATH) holds the answers of step 2, the outcome of every command and the last lines of a failed one.
+The report (REPORT_PATH) holds the answers of step 2, the outcome of every command and the last lines of the failed.
 Passwords, keys and secrets of the .env files are replaced by "***" first, because the report is pushed.
 
-To use it for another task: change BRANCH, COMMANDS and RESULT_FILES.
+To use it for another task: change BRANCH and COMMANDS.
 """
 
 import asyncio
@@ -43,23 +44,37 @@ from core.config import config  # noqa: E402
 from decisions.mule_account_model import account_model_feature_names  # noqa: E402
 from features.day_close import TritonAccountScorer  # noqa: E402
 
-BRANCH = "feature/level-24b-load-and-dashboards"
+BRANCH = "feature/console-round-4-model"
 OWNER = "adithya-313"
-COMMANDS = {
-    "burst capacity": ["-m", "benchmarks.burst_capacity"],
-    "load in three configurations": ["-m", "benchmarks.load_run"],
-    "Level 24 part b": ["-m", "showcase", "--level", "24", "--part", "b"],
-}
-RESULT_FILES = [
-    "reports/loadtest/level_24a_burst_capacity.json",
-    "reports/loadtest/level_24b_load.json",
-    *(
-        f"reports/loadtest/level_24b_{name}.{kind}"
-        for name in ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
-        for kind in ("json", "svg")
+CONFIGURATIONS = ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
+#: name of a command: (what Python runs, the files it writes and that are pushed when it passed)
+COMMANDS: dict[str, tuple[list[str], list[str]]] = {
+    "burst capacity": (
+        ["-m", "benchmarks.burst_capacity"],
+        ["reports/loadtest/level_24a_burst_capacity.json"],
     ),
-    "reports/showcase/level_24/laptop_evidence.json",
-]
+    "load in three configurations": (
+        ["-m", "benchmarks.load_run"],
+        ["reports/loadtest/level_24b_load.json",
+         *(f"reports/loadtest/level_24b_{name}.{kind}" for name in CONFIGURATIONS for kind in ("json", "svg"))],
+    ),
+    "Level 24 part b": (
+        ["-m", "showcase", "--level", "24", "--part", "b"],
+        ["reports/showcase/level_24/laptop_evidence.json"],
+    ),
+    "Level 24 part u": (
+        ["-m", "showcase", "--level", "24", "--part", "u"],
+        ["reports/showcase/level_24/part_u/evidence.json"],
+    ),
+    "Level 20 part u": (
+        ["-m", "showcase", "--level", "20", "--part", "u"],
+        ["reports/showcase/level_20/part_u/laptop_evidence.json"],
+    ),
+    "Level 21 part u": (
+        ["-m", "showcase", "--level", "21", "--part", "u"],
+        ["reports/showcase/level_21/part_u/laptop_evidence.json"],
+    ),
+}
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_laptop_run.txt"
 
@@ -319,8 +334,11 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
         raise RunStopped(f"{name} failed. Its last lines:\n{last_lines}")
 
 
-def do_the_work(report: list[str]) -> None:
-    """Steps 2 and 3 of the description at the top."""
+def do_the_work(report: list[str]) -> list[str]:
+    """
+    Steps 2 and 3 of the description at the top. Returns the names of the commands that passed.
+    Raises RunStopped when the services are not reliable, because then no command can say anything.
+    """
     environment = {**os.environ, "PYTHONUTF8": "1", "TEST_DATABASE_URL": database_url_on("127.0.0.1")}
     # --wait returns once every service with a health check reports healthy.
     run_step(
@@ -331,21 +349,26 @@ def do_the_work(report: list[str]) -> None:
     report.append(describe_machine(environment))
     asyncio.run(check_services(report))
     asyncio.run(compare_model_server_addresses(report))
-    for name, arguments in COMMANDS.items():
-        run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
+    passed = []
+    for name, (arguments, _) in COMMANDS.items():
+        try:
+            run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
+            passed.append(name)
+        except RunStopped as stopped:
+            report.append(str(stopped))
+    return passed
 
 
-def push_results(report: list[str], finished: bool) -> None:
-    """Writes the report without secrets, commits it, together with the results if all went well, and pushes."""
+def push_results(report: list[str], passed: list[str]) -> None:
+    """Writes the report without secrets, commits it with the results of the passed commands, and pushes."""
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
     REPORT_PATH.write_text(text, encoding="utf-8")
+    results = [file for name in passed for file in COMMANDS[name][1]]
     # "-f": reports/showcase is in .gitignore, because most files there change with every run. Evidence does not.
-    git("add", "-f", str(REPORT_PATH.relative_to(REPO_ROOT)), *(RESULT_FILES if finished else []))
+    git("add", "-f", str(REPORT_PATH.relative_to(REPO_ROOT)), *results)
     message = (
-        "Record the load, burst and showcase results of Level 24 on the laptop"
-        if finished
-        else "Record why the laptop run for Level 24 stopped"
+        f"Record the laptop results of: {', '.join(passed)}" if passed else "Record why the laptop run stopped"
     )
     git("commit", "-m", message)
     git("push", "origin", BRANCH)
@@ -360,16 +383,16 @@ def main() -> int:
         return 1
 
     report = [f"commit {git('rev-parse', '--short', 'HEAD')} on {platform.platform()}"]
-    finished = False
+    passed: list[str] = []
     try:
-        do_the_work(report)
-        finished = True
-        report.append("FINISHED")
+        passed = do_the_work(report)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")
-    push_results(report, finished)
-    print("Finished and pushed." if finished else "Stopped. The reason was pushed, nothing else to do here.")
-    return 0 if finished else 1
+    failed = [name for name in COMMANDS if name not in passed]
+    report.append("FINISHED" if not failed else f"NOT DONE: {', '.join(failed)}")
+    push_results(report, passed)
+    print("Finished and pushed." if not failed else f"Pushed. Not done: {', '.join(failed)}. Nothing else to do here.")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
