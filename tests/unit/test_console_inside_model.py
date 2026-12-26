@@ -11,15 +11,14 @@ from typing import Any
 
 import numpy as np
 import pytest
+import xgboost as xgb
 
 from api.v1 import console_inside_model
 from api.v1.console_explain import ExplanationUnavailable, ModelRow
 from api.v1.console_inside_model import FactChange, InsideModelRequest, look_inside, read_model, walk_tree
 from api.v1.errors import ApiError
 
-xgb = pytest.importorskip("xgboost")
-
-pytestmark = [pytest.mark.ml, pytest.mark.anyio]
+pytestmark = pytest.mark.anyio
 
 NAMES = ["amount", "age_days", "payee_risk", "channel"]
 WORDS = ["atm", "upi_app", "web"]

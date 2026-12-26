@@ -66,7 +66,8 @@ def score_readers() -> list[ScoreReader]:
             where="decisions/payment_scorer.py (rules_verdict)",
         ),
         ScoreReader(
-            part="Liens and cases after a complaint", model="account", reads=f"{newest}. It is calibrated to a probability",
+            part="Liens and cases after a complaint", model="account",
+            reads=f"{newest}. It is calibrated to a probability",
             where="decisions/action_cases.py (build_account_case)",
         ),
     ]
