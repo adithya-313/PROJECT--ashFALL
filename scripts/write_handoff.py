@@ -29,6 +29,7 @@ LEVEL_BASE_REFS: dict[int, str] = {
 #: The commit a finished level ended with, so later keys are not listed as its own. Others are compared with HEAD.
 LEVEL_END_REFS: dict[int, str] = {
     22: "0cc05d4eb679a8a881ddf7734ab1b31e7b1cd75c",
+    23: "18589c39e6f37494590856b4c2fec518f18aaaf1",
 }
 ARCHITECT_LINE = (
     "Account-level risk was not live at the end of this level: Level 19's task 'streaming recomputation of account "
