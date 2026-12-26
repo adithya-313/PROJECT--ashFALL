@@ -89,7 +89,8 @@ async def test_every_feed_makes_its_account_due(isolated_schema: Any) -> None:
         )
 
     progress = BankProgress(BANK, scored_through=NOON - timedelta(hours=1))
-    assert await find_changed_accounts(connection, RUN, progress, NOON) == {
+    changed = await find_changed_accounts(connection, RUN, progress, NOON)
+    assert {account: change.event_time for account, change in changed.items()} == {
         "paid": at, "swapped": at, "cash": at, "fraud": at + SECOND, "reported": at + 2 * SECOND,
     }
     assert await find_changed_accounts(connection, OTHER_RUN, progress, NOON) == {}

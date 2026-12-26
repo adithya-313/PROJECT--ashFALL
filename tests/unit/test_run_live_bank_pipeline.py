@@ -83,11 +83,20 @@ async def test_a_task_that_returns_is_an_error() -> None:
         )
 
 
-@pytest.mark.parametrize("switched_on", [False, True])
-async def test_live_scoring_is_a_job_of_its_own_only_when_switched_on(
-    monkeypatch: pytest.MonkeyPatch, switched_on: bool
+@pytest.mark.parametrize(
+    ("setting", "value", "extra"),
+    [
+        (None, None, set()),
+        ("live_account_risk_enabled", True, {"live-risk"}),
+        ("live_pipeline_metrics_port", 9109, {"lag"}),
+        # The idle rule adds no job: it works inside the payment updater, which then needs a connection.
+        ("idle_partition_advance_enabled", True, set()),
+    ],
+)
+async def test_every_switch_adds_exactly_its_own_job_and_connection(
+    monkeypatch: pytest.MonkeyPatch, setting: str | None, value: Any, extra: set[str]
 ) -> None:
-    """Off: the jobs and the pool are the ones from before. On: one job and one connection more."""
+    """Without a switch only the jobs that always run exist. Each switch adds what it needs and nothing else."""
     pools: list[int] = []
     started: list[set[str]] = []
 
@@ -99,6 +108,11 @@ async def test_live_scoring_is_a_job_of_its_own_only_when_switched_on(
         pools.append(max_size)
         return ClosingPool()
 
+    ports: list[int] = []
+
+    async def nothing_to_prepare(pool: Any, first_day: Any) -> None:
+        return None
+
     async def note_jobs(jobs: dict[str, Any], **_: Any) -> None:
         started.append(set(jobs))
         for job in jobs.values():
@@ -107,16 +121,22 @@ async def test_live_scoring_is_a_job_of_its_own_only_when_switched_on(
     monkeypatch.setattr(pipeline.asyncpg, "create_pool", create_pool)
     monkeypatch.setattr(pipeline, "TritonAccountScorer", lambda url: object())
     monkeypatch.setattr(pipeline, "run_jobs_until_stopped", note_jobs)
-    monkeypatch.setattr(pipeline.config, "live_account_risk_enabled", switched_on)
+    monkeypatch.setattr(pipeline, "start_http_server", ports.append)
+    monkeypatch.setattr(pipeline, "prepare_database", nothing_to_prepare)
+    if setting is not None:
+        monkeypatch.setattr(pipeline.config, setting, value)
     run_id = "66db9aa439b092ee"
     await pipeline.run(pipeline.parse_args(["--run-id", run_id, "--banks", *BANKS, "--closed-through", "2026-09-01"]))
 
-    extra = {"live-risk"} if switched_on else set()
     pollers = {f"{source}:{bank}" for source in ("account-events", "withdrawals", "complaints", "feedback")
                for bank in BANKS}
-    assert started == [pollers | {"day-close", "payment-updater"} | extra]
-    assert pools == [1 + len(pollers) + len(extra)]
+    assert started == [pollers | {"day-close", "payment-updater", "partitions"} | extra]
+    assert pools == [2 + len(pollers) + (0 if setting is None else 1)]
+    assert ports == ([9109] if setting == "live_pipeline_metrics_port" else [])
 
 
-def test_live_account_risk_is_off_by_default() -> None:
-    assert type(pipeline.config).model_fields["live_account_risk_enabled"].default is False
+def test_the_new_behaviour_is_off_by_default() -> None:
+    fields = type(pipeline.config).model_fields
+    assert fields["live_account_risk_enabled"].default is False
+    assert fields["idle_partition_advance_enabled"].default is False
+    assert fields["live_pipeline_metrics_port"].default is None

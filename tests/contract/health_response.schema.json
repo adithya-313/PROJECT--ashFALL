@@ -10,6 +10,10 @@
     },
     "environment": {
       "type": "string"
+    },
+    "live_scores": {
+      "$comment": "Only present when the API reads live account scores (Level 24a).",
+      "enum": ["writing", "model_down", "missing", "unknown"]
     }
   }
 }

@@ -109,6 +109,9 @@ services:
 
   prometheus:
     image: prom/prometheus:latest
+    # On Linux Docker does not know this name by itself. Prometheus needs it to reach the live pipeline.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "9090:9090"
     volumes:

@@ -15,6 +15,12 @@
 #   watermark of all four (features.ingest_watermark.POLLER_SOURCES); without one the row is "no_watermark".
 # - with LIVE_ACCOUNT_RISK_ENABLED=true, features.live_account_risk.run_live_account_risk scores the accounts whose
 #   events have just been taken in (A-079). Off by default; then no such job exists.
+# - features.feature_partitions.keep_partitions_ahead creates the daily partitions of feature_log ahead of time.
+# - with IDLE_PARTITION_ADVANCE_ENABLED=true, the payment updater also moves the watermark of quiet Kafka partitions
+#   (features/idle_partitions.py). Off by default.
+# - with LIVE_PIPELINE_METRICS_PORT set, features.live_lag measures how far the jobs above are behind. Off by default.
+#
+# The script refuses to start on a database with missing migrations (core/schema_check.py).
 #
 # Each task that reads PostgreSQL has its own pooled connection, because one asyncpg connection cannot run two
 # queries at the same time.
@@ -25,16 +31,19 @@ import logging
 import sys
 from collections.abc import Awaitable, Callable, Coroutine
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import asyncpg
 import redis
+from prometheus_client import start_http_server
 
 # Make the repo root importable, so "from core.config import config" works when this file is run directly.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.config import config  # noqa: E402
+from core.schema_check import require_migrated_database  # noqa: E402
 from decisions.payment_scorer import load_decision_scoring_modes  # noqa: E402
 from decisions.rules_config import load_serving_rules_config  # noqa: E402
 from features.account_keys import AccountFeaturesSettings, get_default_settings  # noqa: E402
@@ -47,8 +56,15 @@ from features.account_stream import (  # noqa: E402
 from features.account_summaries import IST  # noqa: E402
 from features.bank_pipeline import run_bank_feature_pipeline  # noqa: E402
 from features.day_close import PayeeRiskScorer, TritonAccountScorer  # noqa: E402
+from features.feature_partitions import create_missing_partitions, keep_partitions_ahead  # noqa: E402
 from features.ingest_watermark import get_bank_watermark  # noqa: E402
-from features.live_account_risk import run_live_account_risk  # noqa: E402
+from features.live_account_risk import BankProgress, run_live_account_risk  # noqa: E402
+from features.live_lag import (  # noqa: E402
+    PollerPositions,
+    measure_lag_once,
+    measure_lag_until_stopped,
+    note_score_delays,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +109,7 @@ async def poll_bank_source(
     bank_id: str,
     settings: AccountFeaturesSettings,
     stop_event: asyncio.Event,
+    report_position: Callable[[int], None] = lambda _row_id: None,
 ) -> None:
     """
     WHAT: Polls one table of one bank into Redis again and again until the stop event is set.
@@ -104,6 +121,7 @@ async def poll_bank_source(
         bank_id: The bank whose rows are read.
         settings: Account feature settings; they give the poll interval.
         stop_event: The loop ends once this is set.
+        report_position: Told the highest applied row id after every pass, for the lag metrics.
 
     Each pass starts after the highest row id the previous pass returned. A database or Redis error is not
     caught here, so it stops the whole pipeline.
@@ -120,6 +138,7 @@ async def poll_bank_source(
                 bank_id=bank_id,
                 after_id=last_id,
             )
+            report_position(last_id)
             await asyncio.sleep(settings.live_pipeline_poll_interval_seconds)
 
 
@@ -130,10 +149,15 @@ def build_poller_jobs(
     banks: list[str],
     settings: AccountFeaturesSettings,
     stop_event: asyncio.Event,
+    positions: PollerPositions | None = None,
 ) -> dict[str, Coroutine[Any, Any, None]]:
-    """WHAT: Returns one named polling coroutine for each bank and each of the four polled tables."""
+    """
+    WHAT: Returns one named polling coroutine for each bank and each of the four polled tables. Every poller notes in
+    positions how far it has read, when the caller gives one.
+    """
+    noted: PollerPositions = {} if positions is None else positions
     sources = {
-        "account-events": apply_account_events_since,
+        "events": apply_account_events_since,
         "withdrawals": apply_withdrawals_since,
         "complaints": apply_complaints_since,
         "feedback": apply_feedback_since,
@@ -141,13 +165,16 @@ def build_poller_jobs(
     jobs: dict[str, Coroutine[Any, Any, None]] = {}
     for bank_id in banks:
         for source_name, apply_since in sources.items():
-            jobs[f"{source_name}:{bank_id}"] = poll_bank_source(
+            job_name = "account-events" if source_name == "events" else source_name
+            jobs[f"{job_name}:{bank_id}"] = poll_bank_source(
                 pool,
                 redis_client,
                 apply_since=apply_since,
                 bank_id=bank_id,
                 settings=settings,
                 stop_event=stop_event,
+                # __setitem__ with two values already filled in: a call with a row id stores noted[(bank, source)].
+                report_position=partial(noted.__setitem__, (bank_id, source_name)),
             )
     return jobs
 
@@ -195,6 +222,7 @@ async def score_live(
     scorer: PayeeRiskScorer,
     settings: AccountFeaturesSettings,
     stop_event: asyncio.Event,
+    progress: dict[str, BankProgress],
 ) -> None:
     """Runs live account risk on a connection of its own, with the pause and the number of kept scores from config."""
     async with pool.acquire() as connection:
@@ -209,7 +237,68 @@ async def score_live(
             kept_scores=config.live_account_risk_kept_scores,
             stop_event=stop_event,
             rules_config=load_serving_rules_config(),
+            progress=progress,
+            on_scores_stored=note_score_delays,
+            heartbeat_seconds=config.live_account_risk_heartbeat_seconds,
         )
+
+
+async def keep_partitions(pool: Any, first_day: date) -> None:
+    """Runs the partition job on a connection of its own, with the numbers from config."""
+    async with pool.acquire() as connection:
+        await keep_partitions_ahead(
+            connection, first_day, config.feature_partition_days_ahead, config.feature_partition_check_seconds
+        )
+
+
+async def consume_payments(
+    pool: Any, redis_client: Any, *, run_id: str, settings: AccountFeaturesSettings
+) -> None:
+    """
+    Applies the Kafka payment topic. With the idle rule on, quiet partitions move on too; that check reads the outbox
+    and needs a Postgres connection. Without the rule no connection is taken and the consumer works as before.
+    """
+    consume = partial(
+        run_payment_updater,
+        redis_client,
+        settings=settings,
+        group_id=f"{run_id}.account-feature-updater",
+        topic=config.kafka_upi_topic,
+    )
+    if not config.idle_partition_advance_enabled:
+        await consume()
+        return
+    async with pool.acquire() as connection:
+        await consume(
+            idle_rule_connection=connection, idle_rule_pause_seconds=config.idle_partition_check_seconds
+        )
+
+
+async def measure_lag(
+    pool: Any,
+    redis_client: Any,
+    *,
+    run_id: str,
+    banks: list[str],
+    positions: PollerPositions,
+    progress: dict[str, BankProgress] | None,
+) -> None:
+    """Measures how far the other jobs are behind, on a connection of its own (features/live_lag.py)."""
+    async with pool.acquire() as connection:
+        await measure_lag_until_stopped(
+            partial(
+                measure_lag_once, connection, redis_client, run_id=run_id, banks=banks, positions=positions,
+                scoring_progress=progress,
+            ),
+            config.live_pipeline_lag_seconds,
+        )
+
+
+async def prepare_database(pool: Any, first_day: date) -> None:
+    """Refuses a database with missing migrations, then creates the partitions before the first payment is read."""
+    async with pool.acquire() as connection:
+        await require_migrated_database(connection)
+        await create_missing_partitions(connection, first_day, config.feature_partition_days_ahead)
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -220,20 +309,36 @@ async def run(args: argparse.Namespace) -> None:
     closed_through = {bank: boundary for bank in banks}
 
     redis_client = redis.Redis.from_url(config.redis_url)
-    # One connection for the day close plus one for each poller (four per bank), and one for live scoring if it is on.
-    connections_needed = 1 + 4 * len(banks) + int(config.live_account_risk_enabled)
+    # One connection for the day close, one for the partitions and one for each poller (four per bank). Live scoring,
+    # the idle rule and the lag metrics need one more each when they are on.
+    connections_needed = (
+        2
+        + 4 * len(banks)
+        + int(config.live_account_risk_enabled)
+        + int(config.idle_partition_advance_enabled)
+        + int(config.live_pipeline_metrics_port is not None)
+    )
     pool = await asyncpg.create_pool(dsn=config.database_url, min_size=1, max_size=connections_needed)
     stop_event = asyncio.Event()
+    positions: PollerPositions = {}
+    progress = {bank: BankProgress(bank) for bank in banks} if config.live_account_risk_enabled else None
     try:
+        await prepare_database(pool, boundary.date())
         async with pool.acquire() as day_close_connection:
             jobs = build_poller_jobs(
-                pool, redis_client, banks=banks, settings=settings, stop_event=stop_event
+                pool, redis_client, banks=banks, settings=settings, stop_event=stop_event, positions=positions
             )
+            jobs["partitions"] = keep_partitions(pool, boundary.date())
             scorer = TritonAccountScorer(settings.payee_risk_triton_http_url)
-            if config.live_account_risk_enabled:
+            if progress is not None:
                 jobs["live-risk"] = score_live(
                     pool, redis_client, run_id=args.run_id, banks=banks, scorer=scorer, settings=settings,
-                    stop_event=stop_event,
+                    stop_event=stop_event, progress=progress,
+                )
+            if config.live_pipeline_metrics_port is not None:
+                start_http_server(config.live_pipeline_metrics_port)
+                jobs["lag"] = measure_lag(
+                    pool, redis_client, run_id=args.run_id, banks=banks, positions=positions, progress=progress
                 )
             jobs["day-close"] = run_bank_feature_pipeline(
                 day_close_connection,
@@ -249,12 +354,7 @@ async def run(args: argparse.Namespace) -> None:
                 consumed_through=lambda bank_id: get_bank_watermark(redis_client, bank_id),
                 run_scoped_watermarks=False,
             )
-            jobs["payment-updater"] = run_payment_updater(
-                redis_client,
-                settings=settings,
-                group_id=f"{args.run_id}.account-feature-updater",
-                topic=config.kafka_upi_topic,
-            )
+            jobs["payment-updater"] = consume_payments(pool, redis_client, run_id=args.run_id, settings=settings)
             logger.info(
                 "live bank pipeline started for run %s, banks %s, days after %s",
                 args.run_id,

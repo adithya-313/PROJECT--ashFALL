@@ -28,8 +28,13 @@ The application and supporting infrastructure run via Docker Compose:
 ### Starting Services
 
 ```bash
+docker compose up -d --wait postgres
+python scripts/run_migrations.py   # with DATABASE_URL pointing at localhost, see .env.example
 docker compose up -d
 ```
+
+The API, the outbox relay and the live pipeline refuse to start on a database with missing migrations, and say so in
+their log.
 
 ### Running the checks
 

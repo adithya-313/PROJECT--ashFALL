@@ -101,6 +101,24 @@ class AppConfig(BaseSettings):
     # Policy: how many live scores one account keeps. A trace looks for the score before its complaint, and by the time
     # it runs newer ones may exist, so one is not enough.
     live_account_risk_kept_scores: int = Field(default=20, ge=2)
+    # How long one sign of life of the live scoring job lasts (features/live_scoring_status.py). The job renews it every
+    # round and after every model answer; a round of 128 accounts took 4.5 seconds on the author's laptop.
+    live_account_risk_heartbeat_seconds: int = Field(default=60, ge=5)
+    # The live pipeline creates the daily partitions of feature_log ahead of time (features/feature_partitions.py).
+    # Policy: a week, so a pipeline that stands still for some days does not break the decisions. At least 1, because a
+    # day starts 5.5 hours earlier in India than in UTC.
+    feature_partition_days_ahead: int = Field(default=7, ge=1)
+    feature_partition_check_seconds: float = Field(default=3600.0, gt=0)
+    # Where the live pipeline serves its lag metrics (features/live_lag.py), and how often it measures them. None (the
+    # default) measures nothing. infra/docker/prometheus.yml expects port 9109.
+    live_pipeline_metrics_port: int | None = None
+    live_pipeline_lag_seconds: float = Field(default=5.0, gt=0)
+    # Lets the watermark of a quiet Kafka partition move on without a new payment (Level 24a, issue 16-5), so the last
+    # payment before a silence is seen at once. Read by scripts/run_live_bank_pipeline.py only. Off by default.
+    idle_partition_advance_enabled: bool = False
+    # How long the pipeline waits between two of those checks. The watermark moves in whole seconds, so checking more
+    # often than once per second finds nothing new.
+    idle_partition_check_seconds: float = Field(default=1.0, gt=0)
     # Policy decision: a local demo console; keeps a click-happy user from flooding the model server.
     console_what_if_per_minute: int = 60
 
