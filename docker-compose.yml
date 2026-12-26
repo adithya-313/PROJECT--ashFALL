@@ -17,6 +17,8 @@ services:
       - .env
     environment:
       TRITON_HTTP_URL: triton:8000
+      # Set here and not only in .env, because an older .env still says 2 (see infra/docker/gunicorn_conf.py).
+      KEEPALIVE: "75"
     ports:
       - "8000:8000"
     volumes:
