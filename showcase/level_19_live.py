@@ -44,11 +44,13 @@ import asyncpg
 import httpx
 import orjson
 import redis
+import yaml
 from pydantic import SecretStr
 
 from api.v1.bank_clients import SignedHttpBankClient
 from api.v1.bank_keys import issue_api_key
 from core.config import config
+from core.config_validator import load_yaml
 from core.event_clock import WallClock
 from features.account_keys import watermark_key_for_payment_partition
 from features.ingest_watermark import get_bank_watermark
@@ -147,7 +149,12 @@ class LiveStack:
     saved_secrets: dict[str, Any] = field(default_factory=dict)
     stopped: bool = False
     host_database_url: str = ""
+    container_database_url: str = ""
     pipeline_start_attempts: int = 0
+    # More settings for the API container, for example {"WORKER_COUNT": "4"}, and how many registry connections each of
+    # its processes may hold (None keeps config/nationalsim.yaml). reconfigure_api applies changed values.
+    api_environment: dict[str, str] = field(default_factory=dict)
+    registry_connections: int | None = None
 
     @property
     def watermark_key(self) -> str:
@@ -222,18 +229,46 @@ class LiveStack:
         secret_lines = "".join(
             f"      BANK_SIGNING_SECRET_{bank.upper()}: {secret}\n" for bank, secret in self.secrets_by_bank.items()
         )
+        extra_environment = "".join(f"      {name}: \"{value}\"\n" for name, value in self.api_environment.items())
+        extra_volume = ""
+        if self.registry_connections is not None:
+            registry_config = self._registry_config_copy(self.registry_connections)
+            extra_volume = f"      - {registry_config.as_posix()}:/app/config/nationalsim.yaml:ro\n"
         self.override.write_text(
             "services:\n  api:\n    environment:\n"
             f"      DATABASE_URL: {container_database_url}\n"
             f"      REDIS_URL: redis://redis:6379/{REDIS_DATABASE}\n"
             "      DECISION_STAGE_SPANS_ENABLED: \"true\"\n"
             + ("      CONSOLE_API_ENABLED: \"true\"\n" if self.console else "")
-            + f"      DPIP_PARTICIPANT_KEY: {dpip_key}\n{secret_lines}"
-            f"    volumes:\n      - {bank_config.as_posix()}:/app/config/bank_api.yaml:ro\n"
+            + f"      DPIP_PARTICIPANT_KEY: {dpip_key}\n{secret_lines}{extra_environment}"
+            f"    volumes:\n      - {bank_config.as_posix()}:/app/config/bank_api.yaml:ro\n{extra_volume}"
             "  outbox-relay:\n    environment:\n"
             f"      DATABASE_URL: {container_database_url}\n      KAFKA_UPI_TOPIC: {TOPIC}\n",
             encoding="utf-8",
         )
+
+    def _registry_config_copy(self, connections: int) -> Path:
+        """
+        Writes a copy of config/nationalsim.yaml in which each API process may hold this many registry connections,
+        and returns its path. Both pool numbers get the same value, as in the original file.
+        """
+        settings = load_yaml(REPO_ROOT / "config" / "nationalsim.yaml")
+        for key in ("client_max_connections", "client_max_keepalive_connections"):
+            settings["nationalsim"][key]["value"] = connections
+        copy = self.temp_dir / "nationalsim.yaml"
+        copy.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+        return copy
+
+    async def reconfigure_api(self, environment: dict[str, str], registry_connections: int | None) -> None:
+        """
+        Starts the API container again with other settings and waits until it answers. The database, Redis, the relay
+        and the pipeline keep running, so two settings can be compared on the same data.
+        """
+        self.api_environment = environment
+        self.registry_connections = registry_connections
+        self._write_override(self.container_database_url)
+        compose(self.override, "up", "-d", "--no-deps", "--force-recreate", "api")
+        await self._wait_until_up()
 
     async def _build(self) -> None:
         """The start-up steps, in order."""
@@ -242,6 +277,7 @@ class LiveStack:
         container_url = database_url.rsplit("/", 1)[0] + "/" + DATABASE_NAME
         host_url = container_url.replace("@postgres:", "@localhost:")
         self.host_database_url = host_url
+        self.container_database_url = container_url
         self._write_override(container_url)
 
         compose(

@@ -296,7 +296,7 @@ When both proofs hold, `idle_advance_target(clock_now, commit_grace, partition_d
 
 ### 3. Policy Configuration & Switch (`idle_partition_advance`)
 - **Setting**: `idle_partition_advance` under `replay_runner` in `config/replay.yaml` (default: `true`).
-- **Live-Mode Deferral**: Live stream processing cannot rely on a deterministic future queue to prove no messages are in-flight; live idle-partition timeout is tracked under Issue 16-5 and deferred to Level 19.
+- **Live-Mode Deferral**: Live stream processing cannot rely on a deterministic future queue to prove no messages are in-flight; the live rule (issue 16-5, built in Level 24a) therefore looks at the outbox and at the partition's end instead: see `features/idle_partitions.py`.
 
 ### 4. Residual 5-Second Gap & Empirical Verification
 - **Residual Gap**: Transactions arriving in the interval `[midnight - commit_grace, midnight)` (within 5 seconds before the midnight boundary) remain unwatermarked at midnight by design, as the watermark reaches `midnight - 5s`. In the test world (51 days), the measured residual gap count in this interval is **0**.

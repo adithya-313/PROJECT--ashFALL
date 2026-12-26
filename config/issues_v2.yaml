@@ -1078,10 +1078,15 @@ issues:
   16-5:
     title: "Idle-partition watermark advance for the live payment consumer"
     origin: revision_2
-    status: planned
-    levels: [19]
-    parts: []
-    later_work: ["Level 19: a quiet partition stalls the live payment watermark; replay solves it with a drain proof, live needs an idle timeout"]
+    status: built
+    levels: [19, 24]
+    parts: [24a]
+    evidence:
+      - {kind: test, file: tests/integration/test_quiet_partition.py, name: test_one_payment_and_then_silence}
+      - {kind: test, file: tests/unit/test_idle_partitions.py, name: test_a_payment_that_leaves_the_outbox_during_the_check_is_never_passed}
+      - {kind: test, file: tests/unit/test_idle_partitions.py, name: test_no_order_of_events_lets_the_watermark_pass_an_unread_payment}
+      - {kind: amendment, id: A-081}
+    later_work: []
   16-6:
     title: "Phone changes during a run: generated gangs draw take-control flags; linked-number switch, emulator and remote access stay bank-invisible in v1"
     origin: revision_2
@@ -1236,3 +1241,33 @@ issues:
       - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_an_account_decision_names_its_score}
       - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_a_payment_decision_names_no_account_score}
     later_work: ["Level 25: show the source and its time in the case API and on the case page."]
+  24-1:
+    title: "Under a burst a decision could stay without any answer after its registry question ran out of time"
+    origin: revision_2
+    status: built
+    levels: [19, 24]
+    parts: [24a]
+    evidence:
+      - {kind: test, file: tests/unit/test_registry_call_cancellation.py, name: test_a_lock_is_free_again_after_its_only_waiter_was_cancelled}
+      - {kind: amendment, id: A-081}
+    later_work: []
+  24-2:
+    title: "A new day without a feature_log partition, or a database without the newest migrations, failed on a customer's payment"
+    origin: revision_2
+    status: built
+    levels: [19, 24]
+    parts: [24a]
+    evidence:
+      - {kind: test, file: tests/integration/test_live_plant_start.py, name: test_no_day_is_without_a_partition_after_the_job}
+      - {kind: test, file: tests/integration/test_live_plant_start.py, name: test_the_api_and_the_relay_do_not_start_on_a_new_database}
+    later_work: []
+  24-3:
+    title: "The API could read live scores that no pipeline writes, and nothing showed it"
+    origin: revision_2
+    status: built
+    levels: [23, 24]
+    parts: [24a]
+    evidence:
+      - {kind: test, file: tests/unit/test_live_scoring_status.py, name: test_health_shows_the_mismatch_only_when_the_api_reads_live_scores}
+      - {kind: test, file: tests/unit/test_live_scoring_status.py, name: test_the_metric_follows_the_state}
+    later_work: []
