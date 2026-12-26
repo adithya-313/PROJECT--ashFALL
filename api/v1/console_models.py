@@ -196,9 +196,33 @@ class AccountLabel(ConsoleModel):
     arrival_time: str
 
 
+class AccountRiskPoint(ConsoleModel):
+    """
+    One stored score of the account itself: how likely it belongs to a money mule. This is not the risk of a payment.
+    """
+
+    #: The moment the account was looked at, in IST: midnight for a day close, any time for a live score.
+    moment: str
+    source: Literal["day_close", "live"]
+    #: The account model's own number from 0 to 1, before calibration. It is not a probability.
+    raw_score: float
+    #: How many of the written rules fired on the same facts.
+    rules_fired: int
+
+
+class AccountRiskHistory(ConsoleModel):
+    """
+    The account's stored scores, oldest first. "none": it was never scored. "unavailable": the store did not answer,
+    so nothing can be said; the points are then empty as well.
+    """
+
+    state: Literal["scored", "none", "unavailable"]
+    points: list[AccountRiskPoint]
+
+
 class AccountResponse(ConsoleModel):
     """
-    The "payment risk over time" page of one account.
+    The page of one account: the risk of its payments, and apart from it the risk of the account itself.
 
     SENT points come from the decisions this bank made for the account; RECEIVED points come from the bank's
     own credit transactions joined to its decisions. Each series is the latest 2000 points, oldest first, and
@@ -213,6 +237,7 @@ class AccountResponse(ConsoleModel):
     received_truncated: bool
     labels: list[AccountLabel]
     recent_payments: list[DecisionSummary]
+    account_risk: AccountRiskHistory
 
 
 class BanksResponse(ConsoleModel):
