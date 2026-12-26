@@ -1242,13 +1242,14 @@ issues:
       - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_a_payment_decision_names_no_account_score}
     later_work: ["Level 25: show the source and its time in the case API and on the case page."]
   24-1:
-    title: "Under a burst a decision could stay without any answer after its registry question ran out of time"
+    title: "Under a burst a decision could stay without any answer, and after an overload the model never decided again"
     origin: revision_2
     status: built
     levels: [19, 24]
     parts: [24a]
     evidence:
       - {kind: test, file: tests/unit/test_registry_call_cancellation.py, name: test_a_lock_is_free_again_after_its_only_waiter_was_cancelled}
+      - {kind: test, file: tests/unit/test_registry_call_cancellation.py, name: test_the_registry_answers_again_after_an_overload}
       - {kind: amendment, id: A-081}
     later_work: []
   24-2:
