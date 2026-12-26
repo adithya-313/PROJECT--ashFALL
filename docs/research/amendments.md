@@ -1421,3 +1421,16 @@ Amendment (Level 19f, COMMIT B): feature status routing updated — a feature ro
 | Why | (a) With the plan's wording a relay that is slow or down would let the watermark pass payments nobody has read, which breaks the rule that a poller never says "read up to here" while rows are waiting. (b) Found by reproducing the burst and printing where the open request waited. |
 | Disclosure | (a) While the relay stands still, live scores wait, and the metric `ashfall_watermark_age_seconds` grows; that is the honest state. (b) The second cause was shown on a Linux workspace without Docker; that it explains the `ReadError` answers of A-078 on the author's laptop is confirmed or refuted by `reports/loadtest/level_24a_burst_capacity.json`. No budget, timeout, threshold or model was changed. |
 | Results exist? | The causes are reproduced in tests. The capacity numbers come from the author's laptop. |
+
+## A-082
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-12-27 |
+| Issue IDs | None |
+| Issue IDs v2 | X7 |
+| Files | `benchmarks/load_run.py`, `benchmarks/k6/live_plant.js`, `benchmarks/in_process_mode.py`, `config/load_test.yaml`, `showcase/level_24_checks.py` |
+| What changed | How Level 24b measures, fixed before any result exists. (a) The time of a decision is the caller's (k6), which contains the way through Docker's network, while the budget of `config/evaluation.yaml` is for the server's own time. This is stricter; the budget is unchanged. (b) A pace only counts as held when no request was dropped or left without an answer, the model made at least 99 of 100 decisions, and p99 is within the budget. The peak is the highest pace held with every lower one held too. (c) The festival peak is the busiest minute of a medium world (seeds 101 to 103: 207, 202 and 202 payments, 3.4 per second), rounded up to 4. (d) A day is closed a full day late, so the day before yesterday is filled with 400 payments first and their `arrival_time` is set to that day; otherwise the day close would find nothing to do. (e) The in-process comparison reports payments per second only and is refused as a waiting time by its own words. Its version without row-level security exists in that file alone. (f) Check 24-2 repeats the burst sizes of 19-4. The KNOWN LIMIT of A-078 for 19-4 is retired only by a passed run of it. |
+| Why | A load test looks best when it is wrong: rules answer faster than the model, a slow server slows a naive client down, and a missing part costs nothing. |
+| Disclosure | Beyond the capacity some requests may stay without an answer for 10 seconds; the report counts them, and no claim is made for that range. All numbers are SIMULATED payments on one laptop. |
+| Results exist? | No. Trial runs were made on a small Linux workspace to test the method; their times are not used. |
