@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -41,6 +42,31 @@ K6_SCRIPT_FOLDER = REPO_ROOT / "benchmarks" / "k6"
 START_SECONDS = 120
 
 
+async def wait_until_measured(targets: tuple[str, ...], limit_seconds: float = 60, pause_seconds: float = 1) -> None:
+    """
+    Waits until Prometheus reaches these targets (their names are in infra/docker/prometheus.yml). Asked before the
+    load, because a target it cannot reach, for example behind a firewall, only shows as an empty chart afterwards.
+    Raises RuntimeError with Prometheus's own words when the time is up.
+    """
+    deadline = time.monotonic() + limit_seconds
+    problems = dict.fromkeys(targets, "not known to Prometheus")
+    async with httpx.AsyncClient(base_url=PROMETHEUS_URL, timeout=5) as client:
+        while time.monotonic() < deadline:
+            try:
+                answer = (await client.get("/api/v1/targets")).json()
+                health = {item["labels"]["job"]: item for item in answer["data"]["activeTargets"]}
+                problems = {
+                    name: health[name]["lastError"] or "not asked yet" if name in health else "not in its settings"
+                    for name in targets if health.get(name, {}).get("health") != "up"
+                }
+                if not problems:
+                    return
+            except (httpx.HTTPError, ValueError) as error:
+                problems = {"prometheus": f"{type(error).__name__}: it does not answer"}
+            await asyncio.sleep(pause_seconds)
+    raise RuntimeError(f"Prometheus does not reach: {problems}")
+
+
 class DockerPlant:
     """One live plant. Create it with `await DockerPlant.start(run_id)` and remove it with stop()."""
 
@@ -58,6 +84,8 @@ class DockerPlant:
     async def start(cls, run_id: str) -> DockerPlant:
         """Starts the whole stack and Prometheus. Raises RuntimeError when a required service is not running."""
         compose(None, "up", "-d", "prometheus")
+        # A Prometheus that was already running still has the settings it read at its own start.
+        compose(None, "restart", "prometheus")
         return cls(await LiveStack.start(run_id))
 
     @property
@@ -107,6 +135,7 @@ class DockerPlant:
             {"MONEY_TRACER_ENABLED": switch, "LIVE_ACCOUNT_RISK_ENABLED": switch}, None
         )
         if not pipeline:
+            await wait_until_measured(("ashfall-api",))
             return
         # The pipeline closes the days after this one. "Closed through the 25th" is the midnight that begins the 25th.
         closed_through = day_the_pipeline_closes(self.now()).isoformat()
@@ -116,6 +145,7 @@ class DockerPlant:
             "LIVE_PIPELINE_METRICS_PORT": str(PIPELINE_METRICS_PORT),
         })
         await self._wait_for_pipeline_metrics()
+        await wait_until_measured(("ashfall-api", "live-pipeline"))
 
     async def _wait_for_pipeline_metrics(self) -> None:
         """Waits until the pipeline has measured its lag once. Every job of it is running by then."""
