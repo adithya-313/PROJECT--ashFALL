@@ -71,7 +71,7 @@ async def test_a_service_that_is_still_loading_is_waited_for() -> None:
     assert next(answers, "both used") == "both used"
 
 
-BROKEN_CONNECTION = "    why: The account was not scored. Look at: x.py. Error: TimeoutError: Timeout reading from socket"
+BROKEN_CONNECTION = "    why: Not scored. Look at: x.py. Error: TimeoutError: Timeout reading from socket"
 WRONG_RESULT = "    why: The account was not scored. Look at: x.py. Error: ValueError: no lien was proposed"
 
 
@@ -82,6 +82,8 @@ WRONG_RESULT = "    why: The account was not scored. Look at: x.py. Error: Value
         (WRONG_RESULT, False),
         (f"{BROKEN_CONNECTION}\n{WRONG_RESULT}", False),
         ("Traceback: something else", False),
+        ("Traceback:\n  File x\nredis.exceptions.TimeoutError: Timeout reading from socket\n", True),
+        ("Traceback:\n  File x\nRuntimeError: the API did not become ready after a ConnectionResetError\n", False),
     ],
 )
 def test_only_a_broken_connection_is_a_reason_to_try_again(output: str, expected: bool) -> None:

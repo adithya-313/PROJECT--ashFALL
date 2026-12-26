@@ -78,6 +78,10 @@ CONNECTION_ERRORS = (
     "Error: ConnectionError",
     "not reachable (TimeoutError)",
 )
+BROKEN_CONNECTION_NAMES = (
+    "ConnectionResetError", "ConnectionDoesNotExistError", "KafkaConnectionError", "HTTPConnectionClosed",
+    "redis.exceptions.TimeoutError", "redis.exceptions.ConnectionError",
+)
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
 
 Probe = Callable[[str], Awaitable[None]]
@@ -255,9 +259,13 @@ def broke_on_a_connection(output: str) -> bool:
 
     A showcase prints one line "Error: ..." or "not reachable" per failed check. If one of them is something else, for
     example "Error: ValueError: no lien was proposed", the result itself is wrong and running again would hide it.
+    A command that is not a showcase, like the burst test, ends with the name of its error in the last line.
     """
     reasons = [line for line in output.splitlines() if line.strip().startswith("why:")]
-    return bool(reasons) and all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
+    if not reasons:
+        written_lines = [line for line in output.splitlines() if line.strip()]
+        return bool(written_lines) and any(name in written_lines[-1].split(":")[0] for name in BROKEN_CONNECTION_NAMES)
+    return all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
 
 
 def describe_machine(environment: dict[str, str]) -> str:
