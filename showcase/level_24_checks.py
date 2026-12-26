@@ -41,7 +41,7 @@ from showcase.level_23_checks import require
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "showcase_level_24.yaml"
 EVIDENCE_PATH = REPO_ROOT / "reports" / "showcase" / "level_24" / "laptop_evidence.json"
-RUN_COMMAND = "py -3.12 -m showcase --level 24"
+RUN_COMMAND = "py -3.12 -m showcase --level 24 --part b"
 
 #: The files the evidence speaks for. When one of them changes, the plant has to be measured again.
 COVERED_FILES: tuple[str, ...] = (

@@ -1,9 +1,10 @@
 # File: showcase/level_24.py
 # Purpose: Level 24 showcase: the live plant holds its budgets under load, and an operator can see why when it does not.
 """
-WHAT: Five checks. Four need the whole live plant with its model. FULL mode measures them on the laptop and writes
-reports/showcase/level_24/laptop_evidence.json; QUICK mode judges that file again by the same rules. The fifth reads
-the committed load report and its saved charts. What each check measures and when it fails is in level_24_checks.py.
+WHAT: Part b (level_24_checks.py) has five checks. Four need the whole live plant with its model. FULL mode measures
+them on the laptop and writes reports/showcase/level_24/laptop_evidence.json; QUICK mode judges that file again by the
+same rules. The fifth reads the committed load report and its saved charts. Part u (level_24_u.py) opens the Ops page
+and the account page in a real browser.
 """
 
 from __future__ import annotations
@@ -12,12 +13,15 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from showcase import level_24_checks as c
+from showcase import level_24_u as u
 from showcase.framework import CheckDefinition, CheckOutcome
-from showcase.level_22_u import is_quick
+from showcase.isolation import get_showcase_database_url
+from showcase.level_22_u import find_missing_ui_tools
+from showcase.preconditions import check_database
 
 LEVEL_NUMBER = 24
 LEVEL_TITLE = "Load proof and dashboards (SIMULATED)"
-NEEDS_DATABASE = False
+NEEDS_DATABASE = True
 
 WHAT_YOU_SAW = (
     "Level 24's results are SIMULATED payments on one laptop. The API, its model, the pipeline, the money tracer and "
@@ -25,32 +29,31 @@ WHAT_YOU_SAW = (
     "budget. A load far beyond the capacity moved the decisions to the rules, and afterwards the model took over "
     "again by itself. One payment on a silent topic still got its live score. When the model server was stopped, the "
     "rules answered and live scoring kept trying until it was back. The charts of the full load run are saved in "
-    "reports/loadtest. In quick mode the first four results come from the laptop's evidence file."
+    "reports/loadtest. The Ops page and the account page then showed the saved report and the stored scores in a real "
+    "browser. In quick mode the first four results and the browser's come from evidence files."
 )
 
 
 async def find_missing_preconditions() -> list[str]:
-    """What the current mode needs: nothing in QUICK mode, the running services for a FULL run."""
-    if is_quick():
-        return []
-    # Imported here: asking for the running services needs Docker.
-    from showcase.level_19_live import SERVICES_THAT_MUST_RUN, running_services
-
-    missing = sorted(set(SERVICES_THAT_MUST_RUN) - running_services())
-    if missing:
-        return [f"compose services not running: {missing} - run: docker compose --profile serving up -d"]
-    return []
+    """
+    Says what is missing before any check runs: Postgres, and for the browser checks Node and its packages. Whether
+    the services of part b run is asked by the plant itself, because part u does not need them.
+    """
+    problem = await check_database(get_showcase_database_url(), "docker compose up -d postgres")
+    return ([] if problem is None else [problem]) + find_missing_ui_tools()
 
 
 def get_checks(quick: bool = False) -> list[CheckDefinition]:
-    """Returns the five checks. The checks look at the mode themselves."""
+    """Returns the checks of both parts. The checks look at the mode themselves."""
     del quick
 
     def d(
         name: str, kind: str, proves: str, run: Callable[[Any], Awaitable[CheckOutcome]], cause: str, where: str
     ) -> CheckDefinition:
         """Builds one check definition."""
-        return CheckDefinition(name=name, kind=kind, proves=proves, run=run, likely_cause=cause, where_to_look=where)
+        return CheckDefinition(
+            name=name, kind=kind, proves=proves, run=run, likely_cause=cause, where_to_look=where, part="b"
+        )
 
     return [
         d(
@@ -97,4 +100,5 @@ def get_checks(quick: bool = False) -> list[CheckDefinition]:
             "The report was made with another plan or budget, or its charts were not committed.",
             "benchmarks/load_run.py, benchmarks/load_charts.py, reports/loadtest",
         ),
+        *u.get_checks(),
     ]

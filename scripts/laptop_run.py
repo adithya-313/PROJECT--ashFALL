@@ -48,7 +48,7 @@ OWNER = "adithya-313"
 COMMANDS = {
     "burst capacity": ["-m", "benchmarks.burst_capacity"],
     "load in three configurations": ["-m", "benchmarks.load_run"],
-    "Level 24": ["-m", "showcase", "--level", "24"],
+    "Level 24 part b": ["-m", "showcase", "--level", "24", "--part", "b"],
 }
 RESULT_FILES = [
     "reports/loadtest/level_24a_burst_capacity.json",

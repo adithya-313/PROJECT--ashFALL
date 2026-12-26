@@ -23,8 +23,8 @@ export default defineConfig({
   webServer: {
     command: "npm run preview -- --port 4173 --strictPort",
     url: "http://127.0.0.1:4173",
-    // The Level 22u and 23u showcases start and stop the preview themselves, so their checks never race a server still closing.
-    reuseExistingServer: process.env.SHOWCASE_U22_OBSERVED_DIR !== undefined || process.env.SHOWCASE_U23_OBSERVED_DIR !== undefined,
+    // The Level 22u, 23u and 24u showcases start and stop the preview themselves, so their checks never race a server still closing.
+    reuseExistingServer: ["U22", "U23", "U24"].some((part) => process.env[`SHOWCASE_${part}_OBSERVED_DIR`] !== undefined),
     timeout: 120_000,
   },
 });
