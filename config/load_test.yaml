@@ -6,7 +6,7 @@
 
 plan:
   step_rates:
-    value: [4, 8, 16, 32]
+    value: [4, 8, 16, 32, 64]
     label: policy
     reason: >-
       Decisions per second. The first is the festival peak: the busiest minute of a medium world (1,000 people, 120
@@ -17,7 +17,7 @@ plan:
     label: policy
     reason: "The smallest step then has 240 decisions, so its p99 rests on more than two of them."
   beyond_rate:
-    value: 120
+    value: 240
     label: policy
     reason: "Far above the last step, so that decisions have to move to the rules."
   beyond_seconds:
@@ -43,7 +43,7 @@ plan:
   waiting_callers:
     value: 400
     label: policy
-    reason: "At 120 per second a caller may wait more than 3 seconds before k6 runs out of them."
+    reason: "At 240 per second a caller may wait 1.6 seconds before k6 runs out of them."
   caller_gives_up_seconds:
     value: 10
     label: policy

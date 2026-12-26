@@ -1,0 +1,188 @@
+# File: showcase/level_24_plant.py
+# Purpose: The live plant in Docker, as the load run needs it: change its parts, load it with k6, read its metrics.
+"""
+What this file does
+    benchmarks/load_run.py decides WHAT is measured. This file knows HOW the plant on the author's laptop is started,
+    changed and asked. It adds three things to the live stack of Level 19 (showcase/level_19_live.py):
+    - switching parts on and off between two measurements, on the same database;
+    - running k6 inside Docker's network, right beside the API. The way from Windows into Docker is then not part of
+      the measured time. On 27 December 2026 that way dropped connections (A-081 d), which would look like lost
+      payments;
+    - Prometheus, the program that collects the metrics, so that the numbers of a run can be read afterwards.
+
+The pipeline script runs on Windows and not in a container, as it does in daily use.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+import orjson
+
+from api.v1.bank_clients import SignedHttpBankClient
+from benchmarks.load_run import day_the_pipeline_closes
+from showcase.level_19_live import REPO_ROOT, LiveStack, compose
+
+__all__ = ["DockerPlant", "PIPELINE_METRICS_PORT", "PROMETHEUS_URL"]
+
+PROMETHEUS_URL = "http://127.0.0.1:9090"
+#: infra/docker/prometheus.yml asks the pipeline on this port.
+PIPELINE_METRICS_PORT = 9109
+K6_IMAGE = "grafana/k6:1.4.2"
+K6_SCRIPT_FOLDER = REPO_ROOT / "benchmarks" / "k6"
+START_SECONDS = 120
+
+
+class DockerPlant:
+    """One live plant. Create it with `await DockerPlant.start(run_id)` and remove it with stop()."""
+
+    #: Where k6 finds the API: the name of the container, because k6 runs in the same network.
+    api_url_for_k6 = "http://api:8000"
+    prometheus_url = PROMETHEUS_URL
+
+    def __init__(self, stack: LiveStack) -> None:
+        """Use start(); this only keeps the stack."""
+        self.stack = stack
+
+    @classmethod
+    async def start(cls, run_id: str) -> DockerPlant:
+        """Starts the whole stack and Prometheus. Raises RuntimeError when a required service is not running."""
+        compose(None, "up", "-d", "prometheus")
+        return cls(await LiveStack.start(run_id))
+
+    @property
+    def run_id(self) -> str:
+        """The 16-character id that every payment of this run starts with."""
+        return self.stack.run_id
+
+    @property
+    def bank_client(self) -> SignedHttpBankClient:
+        """bank_0's own client: it signs every request, as a real bank would."""
+        return self.stack.clients["bank_0"]
+
+    def bank_access(self) -> dict[str, str]:
+        """What bank_0 needs to sign its requests. It goes to k6 in a file that is deleted with the plant."""
+        return {
+            "api_key": self.stack.clients["bank_0"].api_key,
+            "signing_secret": self.stack.secrets_by_bank["bank_0"],
+        }
+
+    async def use_configuration(self, *, pipeline: bool, live_facts: bool) -> None:
+        """
+        Switches parts on or off and waits until the plant is ready.
+
+        pipeline: the script that takes in events and closes days. Without it the watermarks stand still, but they
+            exist, so decisions are still made by the model.
+        live_facts: the money tracer in the API, live account risk in both, and the idle rule. It needs the pipeline.
+        """
+        if live_facts and not pipeline:
+            raise ValueError("live facts are made by the pipeline, so it has to run")
+        self.stack.stop_pipeline()
+        switch = "true" if live_facts else "false"
+        await self.stack.reconfigure_api(
+            {"MONEY_TRACER_ENABLED": switch, "LIVE_ACCOUNT_RISK_ENABLED": switch}, None
+        )
+        if not pipeline:
+            return
+        # The pipeline closes the days after this one. "Closed through the 25th" is the midnight that begins the 25th.
+        closed_through = day_the_pipeline_closes(self.now()).isoformat()
+        self.stack.launch_pipeline(closed_through, {
+            "LIVE_ACCOUNT_RISK_ENABLED": switch,
+            "IDLE_PARTITION_ADVANCE_ENABLED": switch,
+            "LIVE_PIPELINE_METRICS_PORT": str(PIPELINE_METRICS_PORT),
+        })
+        await self._wait_for_pipeline_metrics()
+
+    async def _wait_for_pipeline_metrics(self) -> None:
+        """Waits until the pipeline has measured its lag once. Every job of it is running by then."""
+        async with httpx.AsyncClient(timeout=5) as client:
+            for _ in range(START_SECONDS):
+                if not self.stack.pipeline_running():
+                    raise RuntimeError(f"the pipeline stopped: {self.pipeline_output()[-2000:]}")
+                try:
+                    page = (await client.get(f"http://127.0.0.1:{PIPELINE_METRICS_PORT}/metrics")).text
+                    if "ashfall_cases_per_day{" in page:
+                        return
+                except httpx.HTTPError:
+                    pass  # It has not opened its port yet.
+                await asyncio.sleep(1)
+        raise RuntimeError("the pipeline did not serve its metrics in time")
+
+    def pipeline_running(self) -> bool:
+        """True while the pipeline script is alive."""
+        return self.stack.pipeline_running()
+
+    def pipeline_output(self) -> str:
+        """Everything the pipeline has written since its last start."""
+        assert self.stack.pipeline_log is not None
+        return self.stack.pipeline_log.read_text(encoding="utf-8", errors="replace")
+
+    async def run_k6(self, settings: dict[str, Any]) -> dict[str, Any]:
+        """
+        Runs benchmarks/k6/live_plant.js with these settings and returns its summary.
+        Raises RuntimeError with k6's own words when it fails or writes no summary.
+        """
+        folder = self.stack.temp_dir / f"k6_{uuid.uuid4().hex[:8]}"
+        folder.mkdir()
+        (folder / "settings.json").write_bytes(orjson.dumps(settings))
+        container = compose(None, "ps", "-q", "api").strip()
+        network = subprocess.run(
+            ["docker", "inspect", "--format", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}",
+             container],
+            capture_output=True, text=True, check=True,
+        ).stdout.split()[0]
+        done = await asyncio.to_thread(
+            subprocess.run,
+            # "--user 0" lets k6 write its summary into the shared folder on every system.
+            ["docker", "run", "--rm", "--user", "0", "--network", network,
+             "-v", f"{K6_SCRIPT_FOLDER.as_posix()}:/scripts:ro", "-v", f"{folder.as_posix()}:/load", K6_IMAGE,
+             "run", "--quiet", "--no-usage-report", "-e", "LOAD_SETTINGS=/load/settings.json",
+             "-e", "LOAD_SUMMARY=/load/summary.json", "/scripts/live_plant.js"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        summary = folder / "summary.json"
+        if done.returncode != 0 or not summary.is_file():
+            raise RuntimeError(f"k6 ended with code {done.returncode}: {(done.stderr or done.stdout)[-1500:]}")
+        result: dict[str, Any] = orjson.loads(summary.read_bytes())
+        return result
+
+    async def memory_mib(self) -> dict[str, float]:
+        """The memory every container uses now, in MiB."""
+        shown = await asyncio.to_thread(
+            subprocess.run, ["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}"],
+            capture_output=True, text=True, check=True,
+        )
+        units = {"KiB": 1 / 1024, "MiB": 1.0, "GiB": 1024.0}
+        used: dict[str, float] = {}
+        for line in shown.stdout.splitlines():
+            name, amount = line.split()[:2]
+            unit = amount[-3:]
+            # A container that is just stopping is shown as "0B".
+            used[name] = round(float(amount[:-3]) * units[unit], 1) if unit in units else 0.0
+        return used
+
+    async def fetch(self, query: str, *arguments: Any) -> list[dict[str, Any]]:
+        """Reads rows from the plant's own database, with the owner's rights."""
+        import asyncpg
+
+        connection = await asyncpg.connect(self.stack.host_database_url, timeout=20)
+        try:
+            return [dict(row) for row in await connection.fetch(query, *arguments)]
+        finally:
+            await connection.close()
+
+    @staticmethod
+    def now() -> datetime:
+        """The time in UTC, as Prometheus wants it."""
+        return datetime.now(timezone.utc)
+
+    async def stop(self) -> None:
+        """Removes everything the plant created. Prometheus keeps running, because other work uses it as well."""
+        await self.stack.stop()
+
+
