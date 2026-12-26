@@ -1371,26 +1371,22 @@
             "title": "Moved Trees",
             "type": "array"
           },
-          "path": {
-            "$ref": "#/components/schemas/TreePath"
-          },
           "score": {
             "title": "Score",
             "type": "number"
           },
-          "votes": {
+          "trees": {
             "items": {
-              "type": "number"
+              "$ref": "#/components/schemas/TreePath"
             },
-            "title": "Votes",
+            "title": "Trees",
             "type": "array"
           }
         },
         "required": [
-          "votes",
+          "trees",
           "margin",
           "score",
-          "path",
           "fact",
           "before",
           "after",
@@ -2025,7 +2021,7 @@
       },
       "InsideModelRequest": {
         "additionalProperties": false,
-        "description": "What to show: which tree's path (counted from 1; null for the strongest vote), and an optional changed fact.",
+        "description": "An optional changed fact. Without one, only the stored decision is shown.",
         "properties": {
           "change": {
             "anyOf": [
@@ -2036,17 +2032,6 @@
                 "type": "null"
               }
             ]
-          },
-          "tree": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tree"
           }
         },
         "title": "InsideModelRequest",
@@ -2516,32 +2501,28 @@
       },
       "ModelVotes": {
         "additionalProperties": false,
-        "description": "All votes for one set of facts. start + the sum of the votes = margin, and margin gives the score.",
+        "description": "Every tree for one set of facts, in the model's order. start + the sum of the votes = margin, and margin gives\nthe score.",
         "properties": {
           "margin": {
             "title": "Margin",
             "type": "number"
           },
-          "path": {
-            "$ref": "#/components/schemas/TreePath"
-          },
           "score": {
             "title": "Score",
             "type": "number"
           },
-          "votes": {
+          "trees": {
             "items": {
-              "type": "number"
+              "$ref": "#/components/schemas/TreePath"
             },
-            "title": "Votes",
+            "title": "Trees",
             "type": "array"
           }
         },
         "required": [
-          "votes",
+          "trees",
           "margin",
-          "score",
-          "path"
+          "score"
         ],
         "title": "ModelVotes",
         "type": "object"
@@ -5097,7 +5078,7 @@
     },
     "/v1/console/{bank_id}/decisions/{payment_id}/inside-model": {
       "post": {
-        "description": "Shows one stored model decision from inside the model: every tree's vote, the questions of one tree, and with\n`change` the votes for another value of one fact. Read-only. The votes are only given when they add up to the\nstored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision\nno model made -> 409; an unknown tree, fact or value -> 422; over the per-bank allowance -> 429.",
+        "description": "Shows one stored model decision from inside the model: every tree's questions and vote, and with `change`\nthe same for another value of one fact. Read-only. The votes are only given when they add up to the\nstored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision\nno model made -> 409; an unknown fact or value -> 422; over the per-bank allowance -> 429.",
         "operationId": "read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post",
         "parameters": [
           {

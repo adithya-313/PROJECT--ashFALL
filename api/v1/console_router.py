@@ -281,10 +281,10 @@ async def read_inside_model(
     request: Request,
 ) -> InsideModelResponse:
     """
-    Shows one stored model decision from inside the model: every tree's vote, the questions of one tree, and with
-    `change` the votes for another value of one fact. Read-only. The votes are only given when they add up to the
+    Shows one stored model decision from inside the model: every tree's questions and vote, and with `change`
+    the same for another value of one fact. Read-only. The votes are only given when they add up to the
     stored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision
-    no model made -> 409; an unknown tree, fact or value -> 422; over the per-bank allowance -> 429.
+    no model made -> 409; an unknown fact or value -> 422; over the per-bank allowance -> 429.
     """
     require_known_bank(bank_id)
     check_rate_limit(bank_id)

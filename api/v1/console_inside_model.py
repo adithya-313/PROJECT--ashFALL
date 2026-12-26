@@ -1,6 +1,6 @@
 # File: api/v1/console_inside_model.py
-# Purpose: One stored decision seen from inside the payment model: every tree's vote, the path through a tree, and
-#          what the votes would be if one fact were different (Console round 4).
+# Purpose: One stored decision seen from inside the payment model: every tree's questions and vote, and what
+#          they would be if one fact were different (Console round 4).
 """
 How the model works, in four sentences
     The model is a list of small decision trees. Each tree asks a few questions about the facts of the payment, such as
@@ -53,9 +53,8 @@ class FactChange(ConsoleModel):
 
 
 class InsideModelRequest(ConsoleModel):
-    """What to show: which tree's path (counted from 1; null for the strongest vote), and an optional changed fact."""
+    """An optional changed fact. Without one, only the stored decision is shown."""
 
-    tree: int | None = None
     change: FactChange | None = None
 
 
@@ -90,12 +89,14 @@ class ModelFact(ConsoleModel):
 
 
 class ModelVotes(ConsoleModel):
-    """All votes for one set of facts. start + the sum of the votes = margin, and margin gives the score."""
+    """
+    Every tree for one set of facts, in the model's order. start + the sum of the votes = margin, and margin gives
+    the score.
+    """
 
-    votes: list[float]
+    trees: list[TreePath]
     margin: float
     score: float
-    path: TreePath
 
 
 class ChangedVotes(ModelVotes):
@@ -176,11 +177,10 @@ def _sigmoid(margin: float) -> float:
     return float(np.exp(-np.logaddexp(0.0, -margin)))
 
 
-def _path(model: ReadableModel, row: ModelRow, facts: np.ndarray, tree_number: int) -> TreePath:
-    """The questions and the vote of one tree, with the names of the facts."""
+def _path(nodes: list[dict[str, Any]], row: ModelRow, facts: np.ndarray, tree_number: int) -> TreePath:
+    """Turns a walk into the questions and the vote of one tree, with the names of the facts."""
     questions = []
-    *nodes, leaf = walk_tree(model.trees[tree_number - 1], facts, row.booster.feature_names)
-    for node in nodes:
+    for node in nodes[:-1]:
         column = _fact_index(node["split"], row.booster.feature_names)
         value, limit = float(facts[column]), float(node["split_condition"])
         answer: Literal["yes", "no", "unknown"]
@@ -191,28 +191,24 @@ def _path(model: ReadableModel, row: ModelRow, facts: np.ndarray, tree_number: i
         questions.append(TreeQuestion(
             fact=row.feature_names[column], value=None if math.isnan(value) else value, limit=limit, answer=answer
         ))
-    return TreePath(tree=tree_number, questions=questions, vote=float(leaf["leaf"]))
+    return TreePath(tree=tree_number, questions=questions, vote=float(nodes[-1]["leaf"]))
 
 
-def _votes(model: ReadableModel, row: ModelRow, facts: np.ndarray, tree_number: int | None) -> ModelVotes:
+def _votes(model: ReadableModel, row: ModelRow, facts: np.ndarray) -> ModelVotes:
     """
     Walks every tree and adds up. Raises ExplanationUnavailable when one walk ends at another leaf than XGBoost's own.
     """
     import xgboost as xgb
 
-    leaves = [list(walk_tree(tree, facts, row.booster.feature_names))[-1] for tree in model.trees]
+    walks = [list(walk_tree(tree, facts, row.booster.feature_names)) for tree in model.trees]
     own = row.booster.predict(
         xgb.DMatrix(facts.reshape(1, -1), feature_names=row.booster.feature_names), pred_leaf=True
     ).reshape(-1)
-    if [int(leaf["nodeid"]) for leaf in leaves] != [int(leaf) for leaf in own]:
+    if [int(walk[-1]["nodeid"]) for walk in walks] != [int(leaf) for leaf in own]:
         raise ExplanationUnavailable("the paths through the trees differ from the model's own")
-    votes = [float(leaf["leaf"]) for leaf in leaves]
-    margin = model.start + math.fsum(votes)
-    if tree_number is None:
-        tree_number = max(range(len(votes)), key=lambda index: abs(votes[index])) + 1
-    return ModelVotes(
-        votes=votes, margin=margin, score=_sigmoid(margin), path=_path(model, row, facts, tree_number)
-    )
+    trees = [_path(walk, row, facts, number) for number, walk in enumerate(walks, start=1)]
+    margin = model.start + math.fsum(tree.vote for tree in trees)
+    return ModelVotes(trees=trees, margin=margin, score=_sigmoid(margin))
 
 
 def _changed_facts(row: ModelRow, change: FactChange) -> np.ndarray:
@@ -238,28 +234,23 @@ def _changed_facts(row: ModelRow, change: FactChange) -> np.ndarray:
 async def look_inside(bank_id: str, payment_id: str, wanted: InsideModelRequest, request: Any) -> InsideModelResponse:
     """
     Shows one stored decision from inside the model. Only reads.
-    Raises ApiError 404 for an unknown payment, 409 for a decision no model made, 422 for a tree, fact or value that
-    does not exist. Everything else that is missing answers available=False with the reason.
+    Raises ApiError 404 for an unknown payment, 409 for a decision no model made, 422 for a fact or value that does
+    not exist. Everything else that is missing answers available=False with the reason.
     """
     try:
         row = await load_model_row(bank_id, payment_id, request)
         model = read_model(row.booster)
-        if wanted.tree is not None and not 1 <= wanted.tree <= len(model.trees):
-            raise ApiError(422, "unknown_tree", f"The model has the trees 1 to {len(model.trees)}")
-        logged = _votes(model, row, np.asarray(row.matrix[0], dtype=np.float32), wanted.tree)
+        logged = _votes(model, row, np.asarray(row.matrix[0], dtype=np.float32))
         if abs(logged.score - row.stored_score) > LARGEST_SCORE_DIFFERENCE:
             raise ExplanationUnavailable("the votes do not add up to the stored score")
         values = logged_fact_values(row)
         changed = None
         if wanted.change is not None:
-            facts = _changed_facts(row, wanted.change)
-            # Without a chosen tree the same tree is shown before and after, so that the two paths can be compared.
-            now = _votes(model, row, facts, logged.path.tree)
-            before_and_after = enumerate(zip(logged.votes, now.votes), start=1)
+            now = _votes(model, row, _changed_facts(row, wanted.change))
             changed = ChangedVotes(
                 **now.model_dump(), fact=wanted.change.fact, before=values.get(wanted.change.fact),
                 after=wanted.change.value,
-                moved_trees=[number for number, (was, vote) in before_and_after if was != vote],
+                moved_trees=[tree.tree for was, tree in zip(logged.trees, now.trees) if was.vote != tree.vote],
             )
     except (ExplanationUnavailable, ImportError) as error:
         reason = "xgboost not available" if isinstance(error, ImportError) else str(error)

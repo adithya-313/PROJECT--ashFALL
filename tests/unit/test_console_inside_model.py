@@ -94,19 +94,17 @@ async def test_the_votes_add_up_to_the_stored_score(ask: Any) -> None:
     assert answer.available and (answer.tree_count, answer.fact_count) == (TREES, 4)
     assert answer.start == pytest.approx(math.log(0.2 / 0.8))
     logged = answer.logged
-    assert len(logged.votes) == TREES
-    assert logged.margin == pytest.approx(answer.start + sum(logged.votes))
+    assert [tree.tree for tree in logged.trees] == list(range(1, TREES + 1))
+    assert logged.margin == pytest.approx(answer.start + sum(tree.vote for tree in logged.trees))
     assert logged.score == pytest.approx(answer.stored_score, abs=1e-6)
-    assert logged.path.vote == max(logged.votes, key=abs), "without a choice the strongest vote is explained"
 
 
 async def test_the_questions_of_a_tree_lead_to_its_vote(ask: Any, booster: Any, data: np.ndarray) -> None:
     """The answers are checked by hand here: every "yes" is a value below its limit."""
     missing = int(np.flatnonzero(np.isnan(data[:, 2]))[0])
     unknown = 0
-    for number in range(1, TREES + 1):
-        path = (await ask(missing, tree=number)).logged.path
-        assert path.tree == number and 1 <= len(path.questions) <= 4
+    for path in (await ask(missing)).logged.trees:
+        assert 1 <= len(path.questions) <= 4
         for question in path.questions:
             value = data[missing][NAMES.index(question.fact)]
             if question.answer == "unknown":
@@ -149,10 +147,10 @@ async def test_a_changed_fact_gives_the_votes_of_the_model_for_that_fact(
     expected = float(booster.predict(xgb.DMatrix(facts.reshape(1, -1)))[0])
     changed = answer.changed
     assert changed.score == pytest.approx(expected, abs=1e-6)
-    assert changed.moved_trees == [
-        number for number, (was, now) in enumerate(zip(answer.logged.votes, changed.votes), 1) if was != now
-    ]
-    assert changed.moved_trees and changed.path.tree == answer.logged.path.tree
+    votes_before = [tree.vote for tree in answer.logged.trees]
+    votes_now = [tree.vote for tree in changed.trees]
+    assert changed.moved_trees == [n for n, (was, now) in enumerate(zip(votes_before, votes_now), 1) if was != now]
+    assert changed.moved_trees and (changed.fact, changed.after) == ("payee_risk", 0.95)
     assert answer.logged.score == pytest.approx(answer.stored_score, abs=1e-6), "the stored decision stays as it was"
 
 
@@ -166,7 +164,6 @@ async def test_a_word_and_not_known_can_be_chosen(ask: Any, booster: Any, data: 
 
 
 @pytest.mark.parametrize(("wanted", "code"), [
-    ({"tree": 0}, "unknown_tree"), ({"tree": TREES + 1}, "unknown_tree"),
     ({"change": {"fact": "shoe_size", "value": 1}}, "unknown_fact"),
     ({"change": {"fact": "channel", "value": "pigeon"}}, "invalid_value"),
     ({"change": {"fact": "amount", "value": "much"}}, "invalid_value"),

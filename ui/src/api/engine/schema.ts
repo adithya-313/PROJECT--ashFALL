@@ -404,10 +404,10 @@ export interface paths {
         put?: never;
         /**
          * Read Inside Model
-         * @description Shows one stored model decision from inside the model: every tree's vote, the questions of one tree, and with
-         *     `change` the votes for another value of one fact. Read-only. The votes are only given when they add up to the
+         * @description Shows one stored model decision from inside the model: every tree's questions and vote, and with `change`
+         *     the same for another value of one fact. Read-only. The votes are only given when they add up to the
          *     stored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision
-         *     no model made -> 409; an unknown tree, fact or value -> 422; over the per-bank allowance -> 429.
+         *     no model made -> 409; an unknown fact or value -> 422; over the per-bank allowance -> 429.
          */
         post: operations["read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post"];
         delete?: never;
@@ -1084,11 +1084,10 @@ export interface components {
             margin: number;
             /** Moved Trees */
             moved_trees: number[];
-            path: components["schemas"]["TreePath"];
             /** Score */
             score: number;
-            /** Votes */
-            votes: number[];
+            /** Trees */
+            trees: components["schemas"]["TreePath"][];
         };
         /**
          * DecisionCountSlice
@@ -1276,12 +1275,10 @@ export interface components {
         };
         /**
          * InsideModelRequest
-         * @description What to show: which tree's path (counted from 1; null for the strongest vote), and an optional changed fact.
+         * @description An optional changed fact. Without one, only the stored decision is shown.
          */
         InsideModelRequest: {
             change?: components["schemas"]["FactChange"] | null;
-            /** Tree */
-            tree?: number | null;
         };
         /**
          * InsideModelResponse
@@ -1450,16 +1447,16 @@ export interface components {
         };
         /**
          * ModelVotes
-         * @description All votes for one set of facts. start + the sum of the votes = margin, and margin gives the score.
+         * @description Every tree for one set of facts, in the model's order. start + the sum of the votes = margin, and margin gives
+         *     the score.
          */
         ModelVotes: {
             /** Margin */
             margin: number;
-            path: components["schemas"]["TreePath"];
             /** Score */
             score: number;
-            /** Votes */
-            votes: number[];
+            /** Trees */
+            trees: components["schemas"]["TreePath"][];
         };
         /**
          * OpsResponse
