@@ -100,7 +100,9 @@ async def test_the_model_server_is_the_one_the_container_can_reach(monkeypatch: 
     monkeypatch.setattr(in_process_mode.config, "triton_http_url", "triton:8000")
     monkeypatch.setattr(in_process_mode, "PaymentScorer", note_address)
     with pytest.raises(ServerFound, match="^triton:8000$"):
-        await in_process_mode.run("ab" * 8, "http://api:8000", blocks=1, per_block=1, pace=1, pace_seconds=1)
+        await in_process_mode.run(
+            "ab" * 8, "http://api:8000", share=0.99, blocks=1, per_block=1, pace=1, pace_seconds=1
+        )
 
 
 def test_a_rare_answer_by_the_rules_is_listed_and_many_of_them_stop_the_comparison() -> None:

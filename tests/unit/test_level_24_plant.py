@@ -1,13 +1,15 @@
 # File: tests/unit/test_level_24_plant.py
 # Purpose: A load run does not start while Prometheus cannot reach a part, because its charts would stay empty.
 
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
+from benchmarks.in_process_mode import RESULT_MARK, read_arguments
 from showcase import level_24_plant
-from showcase.level_24_plant import wait_until_measured
+from showcase.level_24_plant import DockerPlant, wait_until_measured
 
 pytestmark = pytest.mark.anyio
 
@@ -46,3 +48,25 @@ async def test_a_part_out_of_reach_stops_the_run_with_the_reason(monkeypatch: py
     _prometheus(monkeypatch, [[_target("ashfall-api", "up"), _target("live-pipeline", "down", "connection refused")]])
     with pytest.raises(RuntimeError, match="live-pipeline.*connection refused"):
         await wait_until_measured(("ashfall-api", "live-pipeline"), limit_seconds=0.05, pause_seconds=0.01)
+
+
+async def test_the_comparison_gets_everything_it_needs_in_its_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    It runs in the API's image, which holds no file of the load test. On 27 December 2026 it looked for
+    config/load_test.yaml there and failed after everything had been measured.
+    """
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_: Any) -> SimpleNamespace:
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stdout=f"{RESULT_MARK}{{}}", stderr="")
+
+    plant = object.__new__(DockerPlant)
+    clients = {"bank_0": SimpleNamespace(api_key="secret-key")}
+    plant.stack = SimpleNamespace(override="override.yml", run_id="ab" * 8, clients=clients)
+    monkeypatch.setattr(level_24_plant.subprocess, "run", run)
+    await plant.compare_ways(4)
+    words = commands[0]
+    given = read_arguments(words[words.index("benchmarks.in_process_mode") + 1:])
+    assert (given.pace, given.model_share_min, given.run_id) == (4, 0.99, "ab" * 8)
+    assert not any("secret-key" in word for word in words)

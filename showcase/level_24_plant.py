@@ -28,7 +28,7 @@ import orjson
 
 from api.v1.bank_clients import SignedHttpBankClient
 from benchmarks.in_process_mode import RESULT_MARK
-from benchmarks.load_run import day_the_pipeline_closes
+from benchmarks.load_run import day_the_pipeline_closes, load_plan
 from showcase.level_19_checks import _wait_for_triton
 from showcase.level_19_live import API_URL, REPO_ROOT, LiveStack, compose
 
@@ -212,7 +212,7 @@ class DockerPlant:
             "run", "--rm", "--no-deps", "-T", "-e", "LOAD_API_KEY",
             "-v", f"{(REPO_ROOT / 'benchmarks').as_posix()}:/app/benchmarks:ro", "api",
             "python", "-m", "benchmarks.in_process_mode", "--run-id", self.run_id, "--api-url", self.api_url_for_k6,
-            "--pace", str(payments_per_second),
+            "--pace", str(payments_per_second), "--model-share-min", str(load_plan()[2]),
         ]
         done = await asyncio.to_thread(
             subprocess.run, command, cwd=REPO_ROOT, env={**os.environ, "LOAD_API_KEY": self.bank_client.api_key},

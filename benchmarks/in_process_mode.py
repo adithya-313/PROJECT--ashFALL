@@ -34,6 +34,7 @@ import argparse
 import asyncio
 import os
 import statistics
+import sys
 import time
 import uuid
 from collections import Counter
@@ -54,7 +55,6 @@ from api.v1 import bank_service
 from api.v1.bank_clients import SignedHttpBankClient
 from api.v1.bank_service import InProcessBankClient
 from core.config import config
-from core.config_validator import load_yaml
 from core.event_clock import WallClock
 from decisions.payment_calibration import load_payment_calibrator
 from decisions.payment_scorer import PaymentScorer, load_payment_serving_settings
@@ -68,7 +68,6 @@ WAYS = ("over_http", "in_process", "in_process_without_isolation")
 
 #: The last line of the output starts with this, so that the caller finds it among the log lines.
 RESULT_MARK = "IN_PROCESS_RESULT "
-LOAD_TEST_PATH = Path(__file__).resolve().parent.parent / "config" / "load_test.yaml"
 
 #: Sends one payment, given its number.
 SendPayment = Callable[[int], Awaitable[None]]
@@ -204,8 +203,10 @@ def summarise(seconds: dict[str, list[float]], per_block: int) -> dict[str, Any]
     }
 
 
-async def run(run_id: str, api_url: str, blocks: int, per_block: int, pace: int, pace_seconds: int) -> dict[str, Any]:
-    """Builds the clients, warms them up and measures."""
+async def run(
+    run_id: str, api_url: str, share: float, blocks: int, per_block: int, pace: int, pace_seconds: int
+) -> dict[str, Any]:
+    """Builds the clients, warms them up and measures. `share`: see judge_answers."""
     # The file names the address for programs on the laptop itself (localhost:8003). In this container localhost is
     # the container, so the address comes from TRITON_HTTP_URL, exactly as api/v1/decision_scoring.py does it.
     if config.triton_http_url is None:
@@ -239,7 +240,6 @@ async def run(run_id: str, api_url: str, blocks: int, per_block: int, pace: int,
             result["at_the_pace_of_the_festival"] = {
                 "payments_per_second": pace, **await keep_pace(in_process, pace, pace_seconds)
             }
-            share = float(load_yaml(LOAD_TEST_PATH)["judgement"]["model_share_min"]["value"])
             result["decided_by_rules"] = judge_answers(answers, share)
     finally:
         await scorer.close()
@@ -249,18 +249,28 @@ async def run(run_id: str, api_url: str, blocks: int, per_block: int, pace: int,
             "payments_per_block": per_block, **result}
 
 
-def main() -> int:
-    """Reads the command line, measures and prints the result as the last line."""
+def read_arguments(words: list[str]) -> argparse.Namespace:
+    """The words behind "python -m benchmarks.in_process_mode", as named values."""
     parser = argparse.ArgumentParser(description="Payments per second with and without HTTP and row-level security")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--api-url", required=True)
+    # Passed in, because config/load_test.yaml is not part of the API's image, in which this program runs.
+    parser.add_argument("--model-share-min", type=float, required=True)
     parser.add_argument("--blocks", type=int, default=9)
     parser.add_argument("--per-block", type=int, default=50)
     parser.add_argument("--pace", type=int, default=4, help="payments per second of the paced part")
     parser.add_argument("--pace-seconds", type=int, default=30)
-    given = parser.parse_args()
+    return parser.parse_args(words)
+
+
+def main() -> int:
+    """Reads the command line, measures and prints the result as the last line."""
+    given = read_arguments(sys.argv[1:])
     result = asyncio.run(
-        run(given.run_id, given.api_url, given.blocks, given.per_block, given.pace, given.pace_seconds)
+        run(
+            given.run_id, given.api_url, given.model_share_min, given.blocks, given.per_block, given.pace,
+            given.pace_seconds,
+        )
     )
     print(RESULT_MARK + orjson.dumps(result).decode())
     return 0
