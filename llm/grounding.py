@@ -23,7 +23,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from llm.facts import Fact, FactSheet, FactSource, write_value
+from llm.facts import Fact, FactSheet, FactSource
 
 __all__ = ["Claim", "GroundingReport", "Piece", "StoredValueMissing", "check_grounding", "fill_sentences"]
 
@@ -126,7 +126,7 @@ async def _check_claim(fact: Fact, shown: str, read_stored: ReadStored) -> Claim
     """Reads one value again. It must be the same value, and must be written the same way the reader sees it."""
     try:
         stored = await read_stored(fact.source)
-        same = stored == fact.value and write_value(fact.kind, stored) == shown
+        same = stored == fact.value and fact.write(stored) == shown
         problem = None if same else "the stored value is different"
     except StoredValueMissing:
         problem = "the stored record is missing"

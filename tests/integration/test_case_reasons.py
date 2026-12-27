@@ -36,6 +36,7 @@ from decisions.case_reasons import (
     load_case_reasons_config,
     load_explainer,
 )
+from decisions.copilot_facts import FACT_WORDS_PATH, _reason_fact, read_case_sheets
 from decisions.mule_account_model import account_model_feature_names
 from decisions.payment_calibration import Calibrator
 from features.account_keys import get_default_settings
@@ -182,6 +183,14 @@ async def test_the_reasons_are_those_of_the_score_the_decision_used(
     for reason in row["reasons"]:
         assert reason["value"] == row["facts"][reason["feature"]]
         assert reason["code"] == explainer.feature_codes[reason["feature"]]
+
+    # Every fact, exactly as it is stored, can be put into words for the copilot.
+    words = load_yaml(FACT_WORDS_PATH)["facts"]
+    for name in names:
+        assert " was " in _reason_fact("reason_a", name, row["facts"][name], case_id, words).shown
+    async with bank_scoped_transaction(connection, BANK) as scoped:
+        sheets = await read_case_sheets(scoped, BANK, case_id)
+    assert {"score", "score_origin", "score_time", "action", "reason_a"} <= set(sheets.for_model.names)
 
 
 async def test_reasons_are_stored_once_and_do_not_follow_newer_scores(

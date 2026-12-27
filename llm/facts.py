@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -92,6 +92,48 @@ def _write_probability(value: Any) -> str:
     return text
 
 
+def _require_number(value: Any) -> float:
+    """Returns the value as a number of at least 0, and raises ValueError for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"expected a number of at least 0, got {value!r}")
+    return float(value)
+
+
+def _write_ratio(value: Any) -> str:
+    """Writes a share or a ratio as a percentage. It may be over 100%. Example: 1.254 -> 125.4%."""
+    return f"{_require_number(value) * 100:.1f}%"
+
+
+def _write_number(value: Any) -> str:
+    """Writes a measure without a unit, with two decimals. Example: 0.4567 -> 0.46."""
+    return f"{_require_number(value):.2f}"
+
+
+def _write_days(value: Any) -> str:
+    """Writes a time in days, rounded down, as people count them. Example: 1.9 -> 1 day."""
+    days = int(_require_number(value))
+    if days == 0:
+        return "less than a day"
+    return "1 day" if days == 1 else f"{_indian_groups(days)} days"
+
+
+def _write_seconds(value: Any) -> str:
+    """Writes a short time in its largest fitting unit, rounded down. Example: 400 -> 6 minutes."""
+    seconds = int(_require_number(value))
+    for unit, length in (("day", 86_400), ("hour", 3_600), ("minute", 60), ("second", 1)):
+        if seconds >= length:
+            count = seconds // length
+            return f"{count} {unit}" if count == 1 else f"{count} {unit}s"
+    return "less than a second"
+
+
+def _write_flag(value: Any) -> str:
+    """Writes whether something was found. Stored as true or false, or as 1 or 0."""
+    if value not in (0, 1):
+        raise ValueError(f"expected yes or no, got {value!r}")
+    return "found" if value else "not found"
+
+
 def _write_time(value: Any) -> str:
     """Writes a moment in Indian time. Example: 27 December 22:13 UTC -> 28 Dec 2026, 03:43 IST."""
     if not isinstance(value, datetime) or value.utcoffset() is None:
@@ -111,6 +153,11 @@ WRITERS: dict[str, Callable[[Any], str]] = {
     "count": _write_count,
     "paise": _write_paise,
     "probability": _write_probability,
+    "ratio": _write_ratio,
+    "number": _write_number,
+    "days": _write_days,
+    "seconds": _write_seconds,
+    "flag": _write_flag,
     "time": _write_time,
     TEXT: _write_text,
 }
@@ -150,6 +197,10 @@ class Fact:
         value: The value exactly as it is stored.
         meaning: What the value is, in our own words, for the model. Never a text from the database.
         source: Where the value was read.
+        phrase: Our own words around the value; {value} is where it goes. Example: "the number of payers was {value}".
+            They are needed when the words themselves state a number, such as "in the last 24 hours".
+        words: For a stored code, the words for each code. Example: {"live": "a live score"}. The value is then not
+            written by its kind, and another code than these is refused.
 
     Raises ValueError when it is made with a name the model could not write, or a value that does not fit its kind.
     """
@@ -159,17 +210,30 @@ class Fact:
     value: Any
     meaning: str
     source: FactSource
+    phrase: str = "{value}"
+    words: Mapping[Any, str] | None = None
 
     def __post_init__(self) -> None:
         """Python calls this right after a Fact is made, so an unusable fact can never exist."""
         if FACT_NAME.fullmatch(self.name) is None:
             raise ValueError(f"a fact's name may only have small letters and single underscores, got {self.name!r}")
-        write_value(self.kind, self.value)
+        self.write(self.value)
+
+    def write(self, value: Any) -> str:
+        """
+        Writes any value the way this fact is shown. The checker uses it for the value it read again.
+        Raises ValueError for a value that does not fit.
+        """
+        if self.words is None:
+            return self.phrase.replace("{value}", write_value(self.kind, value))
+        if value not in self.words:
+            raise ValueError(f"no words for {value!r}; known are {sorted(self.words)}")
+        return self.words[value]
 
     @property
     def shown(self) -> str:
         """The value as the reader sees it."""
-        return write_value(self.kind, self.value)
+        return self.write(self.value)
 
 
 @dataclass(frozen=True)
