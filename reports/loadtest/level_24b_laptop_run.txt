@@ -1,59 +1,23 @@
-commit 63d8331 on Windows-11-10.0.26300-SP0
+commit 303dc65 on Windows-11-10.0.26300-SP0
 running beside the measurement: no container of another project
 start the services: passed after 0.2 minutes
-free memory: 4.4 of 15.3 GB
-project-ashfall-nationalsim-1 33.48MiB / 7.755GiB 0.15%
+free memory: 4.5 of 15.3 GB
+project-ashfall-nationalsim-1 33.48MiB / 7.755GiB 0.13%
 project-ashfall-outbox-relay-1 0B / 0B 0.00%
-project-ashfall-prometheus-1 21.02MiB / 7.755GiB 0.12%
-project-ashfall-triton-1 113.5MiB / 7.755GiB 0.04%
-project-ashfall-***-1 188.8MiB / 7.755GiB 0.00%
-project-ashfall-loki-1 57.19MiB / 7.755GiB 0.55%
-project-ashfall-redpanda-1 264.4MiB / 7.755GiB 0.50%
-project-ashfall-fluent-bit-1 4.078MiB / 7.755GiB 0.02%
-project-ashfall-redis-1 14.52MiB / 7.755GiB 0.49%
-***     127.0.0.1  10/10 answered, slowest 12 ms
-redis        localhost  10/10 answered, slowest 6 ms
-triton       127.0.0.1  10/10 answered, slowest 419 ms
-nationalsim  localhost  10/10 answered, slowest 388 ms
+project-ashfall-prometheus-1 21.54MiB / 7.755GiB 0.36%
+project-ashfall-triton-1 113.3MiB / 7.755GiB 0.04%
+project-ashfall-***-1 190.5MiB / 7.755GiB 0.00%
+project-ashfall-loki-1 56.87MiB / 7.755GiB 0.48%
+project-ashfall-tempo-1 24.07MiB / 7.755GiB 0.04%
+project-ashfall-redpanda-1 264.6MiB / 7.755GiB 0.48%
+project-ashfall-fluent-bit-1 4.117MiB / 7.755GiB 0.02%
+project-ashfall-redis-1 14.59MiB / 7.755GiB 0.36%
+***     127.0.0.1  10/10 answered, slowest 22 ms
+redis        localhost  10/10 answered, slowest 13 ms
+triton       127.0.0.1  10/10 answered, slowest 415 ms
+nationalsim  localhost  10/10 answered, slowest 378 ms
 kafka        localhost  10/10 answered, slowest 8 ms
 model server on localhost: 0 of 60 failed {}
 model server on 127.0.0.1: 0 of 60 failed {}
-slow decisions, attempt 1: FAILED with exit code 1 after 1.0 minutes
-free memory: 3.8 of 15.3 GB
-project-ashfall-nationalsim-1 33.49MiB / 7.755GiB 0.11%
-project-ashfall-prometheus-1 23.47MiB / 7.755GiB 0.15%
-project-ashfall-triton-1 113.3MiB / 7.755GiB 0.05%
-project-ashfall-***-1 190.5MiB / 7.755GiB 0.59%
-project-ashfall-loki-1 60.31MiB / 7.755GiB 0.57%
-project-ashfall-tempo-1 48.04MiB / 7.755GiB 0.06%
-project-ashfall-redpanda-1 264.5MiB / 7.755GiB 0.57%
-project-ashfall-fluent-bit-1 4.121MiB / 7.755GiB 0.02%
-project-ashfall-redis-1 14.88MiB / 7.755GiB 0.43%
-slow decisions, attempt 1 failed. Its last lines:
-Traceback (most recent call last):
-  File "<frozen runpy>", line 198, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\slow_decisions.py", line 214, in <module>
-    asyncio.run(run_on_docker())
-  File "C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 195, in run
-    return runner.run(main)
-           ^^^^^^^^^^^^^^^^
-  File "C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 118, in run
-    return self._loop.run_until_complete(task)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
-    return future.result()
-           ^^^^^^^^^^^^^^^
-  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\slow_decisions.py", line 208, in run_on_docker
-    await run(plant)
-  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\slow_decisions.py", line 177, in run
-    await plant.use_configuration(**configuration)
-  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\showcase\level_24_plant.py", line 139, in use_configuration
-    await self.stack.reconfigure_api(
-  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\showcase\level_19_live.py", line 292, in reconfigure_api
-    compose(self.override, "up", "-d", "--no-deps", "--force-recreate", "api")
-  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\showcase\level_19_live.py", line 84, in compose
-    raise RuntimeError(f"docker compose {' '.join(args)} failed: {done.stderr[-800:]}")
-RuntimeError: docker compose up -d --no-deps --force-recreate api failed: failed to parse C:\Users\sinne\AppData\Local\Temp\showcase19_02m15t6f\override.yml: line 11: mapping key "DECISION_STAGE_SPANS_ENABLED" already defined at line 6
-
-NOT DONE: slow decisions
+slow decisions, attempt 1: passed after 12.1 minutes
+FINISHED
