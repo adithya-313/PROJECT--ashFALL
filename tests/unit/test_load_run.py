@@ -6,8 +6,10 @@ requests that were never sent, a peak above a step that failed. Each of these ha
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
+import orjson
 import pytest
 
 from api.v1 import decision_scoring
@@ -151,12 +153,13 @@ class _FakePlant:
 
 
 @pytest.fixture
-def no_charts(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_charts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The charts have their own tests in test_live_dashboard.py."""
     async def save(*_: Any) -> dict[str, str]:
         return {"data": "x.json", "picture": "x.svg"}
 
     monkeypatch.setattr("benchmarks.load_run.save_charts", save)
+    monkeypatch.setattr("benchmarks.load_run.UNFINISHED_PATH", tmp_path / "unfinished.json")
 
 
 @pytest.mark.anyio
@@ -179,6 +182,23 @@ async def test_a_report_holds_every_configuration_with_its_peak_and_its_live_fac
     # Three payments of an earlier day with two sides each, and no request key is used twice.
     assert len({key for _, _, key in plant.sent}) == 6
     assert all(b'"event_time":"2026-12-25T12:00:00+05:30"' in body for _, body, _ in plant.sent)
+
+
+@pytest.mark.anyio
+async def test_a_run_that_breaks_at_its_end_keeps_what_was_measured(
+    no_charts: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 27 December 2026 the last part failed after 24 minutes, and the numbers of the first three were gone."""
+    async def breaks(_self: _FakePlant, _pace: int) -> dict[str, Any]:
+        raise RuntimeError("the last part broke")
+
+    monkeypatch.setattr(_FakePlant, "compare_ways", breaks)
+    plan, configurations, share = load_plan()
+    with pytest.raises(RuntimeError, match="the last part broke"):
+        await run(_FakePlant(), plan | {"accounts": 3}, configurations, share)  # type: ignore[arg-type]
+    kept = orjson.loads((tmp_path / "unfinished.json").read_bytes())
+    assert list(kept) == list(configurations)
+    assert kept["decisions_alone"]["steps_per_second"]["4"]["p99_ms"] == 50.0
 
 
 @pytest.mark.anyio

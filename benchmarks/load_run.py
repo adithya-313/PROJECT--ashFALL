@@ -59,6 +59,9 @@ __all__ = ["ANSWER_KINDS", "Plant", "judge_step", "load_plan", "main", "measure"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLAN_PATH = REPO_ROOT / "config" / "load_test.yaml"
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_load.json"
+#: The configurations measured so far. A run takes half an hour; when it breaks near its end, this file still says why.
+#: It is never shown as a result: the pages and the showcase only read REPORT_PATH.
+UNFINISHED_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_load_unfinished.json"
 
 #: Every way a decision can end. k6 counts them one by one, and "other" catches a word that is missing here.
 ANSWER_KINDS = (
@@ -284,6 +287,7 @@ async def run(
     results = {}
     for name, configuration in configurations.items():
         results[name] = await measure(plant, name, configuration, plan, share)
+        UNFINISHED_PATH.write_bytes(orjson.dumps(results, option=orjson.OPT_INDENT_2) + b"\n")
         print(describe(name, results[name]), flush=True)
     # The plant is quiet again for this one: it compares two ways to send, not the parts around them.
     await plant.use_configuration(pipeline=False, live_facts=False)
