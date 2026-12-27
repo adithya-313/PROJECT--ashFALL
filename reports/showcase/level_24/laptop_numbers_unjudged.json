@@ -1,0 +1,109 @@
+{
+  "24-3": {
+    "scored_after_seconds": 8.5,
+    "score_includes_facts_up_to": "2026-12-27T22:04:41.996071+00:00",
+    "payment_time": "2026-12-27T22:04:41.996071+00:00",
+    "payments_sent_to_the_topic": 1
+  },
+  "24-1": {
+    "steps_per_second": {
+      "4": {
+        "requests": 120,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 119,
+          "rules_incomplete_request": 1
+        },
+        "p50_ms": 45.0,
+        "p99_ms": 128.6,
+        "max_ms": 146.6
+      },
+      "8": {
+        "requests": 240,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 239,
+          "rules_incomplete_request": 1
+        },
+        "p50_ms": 35.0,
+        "p99_ms": 92.3,
+        "max_ms": 146.7
+      }
+    },
+    "beyond_per_second": 240,
+    "beyond": {
+      "requests": 1441,
+      "not_sent_in_time": 2160,
+      "answers": {
+        "model": 4,
+        "rules_incomplete_request": 1388,
+        "lost": 49
+      },
+      "p50_ms": 4036.6,
+      "p99_ms": 9939.4,
+      "max_ms": 10620.9
+    },
+    "after": {
+      "requests": 121,
+      "not_sent_in_time": 0,
+      "answers": {
+        "model": 121
+      },
+      "p50_ms": 47.4,
+      "p99_ms": 138.8,
+      "max_ms": 195.5
+    }
+  },
+  "24-2": {
+    "repetitions": 5,
+    "bursts": {
+      "8": {
+        "answers": {
+          "model": 27,
+          "rules:timeout": 13
+        },
+        "ten_calm_ones_after": {
+          "model": 10
+        }
+      },
+      "16": {
+        "answers": {
+          "rules:timeout": 25,
+          "model": 27,
+          "rules:incomplete_request": 28
+        },
+        "ten_calm_ones_after": {
+          "model": 10
+        }
+      },
+      "32": {
+        "answers": {
+          "model": 18,
+          "rules:timeout": 21,
+          "rules:incomplete_request": 121
+        },
+        "ten_calm_ones_after": {
+          "model": 10
+        }
+      }
+    }
+  },
+  "24-4": {
+    "phases": {
+      "before": {
+        "model": 80
+      },
+      "while_stopped": {
+        "rules:timeout": 80
+      },
+      "after": {
+        "model": 80
+      }
+    },
+    "live_scoring": {
+      "tries_without_the_model": 4,
+      "rounds_after_it_came_back": 6,
+      "pipeline_still_running": true
+    }
+  }
+}
