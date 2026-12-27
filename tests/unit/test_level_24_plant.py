@@ -1,6 +1,7 @@
 # File: tests/unit/test_level_24_plant.py
 # Purpose: A load run does not start while Prometheus cannot reach a part, because its charts would stay empty.
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -70,3 +71,24 @@ async def test_the_comparison_gets_everything_it_needs_in_its_command(monkeypatc
     given = read_arguments(words[words.index("benchmarks.in_process_mode") + 1:])
     assert (given.pace, given.model_share_min, given.run_id) == (4, 0.99, "ab" * 8)
     assert not any("secret-key" in word for word in words)
+
+
+async def test_the_container_that_sends_the_load_has_a_name_that_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """On 28 December 2026 it had an invented name, was taken for a forgotten container and stopped."""
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_: Any) -> SimpleNamespace:
+        commands.append(command)
+        if command[1] == "run":
+            next(tmp_path.glob("k6_*")).joinpath("summary.json").write_text("{}", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="ashfall_default ", stderr="")
+
+    plant = object.__new__(DockerPlant)
+    plant.stack = SimpleNamespace(temp_dir=tmp_path)
+    monkeypatch.setattr(level_24_plant.subprocess, "run", run)
+    monkeypatch.setattr(level_24_plant, "compose", lambda *_: "an-id")
+    await plant.run_k6({})
+    words = commands[-1]
+    assert words[words.index("--name") + 1].startswith("ashfall-load-test-")

@@ -38,6 +38,8 @@ PROMETHEUS_URL = "http://127.0.0.1:9090"
 #: infra/docker/prometheus.yml asks the pipeline on this port.
 PIPELINE_METRICS_PORT = 9109
 K6_IMAGE = "grafana/k6:1.4.2"
+#: The beginning of the name of the container that sends the load. Stopping it ends the measurement.
+K6_CONTAINER = "ashfall-load-test"
 K6_SCRIPT_FOLDER = REPO_ROOT / "benchmarks" / "k6"
 START_SECONDS = 120
 
@@ -79,6 +81,9 @@ class DockerPlant:
     def __init__(self, stack: LiveStack) -> None:
         """Use start(); this only keeps the stack."""
         self.stack = stack
+        #: More environment variables for the API, for example {"DECISION_STAGE_SPANS_ENABLED": "true"}. They count from
+        #: the next use_configuration on.
+        self.api_settings: dict[str, str] = {}
 
     @classmethod
     async def start(cls, run_id: str) -> DockerPlant:
@@ -132,7 +137,7 @@ class DockerPlant:
         self.stack.stop_pipeline()
         switch = "true" if live_facts else "false"
         await self.stack.reconfigure_api(
-            {"MONEY_TRACER_ENABLED": switch, "LIVE_ACCOUNT_RISK_ENABLED": switch}, None
+            {**self.api_settings, "MONEY_TRACER_ENABLED": switch, "LIVE_ACCOUNT_RISK_ENABLED": switch}, None
         )
         if not pipeline:
             await wait_until_measured(("ashfall-api",))
@@ -185,10 +190,13 @@ class DockerPlant:
              container],
             capture_output=True, text=True, check=True,
         ).stdout.split()[0]
+        # Without a name Docker invents one, such as "brave_hopper", which looks like a forgotten container. On 28
+        # December 2026 such a one was stopped by hand, and the load run ended with it.
+        name = f"{K6_CONTAINER}-{uuid.uuid4().hex[:8]}"
         done = await asyncio.to_thread(
             subprocess.run,
             # "--user 0" lets k6 write its summary into the shared folder on every system.
-            ["docker", "run", "--rm", "--user", "0", "--network", network,
+            ["docker", "run", "--rm", "--name", name, "--user", "0", "--network", network,
              "-v", f"{K6_SCRIPT_FOLDER.as_posix()}:/scripts:ro", "-v", f"{folder.as_posix()}:/load", K6_IMAGE,
              "run", "--quiet", "--no-usage-report", "-e", "LOAD_SETTINGS=/load/settings.json",
              "-e", "LOAD_SUMMARY=/load/summary.json", "/scripts/live_plant.js"],
