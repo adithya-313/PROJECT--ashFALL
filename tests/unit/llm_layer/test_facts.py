@@ -30,6 +30,17 @@ from tests.unit.llm_layer.support import HOSTILE_NAME, make_sheet, source
         # 22:13 in UTC is the next day in India.
         ("time", datetime(2026, 12, 27, 22, 13, tzinfo=timezone.utc), "28 Dec 2026, 03:43 IST"),
         ("text", "Ravi", "Ravi"),
+        ("ratio", 1.254, "125.4%"),
+        ("number", 0.4567, "0.46"),
+        ("days", 0.4, "less than a day"),
+        ("days", 1.9, "1 day"),
+        ("days", 1200, "1,200 days"),
+        ("seconds", 0, "less than a second"),
+        ("seconds", 119, "1 minute"),
+        ("seconds", 400, "6 minutes"),
+        ("seconds", 90_000, "1 day"),
+        ("flag", 1.0, "found"),
+        ("flag", False, "not found"),
     ],
 )
 def test_a_value_is_written_as_the_reader_should_see_it(kind: str, value: Any, text: str) -> None:
@@ -41,7 +52,7 @@ def test_a_value_is_written_as_the_reader_should_see_it(kind: str, value: Any, t
     [
         ("count", -1), ("count", True), ("count", 1.5), ("count", None), ("paise", 10.0), ("probability", 1.01),
         ("probability", float("nan")), ("probability", None), ("time", datetime(2026, 1, 1)), ("text", " "),
-        ("weight", 3),
+        ("weight", 3), ("ratio", -0.1), ("days", None), ("seconds", True), ("flag", 2),
     ],
 )
 def test_a_value_that_does_not_fit_its_kind_is_refused(kind: str, value: Any) -> None:
@@ -85,3 +96,14 @@ def test_an_unusable_setting_is_named(tmp_path: Path, bad: Any) -> None:
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(ValueError, match="max_sentences"):
         load_llm_settings(path)
+
+
+def test_a_fact_is_shown_in_its_own_words_and_refuses_an_unknown_code() -> None:
+    payers = Fact("payers", "count", 18, "m", source("x"), phrase="the number of payers in 24 hours was {value}")
+    assert (payers.shown, payers.write(19)) == (
+        "the number of payers in 24 hours was 18", "the number of payers in 24 hours was 19"
+    )
+    origin = Fact("origin", "text", "live", "m", source("x"), words={"live": "a live score"})
+    assert origin.shown == "a live score"
+    with pytest.raises(ValueError, match="no words"):
+        origin.write("day_close")
