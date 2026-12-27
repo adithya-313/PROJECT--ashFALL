@@ -1,0 +1,53 @@
+# =====================================================================
+# CASE REASONS: why the account model gave a case its score
+# =====================================================================
+#
+# What this file is
+#   When a case is opened, a job beside the decisions works out which facts
+#   pushed the account's score up, and stores them. This file names the
+#   model it uses for that, and how exact the check has to be.
+#
+# Who reads it
+#   decisions/case_reasons.py (load_case_reasons_config).
+#
+# To serve another account model
+#   Change model_path and model_sha256 together, and the model in Triton.
+#
+# Checked by: python -m core.config_validator config/case_reasons.yaml
+# =====================================================================
+
+model_path:
+  label: policy
+  value: runs/full/level18b/onnx/account_margin_booster.json
+  reason: "The account model as one set of trees. The file Triton serves (sha256 e1823d5d35b930e16344ca2fe792f04ae726a10207459c6015ee95f0db2bb4ef) was exported from it. It is not in git, like every model file."
+  derived_from: "evaluation/onnx_export.py, MERGED_BOOSTER_NAME"
+
+model_sha256:
+  label: policy
+  value: a21ba6033ad957dc75f413eca92348abf11e2835af996f3f7651b15e17f4a954
+  reason: "The fingerprint of that file. With another file the job does not start, because its reasons would belong to another model."
+  derived_from: "runs/full/level18b/onnx/onnx_export.json, account.merged_booster.sha256"
+
+reasons_per_case:
+  label: policy
+  value: 3
+  reason: "The facts that pushed the score up the most. The same number as in the Level 18 analysis."
+  derived_from: "amendment A-059; evaluation/reason_codes.py, TOP_REASONS"
+
+largest_score_difference:
+  label: policy
+  value: 0.00001
+  reason: "How far the score worked out again may be from the stored one. Triton calculates with 32-bit numbers and rounds a little differently; the largest difference seen at the export was 0.0000007. More means other facts or another model."
+  derived_from: "api/v1/console_explain.py, LARGEST_SCORE_DIFFERENCE; merge_proof in reports/level_18/model_cards/mule_account_xgb.json"
+
+cases_per_round:
+  label: policy
+  value: 100
+  reason: "Cases explained in one database transaction. The rest follows at once in the next one."
+  derived_from: "first choice"
+
+pause_seconds:
+  label: policy
+  value: 5
+  reason: "How long the job waits before it looks for new cases again. A reviewer needs the reasons minutes later, not at once, and looking costs one small query per bank."
+  derived_from: "first choice"
