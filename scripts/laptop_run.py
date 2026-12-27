@@ -76,6 +76,10 @@ COMMANDS: dict[str, tuple[list[str], list[str]]] = {
         ["reports/showcase/level_24/part_u/evidence.json"],
     ),
 }
+#: Searches for a cause. They prove nothing, so they only run when --only names them.
+SEARCHES: dict[str, tuple[list[str], list[str]]] = {
+    "slow decisions": (["-m", "benchmarks.slow_decisions"], ["reports/loadtest/level_24b_slow_decisions.json"]),
+}
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_laptop_run.txt"
 
@@ -109,6 +113,7 @@ BROKEN_CONNECTION_NAMES = (
 UNFINISHED = {
     "load in three configurations": "reports/loadtest/level_24b_load_unfinished.json",
     "Level 24 part b": "reports/showcase/level_24/laptop_numbers_unjudged.json",
+    "slow decisions": "reports/loadtest/level_24b_slow_decisions.json",
 }
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
 
@@ -167,7 +172,7 @@ def check_repository() -> None:
         raise RunStopped(f"the branch must be {BRANCH}")
     # Untracked files, such as .design/, do not matter: only the files named in COMMANDS are ever committed. Those files
     # may be changed, because an earlier run that failed later on leaves them behind, and this run writes them again.
-    results = [f":(exclude){file}" for _, files in COMMANDS.values() for file in files]
+    results = [f":(exclude){file}" for _, files in (COMMANDS | SEARCHES).values() for file in files]
     changed = git("status", "--porcelain", "--untracked-files=no", "--", ".", *results)
     if changed:
         raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")
@@ -408,7 +413,7 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
         raise RunStopped(f"{name} failed. Its last lines:\n{last_lines}")
 
 
-def do_the_work(report: list[str]) -> list[str]:
+def do_the_work(report: list[str], commands: dict[str, tuple[list[str], list[str]]]) -> list[str]:
     """
     Steps 3 and 4 of the description at the top. Returns the names of the commands that passed.
     Raises RunStopped when the services are not reliable, because then no command can say anything.
@@ -424,7 +429,7 @@ def do_the_work(report: list[str]) -> list[str]:
     asyncio.run(check_services(report))
     asyncio.run(compare_model_server_addresses(report))
     passed = []
-    for name, (arguments, _) in COMMANDS.items():
+    for name, (arguments, _) in commands.items():
         try:
             run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
             passed.append(name)
@@ -438,7 +443,7 @@ def push_results(report: list[str], passed: list[str]) -> None:
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
     REPORT_PATH.write_text(text, encoding="utf-8")
-    results = [file for name in passed for file in COMMANDS[name][1]]
+    results = [file for name in passed for file in (COMMANDS | SEARCHES)[name][1]]
     results += [file for name, file in UNFINISHED.items() if name not in passed and (REPO_ROOT / file).exists()]
     # "-f": reports/showcase is in .gitignore, because most files there change with every run. Evidence does not.
     git("add", "-f", str(REPORT_PATH.relative_to(REPO_ROOT)), *results)
@@ -460,7 +465,12 @@ def main() -> int:
         "--keep", action="append", default=[], metavar="NAME",
         help="a project whose containers must go on running, for example --keep medora; may be given more than once",
     )
+    parser.add_argument(
+        "--only", choices=[*COMMANDS, *SEARCHES], metavar="NAME",
+        help=f"run one command instead of all: {', '.join([*COMMANDS, *SEARCHES])}",
+    )
     given = parser.parse_args()
+    commands = {given.only: (COMMANDS | SEARCHES)[given.only]} if given.only else COMMANDS
     try:
         check_repository()
     except RunStopped as stopped:
@@ -471,10 +481,10 @@ def main() -> int:
     passed: list[str] = []
     try:
         with other_projects_stopped(given.stop_other_projects, given.keep, report):
-            passed = do_the_work(report)
+            passed = do_the_work(report, commands)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")
-    failed = [name for name in COMMANDS if name not in passed]
+    failed = [name for name in commands if name not in passed]
     report.append("FINISHED" if not failed else f"NOT DONE: {', '.join(failed)}")
     push_results(report, passed)
     print("Finished and pushed." if not failed else f"Pushed. Not done: {', '.join(failed)}. Nothing else to do here.")

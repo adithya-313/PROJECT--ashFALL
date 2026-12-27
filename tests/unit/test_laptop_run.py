@@ -78,14 +78,13 @@ def test_a_failed_command_does_not_stop_the_others(monkeypatch: pytest.MonkeyPat
     async def reliable(_report: list[str]) -> None:
         """The services answer."""
 
-    monkeypatch.setattr(laptop_run, "COMMANDS", COMMANDS)
     monkeypatch.setattr(laptop_run, "run_step", lambda *_: None)
     monkeypatch.setattr(laptop_run, "describe_machine", lambda _: "")
     monkeypatch.setattr(laptop_run, "check_services", reliable)
     monkeypatch.setattr(laptop_run, "compare_model_server_addresses", reliable)
     monkeypatch.setattr(laptop_run, "run_with_attempts", run)
     report: list[str] = []
-    assert laptop_run.do_the_work(report) == ["first", "third"]
+    assert laptop_run.do_the_work(report, COMMANDS) == ["first", "third"]
     assert any("second failed" in line for line in report)
 
 
@@ -237,3 +236,20 @@ def test_a_project_to_keep_stays_on_and_is_named_in_the_report(fake_docker: _Doc
     with laptop_run.other_projects_stopped(True, ["medoRa"], report):
         assert fake_docker.changes == [("stop", "other-1")]
     assert report[0] == f"running beside the measurement: test-db, brave_hopper, {next(iter(labels))}"
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [([], list(laptop_run.COMMANDS)), (["--only", "slow decisions"], ["slow decisions"])],
+)
+def test_a_search_for_a_cause_only_runs_when_it_is_named(
+    monkeypatch: pytest.MonkeyPatch, fake_docker: _Docker, words: list[str], expected: list[str]
+) -> None:
+    ran: list[str] = []
+    monkeypatch.setattr(laptop_run.sys, "argv", ["laptop_run.py", "--stop-other-projects", *words])
+    monkeypatch.setattr(laptop_run, "check_repository", lambda: None)
+    monkeypatch.setattr(laptop_run, "git", lambda *_: "")
+    monkeypatch.setattr(laptop_run, "do_the_work", lambda _report, commands: ran.extend(commands) or list(commands))
+    monkeypatch.setattr(laptop_run, "push_results", lambda *_: None)
+    assert laptop_run.main() == 0
+    assert ran == expected
