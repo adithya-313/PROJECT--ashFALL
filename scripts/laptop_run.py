@@ -10,6 +10,7 @@ Steps
     1. Check that the branch is right, that no tracked file is changed, and that git commits under the owner's name.
     2. Stop the containers of other projects, because they take memory and processor time from the measurement. They
        are started again at the end, and nothing is deleted. Without the option the run refuses to start beside them.
+       "--keep medora" leaves one project on; its containers are then named in the report.
     3. Start the services and talk to each of them ten times.
     4. Run every command of COMMANDS, one after the other. A command that fails does not stop the others, because they
        take an hour together. When the output shows that a connection to Docker broke, the whole command is run again,
@@ -50,8 +51,12 @@ from features.day_close import TritonAccountScorer  # noqa: E402
 
 BRANCH = "feature/console-round-4-model"
 OWNER = "adithya-313"
-#: What "docker inspect" is asked for. Example of an answer: landauer|false
-PROJECT_AND_AUTO_REMOVE = '{{index .Config.Labels "com.docker.compose.project"}}|{{.HostConfig.AutoRemove}}'
+#: What "docker inspect" is asked for: the project, "true" when stopping deletes it, "true" when a test started it.
+#: Example of an answer: landauer|false|
+OWNER_FACTS = (
+    '{{index .Config.Labels "com.docker.compose.project"}}|{{.HostConfig.AutoRemove}}'
+    '|{{index .Config.Labels "org.testcontainers"}}'
+)
 #: The name Docker Compose gives this project: the folder's name in small letters.
 COMPOSE_PROJECT = REPO_ROOT.name.lower()
 CONFIGURATIONS = ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
@@ -301,40 +306,45 @@ def broke_on_a_connection(output: str) -> bool:
     return all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
 
 
-def containers_of_other_projects() -> list[str]:
+def containers_of_other_projects(keep: list[str]) -> tuple[list[str], list[str]]:
     """
-    The names of the running containers that belong to another project, without those that vanish when they stop.
+    The running containers of other projects, in two lists: the ones to stop, and the ones that stay on.
 
-    Docker Compose writes the project's name on every container it starts. A container that was started with "--rm" is
-    deleted by stopping it, so it is only mentioned here and never touched.
+    A container stays on in three cases: its name or its project contains a word of `keep` (capital letters do not
+    matter), stopping would delete it (it was started with "--rm"), or a test that may still be running started it.
+    Docker Compose writes the project's name on every container it starts.
+    Example with keep ["medora"]: medora-postgres-1 stays on, landauer-gateway is stopped.
     """
-    others = []
+    to_stop, stay_on = [], []
     for name in docker("ps", "--format", "{{.Names}}").split():
-        project, vanishes = docker("inspect", "--format", PROJECT_AND_AUTO_REMOVE, name).split("|")
+        project, vanishes, from_a_test = docker("inspect", "--format", OWNER_FACTS, name).split("|")
         if project == COMPOSE_PROJECT:
             continue
-        if vanishes == "true":
-            print(f"left running, because stopping would delete it: {name}", flush=True)
-        else:
-            others.append(name)
-    return others
+        wanted = any(word.lower() in f"{name} {project}".lower() for word in keep)
+        (stay_on if wanted or "true" in (vanishes, from_a_test) else to_stop).append(name)
+    return to_stop, stay_on
 
 
 @contextmanager
-def other_projects_stopped(allowed: bool, report: list[str]) -> Iterator[None]:
+def other_projects_stopped(allowed: bool, keep: list[str], report: list[str]) -> Iterator[None]:
     """
     Stops the containers of other projects during the measurement and starts the same ones again afterwards.
 
     Why: they share the memory and the processor of Docker with us. On 27 December 2026 they held up to 1.9 of its 3.8
     GB and up to one and a half processor cores, so no time measured beside them says anything about this project.
-    Nothing is deleted. Without `allowed` (--stop-other-projects) the run ends here and names them instead.
+    Nothing is deleted. `keep` names projects that must go on running; the report lists them, because they make the
+    measured times worse and never better. Without `allowed` (--stop-other-projects) the run ends here
+    and names them instead.
     """
-    others = containers_of_other_projects()
+    others, stay_on = containers_of_other_projects(keep)
     if others and not allowed:
         raise RunStopped(
             f"containers of other projects are running and would spoil the times: {', '.join(others)}. Start this "
-            "script with --stop-other-projects; it stops them now and starts them again at the end"
+            "script with --stop-other-projects; it stops them now and starts them again at the end. Add --keep NAME "
+            "for a project that must go on running"
         )
+    report.append(f"running beside the measurement: {', '.join(stay_on) or 'no container of another project'}")
+    print(report[-1], flush=True)
     if others:
         report.append(f"stopped during the run: {', '.join(others)}")
         print(f"{report[-1]}. If this window is closed too early: docker start {' '.join(others)}", flush=True)
@@ -446,7 +456,11 @@ def main() -> int:
         "--stop-other-projects", action="store_true",
         help="stop the containers of other projects during the run and start them again afterwards",
     )
-    may_stop = parser.parse_args().stop_other_projects
+    parser.add_argument(
+        "--keep", action="append", default=[], metavar="NAME",
+        help="a project whose containers must go on running, for example --keep medora; may be given more than once",
+    )
+    given = parser.parse_args()
     try:
         check_repository()
     except RunStopped as stopped:
@@ -456,7 +470,7 @@ def main() -> int:
     report = [f"commit {git('rev-parse', '--short', 'HEAD')} on {platform.platform()}"]
     passed: list[str] = []
     try:
-        with other_projects_stopped(may_stop, report):
+        with other_projects_stopped(given.stop_other_projects, given.keep, report):
             passed = do_the_work(report)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")

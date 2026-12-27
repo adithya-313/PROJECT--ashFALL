@@ -171,9 +171,12 @@ def test_leftovers_of_an_earlier_run_do_not_block_but_changed_code_does(
 
 
 class _Docker:
-    """Three running containers: ours, one of another project, and one that Docker deletes as soon as it stops."""
+    """Ours, one of another project, one that Docker deletes as soon as it stops, and one that a test started."""
 
-    LABELS = {"project-ashfall-redis-1": "project-ashfall|false", "other-1": "landauer|false", "test-db": "|true"}
+    LABELS = {
+        "project-ashfall-redis-1": "project-ashfall|false|", "other-1": "landauer|false|", "test-db": "|true|",
+        "brave_hopper": "|false|true",
+    }
 
     def __init__(self) -> None:
         self.changes: list[tuple[str, ...]] = []
@@ -197,7 +200,7 @@ def fake_docker(monkeypatch: pytest.MonkeyPatch) -> _Docker:
 
 def test_containers_of_other_projects_are_started_again_even_when_the_run_breaks(fake_docker: _Docker) -> None:
     """Ours stays, and so does the one that stopping would delete."""
-    with pytest.raises(RunStopped, match="broken"), laptop_run.other_projects_stopped(True, []):
+    with pytest.raises(RunStopped, match="broken"), laptop_run.other_projects_stopped(True, [], []):
         assert fake_docker.changes == [("stop", "other-1")]
         raise RunStopped("broken")
     assert fake_docker.changes == [("stop", "other-1"), ("start", "other-1")]
@@ -205,7 +208,7 @@ def test_containers_of_other_projects_are_started_again_even_when_the_run_breaks
 
 def test_without_permission_no_foreign_container_is_touched(fake_docker: _Docker) -> None:
     with pytest.raises(RunStopped, match="other-1.*--stop-other-projects"):
-        with laptop_run.other_projects_stopped(False, []):
+        with laptop_run.other_projects_stopped(False, [], []):
             pytest.fail("the run must not start")
     assert fake_docker.changes == []
 
@@ -224,3 +227,13 @@ def test_the_unfinished_load_run_is_pushed_only_when_it_failed(
     (tmp_path / unfinished).write_text("{}", encoding="utf-8")
     push_results([], passed)
     assert (unfinished in commands[0]) is pushed
+
+
+@pytest.mark.parametrize("labels", [{"db-1": "medoRa|false|"}, {"Medora-api": "|false|"}])
+def test_a_project_to_keep_stays_on_and_is_named_in_the_report(fake_docker: _Docker, labels: dict[str, str]) -> None:
+    """Its name may stand in the container or in the project, in capital or small letters."""
+    fake_docker.LABELS = fake_docker.LABELS | labels
+    report: list[str] = []
+    with laptop_run.other_projects_stopped(True, ["medoRa"], report):
+        assert fake_docker.changes == [("stop", "other-1")]
+    assert report[0] == f"running beside the measurement: test-db, brave_hopper, {next(iter(labels))}"
