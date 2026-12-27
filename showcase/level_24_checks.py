@@ -41,6 +41,8 @@ from showcase.level_23_checks import require
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = REPO_ROOT / "config" / "showcase_level_24.yaml"
 EVIDENCE_PATH = REPO_ROOT / "reports" / "showcase" / "level_24" / "laptop_evidence.json"
+#: The numbers of the last FULL run, whether they passed or not. No check reads them; they are for finding a cause.
+UNJUDGED_PATH = EVIDENCE_PATH.with_name("laptop_numbers_unjudged.json")
 RUN_COMMAND = "py -3.12 -m showcase --level 24 --part b"
 
 #: The files the evidence speaks for. When one of them changes, the plant has to be measured again.
@@ -359,6 +361,9 @@ def plant_check(check_id: str) -> Any:
             return CheckOutcome(key, document["checks"][check_id], status=PASS)
         if not _MEASURED:
             _MEASURED.update(await measure_plant())
+            # Kept before they are judged: a failed check needs its numbers more than a passed one.
+            UNJUDGED_PATH.parent.mkdir(parents=True, exist_ok=True)
+            UNJUDGED_PATH.write_bytes(orjson.dumps(_MEASURED, option=orjson.OPT_INDENT_2) + b"\n")
         key = JUDGES[check_id](_MEASURED)
         if check_id == list(JUDGES)[-1]:
             write_evidence(_MEASURED)

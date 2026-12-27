@@ -142,6 +142,8 @@ def test_every_file_that_the_load_run_writes_is_pushed() -> None:
     written.add(level_24_checks.EVIDENCE_PATH.relative_to(laptop_run.REPO_ROOT).as_posix())
     pushed = {file for _, files in laptop_run.COMMANDS.values() for file in files}
     assert written <= pushed
+    unjudged = level_24_checks.UNJUDGED_PATH.relative_to(laptop_run.REPO_ROOT).as_posix()
+    assert laptop_run.UNFINISHED["Level 24 part b"] == unjudged
 
 
 @pytest.mark.parametrize(("changed", "refused"), [("result.json", False), ("code.py", True)])

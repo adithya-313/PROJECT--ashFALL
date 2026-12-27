@@ -57,10 +57,6 @@ COMPOSE_PROJECT = REPO_ROOT.name.lower()
 CONFIGURATIONS = ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
 #: name of a command: (what Python runs, the files it writes and that are pushed when it passed)
 COMMANDS: dict[str, tuple[list[str], list[str]]] = {
-    "Level 23 part c": (
-        ["-m", "showcase", "--level", "23", "--part", "c"],
-        ["reports/showcase/level_23/part_c/evidence.json"],
-    ),
     "load in three configurations": (
         ["-m", "benchmarks.load_run"],
         ["reports/loadtest/level_24b_load.json",
@@ -73,14 +69,6 @@ COMMANDS: dict[str, tuple[list[str], list[str]]] = {
     "Level 24 part u": (
         ["-m", "showcase", "--level", "24", "--part", "u"],
         ["reports/showcase/level_24/part_u/evidence.json"],
-    ),
-    "Level 20 part u": (
-        ["-m", "showcase", "--level", "20", "--part", "u"],
-        ["reports/showcase/level_20/part_u/laptop_evidence.json"],
-    ),
-    "Level 21 part u": (
-        ["-m", "showcase", "--level", "21", "--part", "u"],
-        ["reports/showcase/level_21/part_u/laptop_evidence.json"],
     ),
 }
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
@@ -112,8 +100,11 @@ BROKEN_CONNECTION_NAMES = (
     "ConnectionResetError", "ConnectionDoesNotExistError", "KafkaConnectionError", "HTTPConnectionClosed",
     "redis.exceptions.TimeoutError", "redis.exceptions.ConnectionError",
 )
-#: Written by the load run while it works. Pushed only when that run failed, because then it holds the reason.
-UNFINISHED = {"load in three configurations": "reports/loadtest/level_24b_load_unfinished.json"}
+#: Numbers these commands save while they work. Pushed only when the command failed, because then they hold the reason.
+UNFINISHED = {
+    "load in three configurations": "reports/loadtest/level_24b_load_unfinished.json",
+    "Level 24 part b": "reports/showcase/level_24/laptop_numbers_unjudged.json",
+}
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
 
 Probe = Callable[[str], Awaitable[None]]

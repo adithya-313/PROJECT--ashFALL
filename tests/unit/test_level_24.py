@@ -106,6 +106,26 @@ def test_a_failed_run_does_not_replace_the_evidence(monkeypatch: pytest.MonkeyPa
     assert not c.EVIDENCE_PATH.exists()
 
 
+@pytest.mark.anyio
+async def test_the_numbers_of_a_failed_run_are_kept_apart(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Without them the reason of a failure on the laptop could only be guessed. They are never taken for evidence."""
+    slow = copy.deepcopy(HEALTHY)
+    slow["24-1"]["steps_per_second"]["8"]["p99_ms"] = 104.8
+
+    async def measured() -> dict[str, Any]:
+        return slow
+
+    monkeypatch.setattr(c, "measure_plant", measured)
+    monkeypatch.setattr(c, "is_quick", lambda: False)
+    monkeypatch.setattr(c, "_MEASURED", {})
+    monkeypatch.setattr(c, "EVIDENCE_PATH", tmp_path / "evidence.json")
+    monkeypatch.setattr(c, "UNJUDGED_PATH", tmp_path / "unjudged.json")
+    with pytest.raises(Exception, match="104.8 ms"):
+        await c.plant_check("24-1")(None)
+    assert orjson.loads(c.UNJUDGED_PATH.read_bytes()) == slow
+    assert not c.EVIDENCE_PATH.exists()
+
+
 @pytest.fixture
 def report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     """A complete load report whose charts lie in a folder of the test."""
