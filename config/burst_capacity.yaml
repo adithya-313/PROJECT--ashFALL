@@ -2,8 +2,8 @@
 # Purpose: What benchmarks/burst_capacity.py tries on the author's laptop (Level 24a, task 1).
 #
 # A burst is a number of payments that ask for a decision in the same moment. Each entry under "settings" is one way
-# to run the API. The first one is how it runs today; every other one changes as little as possible, so that a
-# difference has one cause.
+# to run the API. "today" is how it ran when this was measured, on 27 December 2026; every other one changes as little as
+# possible, so that a difference has one cause. The result decided for three workers (infra/docker/gunicorn_conf.py).
 burst_sizes:
   value: [8, 16, 32, 64]
   label: policy

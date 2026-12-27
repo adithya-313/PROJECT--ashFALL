@@ -23,8 +23,11 @@ wsgi_app = "api.main:app"
 worker_class = "uvicorn.workers.UvicornWorker"
 
 # Number of worker processes. Each worker is a separate OS process.
-# Read from the environment so it can be tuned without rebuilding.
-workers = int(os.environ.get("WORKER_COUNT", "2"))
+# Why 3: of 160 decisions that came in bursts of 16, the model could make 115 in time with 3 workers, and between 31 and
+# 64 with 2, whatever the sizes of the connection pools were. 3 workers used 477 MiB, 2 used 331 to 406, 4 used 593 for
+# no clear gain at small bursts (reports/loadtest/level_24a_burst_capacity.json, author's laptop, 27 December 2026).
+# To change this: WORKER_COUNT in docker-compose.yml (service api), which wins over .env.
+workers = int(os.environ.get("WORKER_COUNT", "3"))
 
 # Number of simultaneous connections per worker.
 worker_connections = 1000
