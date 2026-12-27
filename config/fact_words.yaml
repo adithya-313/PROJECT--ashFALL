@@ -1,0 +1,75 @@
+# =====================================================================
+# WORDS FOR FACTS: how each fact of the account model is called in a text
+# =====================================================================
+#
+# What this file is
+#   The copilot names the facts that raised a score. Their names in the
+#   code, such as distinct_payers_24h, say nothing to a reviewer. Here each
+#   gets its words, and the kind of value it holds.
+#
+# How they are used
+#   "<words> was <value>", for example "the number of different payers in
+#   the last 24 hours was 18". A flag reads "<words> was found" or "was not
+#   found". A value that was not known reads "<words> was not known".
+#
+# Who reads it
+#   decisions/copilot_facts.py. The exact definitions are in
+#   data/schemas/feature_set_m1.yaml; when one changes there, change the
+#   words here too.
+#
+# The kinds are the ones of llm/facts.py (WRITERS).
+# =====================================================================
+
+facts:
+  distinct_payers_1h: {kind: count, words: "the number of different payers in the last hour"}
+  distinct_payers_24h: {kind: count, words: "the number of different payers in the last 24 hours"}
+  distinct_payers_7d: {kind: count, words: "the number of different payers in the last 7 days"}
+  first_time_payer_share_24h: {kind: ratio, words: "the share of payers in the last 24 hours who had never paid this account before"}
+  small_credit_count_24h: {kind: count, words: "the number of small incoming payments in the last 24 hours"}
+  small_credit_count_7d: {kind: count, words: "the number of small incoming payments in the last 7 days"}
+  largest_credit_paise_24h: {kind: paise, words: "the largest single incoming payment in the last 24 hours"}
+  below_threshold_credit_count_7d: {kind: count, words: "the number of incoming payments just below a reporting limit in the last 7 days"}
+  pass_through_ratio_24h: {kind: ratio, words: "the money sent out, compared with the money that came in, in the last 24 hours"}
+  pass_through_ratio_7d: {kind: ratio, words: "the money sent out, compared with the money that came in, in the last 7 days"}
+  median_credit_to_debit_seconds_7d: {kind: seconds, words: "the usual time between money coming in and going out in the last 7 days"}
+  top_receiver_share_7d: {kind: ratio, words: "the share of the outgoing money that went to the largest single receiver in the last 7 days"}
+  other_bank_outflow_share_7d: {kind: ratio, words: "the share of the outgoing money that went to other banks in the last 7 days"}
+  outflow_to_person_paise_7d: {kind: paise, words: "the money sent to persons in the last 7 days"}
+  outflow_to_merchant_paise_7d: {kind: paise, words: "the money sent to shops in the last 7 days"}
+  cash_atm_paise_7d: {kind: paise, words: "the cash taken out at machines in the last 7 days"}
+  cash_branch_paise_7d: {kind: paise, words: "the cash taken out at a branch in the last 7 days"}
+  current_balance_paise: {kind: paise, words: "the balance after the newest movement of money"}
+  min_balance_paise_7d: {kind: paise, words: "the lowest balance in the last 7 days"}
+  near_zero_cycles_7d: {kind: count, words: "the number of times the account was emptied after money came in, in the last 7 days"}
+  salary_like_payer_count: {kind: count, words: "the number of payers that look like an employer"}
+  recurring_merchant_payee_count: {kind: count, words: "the number of shops paid again and again"}
+  regular_transfer_payee_count: {kind: count, words: "the number of persons paid regularly"}
+  routine_life_present: {kind: flag, words: "an ordinary pattern of salary, regular shops or regular transfers"}
+  history_days_available: {kind: days, words: "the time this bank has known activity of the account"}
+  account_age_days: {kind: days, words: "the age of the account"}
+  dormancy_days_before_recent_activity: {kind: days, words: "the quiet time before the recent activity began"}
+  volume_vs_own_history_ratio: {kind: ratio, words: "the movement of money in the last 7 days, compared with the account's own usual day"}
+  days_since_device_change: {kind: days, words: "the time since the phone or the SIM card was changed"}
+  accounts_on_same_device: {kind: count, words: "the number of customer accounts used on the same phone"}
+  device_hardware_changed: {kind: flag, words: "a change of the phone in the last 7 days"}
+  sim_swapped: {kind: flag, words: "a change of the SIM card in the last 7 days"}
+  app_reinstalled_same_phone: {kind: flag, words: "a new installation of the app on the same phone in the last 7 days"}
+  new_device_r5: {kind: flag, words: "a sign of a new phone or a new SIM card in the last 7 days"}
+  distinct_fingerprints_lifetime: {kind: count, words: "the number of different phones ever used with the account"}
+  machine_regular_timing_score: {kind: number, words: "the measure of how evenly the payments are spaced, as a machine would do it"}
+  distinct_same_bank_payer_regions_7d: {kind: count, words: "the number of home regions of the payers from this bank in the last 7 days"}
+  unknown_region_payer_count_7d: {kind: count, words: "the number of payments from payers of other banks, whose region is not known, in the last 7 days"}
+  local_cluster_density: {kind: number, words: "the measure of how closely the account's partners also pay each other"}
+  hops_to_complained_account: {kind: count, words: "the number of steps, along payments, to an account with a fraud complaint"}
+  registry_match_count: {kind: count, words: "the number of the account's identifiers that are on the national registry"}
+  registry_match_age_days: {kind: days, words: "the time since an identifier of the account first appeared on the national registry"}
+
+# What the system did, for every action of config/decision_costs.yaml that can open a case.
+actions:
+  pre_payment_warning: "a warning shown before a payment"
+  short_payment_delay: "a short delay of payments"
+  hold_reported_amount: "a hold on the reported amount"
+  lien_on_disputed_amount: "a hold on the disputed amount"
+  suspend_digital_services: "a stop of the account's digital services"
+  temporary_debit_hold_rbi_draft: "a temporary stop of outgoing payments"
+  full_account_freeze: "a full freeze of the account"
