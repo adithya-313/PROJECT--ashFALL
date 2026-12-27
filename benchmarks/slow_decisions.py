@@ -56,8 +56,9 @@ from core.decision_spans import OUTER_STAGE_NAMES, STAGE_NAMES
 
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_slow_decisions.json"
 TEMPO_URL = "http://127.0.0.1:3200"
-#: What the API needs to write the parts down. The address is Tempo's name inside Docker.
-TRACING = {"DECISION_STAGE_SPANS_ENABLED": "true", "OTLP_ENDPOINT": "http://tempo:4318/v1/traces"}
+#: Where the API sends the parts it wrote down: Tempo's name inside Docker. The live stack itself switches the writing
+#: down on (_write_override in showcase/level_19_live.py), so it is not here: Docker refuses a setting given twice.
+TRACING = {"OTLP_ENDPOINT": "http://tempo:4318/v1/traces"}
 #: The configuration with everything on comes first and last. When only the first one is slow, the cause is the start
 #: of the plant and not the parts that are on.
 ORDER = (

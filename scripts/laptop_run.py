@@ -320,7 +320,8 @@ def containers_of_other_projects(keep: list[str]) -> tuple[list[str], list[str]]
     Docker Compose writes the project's name on every container it starts.
     Example with keep ["medora"]: medora-postgres-1 stays on, landauer-gateway is stopped.
     """
-    to_stop, stay_on = [], []
+    to_stop: list[str] = []
+    stay_on: list[str] = []
     for name in docker("ps", "--format", "{{.Names}}").split():
         project, vanishes, from_a_test = docker("inspect", "--format", OWNER_FACTS, name).split("|")
         if project == COMPOSE_PROJECT:
