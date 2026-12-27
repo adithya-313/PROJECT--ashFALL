@@ -37,7 +37,7 @@ showcase/                 one command per level that proves the level works
 ui/                       the console in the browser: Engine screens and Testbed screens
 ```
 
-Other folders: `core/` shared settings and checks, `migrations/` numbered database changes, `models/` and `serving/`
+Other folders: `llm/` the only way to use the language model (Levels 25 and 27), `core/` shared settings and checks, `migrations/` numbered database changes, `models/` and `serving/`
 model files, `config/` every number and setting, `benchmarks/` timing runs, `scripts/` command-line tools.
 
 ## 2. Where to find what

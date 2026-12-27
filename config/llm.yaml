@@ -1,0 +1,53 @@
+# =====================================================================
+# LLM: the local language model and how its answers are limited
+# =====================================================================
+#
+# What this file is
+#   The settings of the shared LLM layer. The analyst copilot (Level 25)
+#   and the investigation agent (Level 27) both use them.
+#
+# Who reads it
+#   llm/settings.py (load_llm_settings).
+#
+# To change the model
+#   Change model.value here, and the model that the LLM server loads. The
+#   server refuses a request that names another model than its own.
+#
+# Checked by: python -m core.config_validator config/llm.yaml
+# =====================================================================
+
+model:
+  label: policy
+  value: Qwen/Qwen2.5-1.5B-Instruct-AWQ
+  reason: "A 4-bit instruct model of 1.5 billion parameters under Apache-2.0, the upper end of the size the level allows. It is a first choice: neither its memory use nor its answers have been measured yet."
+  derived_from: "Level 25 task 1; https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-AWQ"
+
+request_timeout_seconds:
+  label: policy
+  value: 30
+  reason: "After this time the explanation counts as unavailable. Nobody's payment waits for it, so it may be far longer than a decision, but a reader of the case page should not wait longer."
+  derived_from: "first choice, to be compared with the measured time per explanation"
+
+max_answer_tokens:
+  label: policy
+  value: 400
+  reason: "The longest answer the model may write, in tokens (pieces of words). An answer that is cut off here is refused, never shown."
+  derived_from: "first choice: max_sentences sentences of up to about 60 tokens fit"
+
+max_sentences:
+  label: policy
+  value: 6
+  reason: "A reviewer has to be able to read the explanation at a glance."
+  derived_from: "first choice, to be reviewed with the 20 explanations read by hand"
+
+trace_queue_size:
+  label: policy
+  value: 200
+  reason: "Records of model calls that may wait to be sent. When the tracing server is down the queue fills up, further records are counted and thrown away, and the memory used stays the same."
+  derived_from: "one record for each of the 200 explanations of the evaluation"
+
+trace_send_timeout_seconds:
+  label: policy
+  value: 5
+  reason: "How long one attempt to send records may take. It runs beside the explanations, never before them."
+  derived_from: "first choice; it cannot slow an explanation down"
