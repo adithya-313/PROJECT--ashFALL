@@ -142,3 +142,27 @@ def test_every_file_that_the_load_run_writes_is_pushed() -> None:
     written.add(level_24_checks.EVIDENCE_PATH.relative_to(laptop_run.REPO_ROOT).as_posix())
     pushed = {file for _, files in laptop_run.COMMANDS.values() for file in files}
     assert written <= pushed
+
+
+@pytest.mark.parametrize(("changed", "refused"), [("result.json", False), ("code.py", True)])
+def test_leftovers_of_an_earlier_run_do_not_block_but_changed_code_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, refused: bool
+) -> None:
+    """A real repository, because the question is what git itself answers."""
+    monkeypatch.setattr(laptop_run, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(laptop_run, "BRANCH", "work")
+    monkeypatch.setattr(laptop_run, "COMMANDS", {"only": (["-m", "a"], ["result.json"])})
+    laptop_run.git("init", "-b", "work")
+    laptop_run.git("config", "user.name", laptop_run.OWNER)
+    laptop_run.git("config", "user.email", "owner@example.org")
+    for name in ("result.json", "code.py"):
+        (tmp_path / name).write_text("old", encoding="utf-8")
+    laptop_run.git("add", ".")
+    laptop_run.git("commit", "-m", "first")
+    (tmp_path / changed).write_text("new", encoding="utf-8")
+
+    if refused:
+        with pytest.raises(RunStopped, match="code.py"):
+            laptop_run.check_repository()
+    else:
+        laptop_run.check_repository()

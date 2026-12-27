@@ -49,6 +49,14 @@ OWNER = "adithya-313"
 CONFIGURATIONS = ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
 #: name of a command: (what Python runs, the files it writes and that are pushed when it passed)
 COMMANDS: dict[str, tuple[list[str], list[str]]] = {
+    "Level 23 part c": (
+        ["-m", "showcase", "--level", "23", "--part", "c"],
+        ["reports/showcase/level_23/part_c/evidence.json"],
+    ),
+    "Level 23 part d": (
+        ["-m", "showcase", "--level", "23", "--part", "d"],
+        ["reports/showcase/level_23/part_d/evidence.json"],
+    ),
     "burst capacity": (
         ["-m", "benchmarks.burst_capacity"],
         ["reports/loadtest/level_24a_burst_capacity.json"],
@@ -149,8 +157,10 @@ def check_repository() -> None:
     """Refuses to start on another branch, with changed files, or when commits would carry another name."""
     if git("branch", "--show-current") != BRANCH:
         raise RunStopped(f"the branch must be {BRANCH}")
-    # Untracked files, such as .design/, do not matter: only the files named below are ever committed.
-    changed = git("status", "--porcelain", "--untracked-files=no")
+    # Untracked files, such as .design/, do not matter: only the files named in COMMANDS are ever committed. Those files
+    # may be changed, because an earlier run that failed later on leaves them behind, and this run writes them again.
+    results = [f":(exclude){file}" for _, files in COMMANDS.values() for file in files]
+    changed = git("status", "--porcelain", "--untracked-files=no", "--", ".", *results)
     if changed:
         raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")
     if git("config", "user.name") != OWNER:
