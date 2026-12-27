@@ -4,23 +4,26 @@
 Some results need the laptop: its Docker, its model files, its speed. This script does that work in one go, so nobody
 has to copy commands or error texts by hand:
 
-    py -3.12 scripts/laptop_run.py
+    py -3.12 scripts/laptop_run.py --stop-other-projects
 
 Steps
     1. Check that the branch is right, that no tracked file is changed, and that git commits under the owner's name.
-    2. Start the services and talk to each of them ten times.
-    3. Run every command of COMMANDS, one after the other. A command that fails does not stop the others, because they
+    2. Stop the containers of other projects, because they take memory and processor time from the measurement. They
+       are started again at the end, and nothing is deleted. Without the option the run refuses to start beside them.
+    3. Start the services and talk to each of them ten times.
+    4. Run every command of COMMANDS, one after the other. A command that fails does not stop the others, because they
        take an hour together. When the output shows that a connection to Docker broke, the whole command is run again,
        up to ATTEMPTS times. Every attempt is written into the report. A wrong result is never tried again.
-    4. Commit and push the results of the commands that passed, and the report. The files of a failed command stay on
+    5. Commit and push the results of the commands that passed, and the report. The files of a failed command stay on
        this computer, so half a result is never pushed.
 
-The report (REPORT_PATH) holds the answers of step 2, the outcome of every command and the last lines of the failed.
+The report (REPORT_PATH) holds the answers of step 3, the outcome of every command and the last lines of the failed.
 Passwords, keys and secrets of the .env files are replaced by "***" first, because the report is pushed.
 
 To use it for another task: change BRANCH and COMMANDS.
 """
 
+import argparse
 import asyncio
 import os
 import platform
@@ -28,7 +31,8 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -46,20 +50,16 @@ from features.day_close import TritonAccountScorer  # noqa: E402
 
 BRANCH = "feature/console-round-4-model"
 OWNER = "adithya-313"
+#: What "docker inspect" is asked for. Example of an answer: landauer|false
+PROJECT_AND_AUTO_REMOVE = '{{index .Config.Labels "com.docker.compose.project"}}|{{.HostConfig.AutoRemove}}'
+#: The name Docker Compose gives this project: the folder's name in small letters.
+COMPOSE_PROJECT = REPO_ROOT.name.lower()
 CONFIGURATIONS = ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
 #: name of a command: (what Python runs, the files it writes and that are pushed when it passed)
 COMMANDS: dict[str, tuple[list[str], list[str]]] = {
     "Level 23 part c": (
         ["-m", "showcase", "--level", "23", "--part", "c"],
         ["reports/showcase/level_23/part_c/evidence.json"],
-    ),
-    "Level 23 part d": (
-        ["-m", "showcase", "--level", "23", "--part", "d"],
-        ["reports/showcase/level_23/part_d/evidence.json"],
-    ),
-    "burst capacity": (
-        ["-m", "benchmarks.burst_capacity"],
-        ["reports/loadtest/level_24a_burst_capacity.json"],
     ),
     "load in three configurations": (
         ["-m", "benchmarks.load_run"],
@@ -103,6 +103,8 @@ CONNECTION_ERRORS = (
     "Error: ConnectionResetError",
     "Error: ConnectionDoesNotExistError",
     "Error: KafkaConnectionError",
+    # Redpanda answered, but the new topic was not ready yet: the usual follow-up of a broken connection.
+    "Error: UnknownTopicOrPartitionError",
     "Error: ConnectionError",
     "not reachable (TimeoutError)",
 )
@@ -110,6 +112,8 @@ BROKEN_CONNECTION_NAMES = (
     "ConnectionResetError", "ConnectionDoesNotExistError", "KafkaConnectionError", "HTTPConnectionClosed",
     "redis.exceptions.TimeoutError", "redis.exceptions.ConnectionError",
 )
+#: Written by the load run while it works. Pushed only when that run failed, because then it holds the reason.
+UNFINISHED = {"load in three configurations": "reports/loadtest/level_24b_load_unfinished.json"}
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
 
 Probe = Callable[[str], Awaitable[None]]
@@ -150,6 +154,14 @@ def git(*arguments: str) -> str:
     done = subprocess.run(["git", *arguments], capture_output=True, text=True, cwd=REPO_ROOT)
     if done.returncode != 0:
         raise RunStopped(f"git {arguments[0]} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def docker(*arguments: str) -> str:
+    """Runs one docker command and returns what it printed. A failure stops the run with docker's own words."""
+    done = subprocess.run(["docker", *arguments], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        raise RunStopped(f"docker {arguments[0]} failed: {done.stderr.strip()}")
     return done.stdout.strip()
 
 
@@ -298,6 +310,57 @@ def broke_on_a_connection(output: str) -> bool:
     return all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
 
 
+def containers_of_other_projects() -> list[str]:
+    """
+    The names of the running containers that belong to another project, without those that vanish when they stop.
+
+    Docker Compose writes the project's name on every container it starts. A container that was started with "--rm" is
+    deleted by stopping it, so it is only mentioned here and never touched.
+    """
+    others = []
+    for name in docker("ps", "--format", "{{.Names}}").split():
+        project, vanishes = docker("inspect", "--format", PROJECT_AND_AUTO_REMOVE, name).split("|")
+        if project == COMPOSE_PROJECT:
+            continue
+        if vanishes == "true":
+            print(f"left running, because stopping would delete it: {name}", flush=True)
+        else:
+            others.append(name)
+    return others
+
+
+@contextmanager
+def other_projects_stopped(allowed: bool, report: list[str]) -> Iterator[None]:
+    """
+    Stops the containers of other projects during the measurement and starts the same ones again afterwards.
+
+    Why: they share the memory and the processor of Docker with us. On 27 December 2026 they held up to 1.9 of its 3.8
+    GB and up to one and a half processor cores, so no time measured beside them says anything about this project.
+    Nothing is deleted. Without `allowed` (--stop-other-projects) the run ends here and names them instead.
+    """
+    others = containers_of_other_projects()
+    if others and not allowed:
+        raise RunStopped(
+            f"containers of other projects are running and would spoil the times: {', '.join(others)}. Start this "
+            "script with --stop-other-projects; it stops them now and starts them again at the end"
+        )
+    if others:
+        report.append(f"stopped during the run: {', '.join(others)}")
+        print(f"{report[-1]}. If this window is closed too early: docker start {' '.join(others)}", flush=True)
+        docker("stop", *others)
+    try:
+        yield
+    finally:
+        if others:
+            # A container that does not start again must not cost the results, which are pushed after this.
+            try:
+                docker("start", *others)
+                report.append("started again: " + ", ".join(others))
+            except RunStopped as stopped:
+                report.append(f"{stopped}. To start them by hand: docker start {' '.join(others)}")
+                print(report[-1], flush=True)
+
+
 def describe_machine(environment: dict[str, str]) -> str:
     """The free memory of Windows and the memory of every container, because a full computer drops connections too."""
     commands = [["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}} {{.CPUPerc}}"]]
@@ -346,7 +409,7 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
 
 def do_the_work(report: list[str]) -> list[str]:
     """
-    Steps 2 and 3 of the description at the top. Returns the names of the commands that passed.
+    Steps 3 and 4 of the description at the top. Returns the names of the commands that passed.
     Raises RunStopped when the services are not reliable, because then no command can say anything.
     """
     environment = {**os.environ, "PYTHONUTF8": "1", "TEST_DATABASE_URL": database_url_on("127.0.0.1")}
@@ -375,6 +438,7 @@ def push_results(report: list[str], passed: list[str]) -> None:
     text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
     REPORT_PATH.write_text(text, encoding="utf-8")
     results = [file for name in passed for file in COMMANDS[name][1]]
+    results += [file for name, file in UNFINISHED.items() if name not in passed and (REPO_ROOT / file).exists()]
     # "-f": reports/showcase is in .gitignore, because most files there change with every run. Evidence does not.
     git("add", "-f", str(REPORT_PATH.relative_to(REPO_ROOT)), *results)
     message = (
@@ -386,6 +450,12 @@ def push_results(report: list[str], passed: list[str]) -> None:
 
 def main() -> int:
     """Returns 0 when everything ran and was pushed, otherwise 1."""
+    parser = argparse.ArgumentParser(description="Everything of this branch that needs the author's laptop")
+    parser.add_argument(
+        "--stop-other-projects", action="store_true",
+        help="stop the containers of other projects during the run and start them again afterwards",
+    )
+    may_stop = parser.parse_args().stop_other_projects
     try:
         check_repository()
     except RunStopped as stopped:
@@ -395,7 +465,8 @@ def main() -> int:
     report = [f"commit {git('rev-parse', '--short', 'HEAD')} on {platform.platform()}"]
     passed: list[str] = []
     try:
-        passed = do_the_work(report)
+        with other_projects_stopped(may_stop, report):
+            passed = do_the_work(report)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")
     failed = [name for name in COMMANDS if name not in passed]
