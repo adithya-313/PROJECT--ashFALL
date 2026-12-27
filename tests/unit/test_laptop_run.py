@@ -253,3 +253,24 @@ def test_a_search_for_a_cause_only_runs_when_it_is_named(
     monkeypatch.setattr(laptop_run, "push_results", lambda *_: None)
     assert laptop_run.main() == 0
     assert ran == expected
+
+
+def test_a_failed_speed_check_is_searched_for_its_cause_at_once(
+    monkeypatch: pytest.MonkeyPatch, fake_docker: _Docker
+) -> None:
+    """The run still counts as failed: finding a cause is not passing."""
+    ran: list[str] = []
+    pushed: list[list[str]] = []
+
+    def work(_report: list[str], commands: dict[str, Any]) -> list[str]:
+        ran.extend(commands)
+        return [name for name in commands if name != laptop_run.SPEED_CHECK]
+
+    monkeypatch.setattr(laptop_run.sys, "argv", ["laptop_run.py", "--stop-other-projects"])
+    monkeypatch.setattr(laptop_run, "check_repository", lambda: None)
+    monkeypatch.setattr(laptop_run, "git", lambda *_: "")
+    monkeypatch.setattr(laptop_run, "do_the_work", work)
+    monkeypatch.setattr(laptop_run, "push_results", lambda _report, passed: pushed.append(passed))
+    assert laptop_run.main() == 1
+    assert ran == [*laptop_run.COMMANDS, "slow decisions"]
+    assert "slow decisions" in pushed[0] and laptop_run.SPEED_CHECK not in pushed[0]

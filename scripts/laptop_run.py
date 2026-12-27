@@ -76,7 +76,9 @@ COMMANDS: dict[str, tuple[list[str], list[str]]] = {
         ["reports/showcase/level_24/part_u/evidence.json"],
     ),
 }
-#: Searches for a cause. They prove nothing, so they only run when --only names them.
+#: The command that judges the speed of single decisions.
+SPEED_CHECK = "Level 24 part b"
+#: Searches for a cause. They prove nothing, so they only run when --only names them or when SPEED_CHECK failed.
 SEARCHES: dict[str, tuple[list[str], list[str]]] = {
     "slow decisions": (["-m", "benchmarks.slow_decisions"], ["reports/loadtest/level_24b_slow_decisions.json"]),
 }
@@ -483,6 +485,9 @@ def main() -> int:
     try:
         with other_projects_stopped(given.stop_other_projects, given.keep, report):
             passed = do_the_work(report, commands)
+            # A speed check that failed is searched for its cause at once, so nobody has to start a second run for it.
+            if SPEED_CHECK in commands and SPEED_CHECK not in passed:
+                passed += do_the_work(report, SEARCHES)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")
     failed = [name for name in commands if name not in passed]
