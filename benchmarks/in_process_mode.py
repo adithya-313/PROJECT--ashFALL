@@ -36,8 +36,10 @@ import os
 import statistics
 import time
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -52,6 +54,7 @@ from api.v1 import bank_service
 from api.v1.bank_clients import SignedHttpBankClient
 from api.v1.bank_service import InProcessBankClient
 from core.config import config
+from core.config_validator import load_yaml
 from core.event_clock import WallClock
 from decisions.payment_calibration import load_payment_calibrator
 from decisions.payment_scorer import PaymentScorer, load_payment_serving_settings
@@ -65,6 +68,7 @@ WAYS = ("over_http", "in_process", "in_process_without_isolation")
 
 #: The last line of the output starts with this, so that the caller finds it among the log lines.
 RESULT_MARK = "IN_PROCESS_RESULT "
+LOAD_TEST_PATH = Path(__file__).resolve().parent.parent / "config" / "load_test.yaml"
 
 #: Sends one payment, given its number.
 SendPayment = Callable[[int], Awaitable[None]]
@@ -101,16 +105,47 @@ def _payment(run_id: str, number: int) -> tuple[bytes, bytes, bytes]:
     )
 
 
-def _sender(client: Any, run_id: str) -> SendPayment:
-    """A function that sends one whole payment through this client. Both clients raise when a request is refused."""
+@dataclass
+class Answers:
+    """Who decided the payments of one way: by_model counts the model, by_rules counts each reason the rules had."""
+
+    by_model: int = 0
+    by_rules: Counter[str] = field(default_factory=Counter)
+
+
+def judge_answers(answers: dict[str, Answers], share: float) -> dict[str, dict[str, int]]:
+    """
+    Returns the answers by rules per way, and raises RuntimeError when the model made too few decisions of one way.
+
+    The rules need no model and answer faster, so a way with many of them would look better than it is. A single one
+    among hundreds changes no median: over HTTP the registry misses its time limit now and then. So the same share
+    counts as in the load test (judgement.model_share_min in config/load_test.yaml).
+    Example with a share of 0.99: 2 of 500 by rules are listed; 10 of 500 stop the comparison.
+    """
+    for way, given in answers.items():
+        total = given.by_model + given.by_rules.total()
+        if given.by_model < share * total:
+            raise RuntimeError(
+                f"{way}: the model made only {given.by_model} of {total} decisions; the rules' reasons: "
+                f"{dict(given.by_rules)}"
+            )
+    return {way: dict(given.by_rules) for way, given in answers.items()}
+
+
+def _sender(client: Any, run_id: str, answers: Answers) -> SendPayment:
+    """
+    A function that sends one whole payment through this client and notes in `answers` who decided it.
+    Both clients raise when a request is refused.
+    """
 
     async def send(number: int) -> None:
         decision, debit, credit = _payment(run_id, number)
         answer = await client.post("/v1/decisions", decision, uuid.uuid4().hex)
-        # The rules need no model and answer faster. A comparison with them on one side would be worth nothing.
         body = answer.body if isinstance(answer.body, dict) else orjson.loads(answer.body)
-        if body["decision_path"] != "model":
-            raise RuntimeError(f"this decision was not made by the model but by {body['decision_path']}: {body}")
+        if body["decision_path"] == "model":
+            answers.by_model += 1
+        else:
+            answers.by_rules[body["fallback_reason"]] += 1
         for side in (debit, credit):
             await client.post("/v1/transactions", side, uuid.uuid4().hex)
 
@@ -171,27 +206,32 @@ def summarise(seconds: dict[str, list[float]], per_block: int) -> dict[str, Any]
 
 async def run(run_id: str, api_url: str, blocks: int, per_block: int, pace: int, pace_seconds: int) -> dict[str, Any]:
     """Builds the clients, warms them up and measures."""
-    settings = load_payment_serving_settings()
+    # The file names the address for programs on the laptop itself (localhost:8003). In this container localhost is
+    # the container, so the address comes from TRITON_HTTP_URL, exactly as api/v1/decision_scoring.py does it.
+    if config.triton_http_url is None:
+        raise RuntimeError("TRITON_HTTP_URL is not set, so this container does not know where the model server is")
+    settings = replace(load_payment_serving_settings(), triton_http_url=config.triton_http_url)
     scorer = PaymentScorer(settings, enforce_latency_limits=False)
     pool = await asyncpg.create_pool(dsn=config.database_url, min_size=1, max_size=2)
     redis_client = redis.Redis.from_url(config.redis_url)
-    in_process = _sender(
-        InProcessBankClient(
-            pool, BANK, WallClock(), redis_client=redis_client, screener=FakeRegistryScreener(),
-            payment_scorer=scorer, decision_feature_logging=True,
-            payment_calibrator=load_payment_calibrator(Path(settings.calibrator_path), settings.calibrator_sha256),
-        ),
-        run_id,
+    answers = {name: Answers() for name in WAYS}
+    in_process_client = InProcessBankClient(
+        pool, BANK, WallClock(), redis_client=redis_client, screener=FakeRegistryScreener(),
+        payment_scorer=scorer, decision_feature_logging=True,
+        payment_calibrator=load_payment_calibrator(Path(settings.calibrator_path), settings.calibrator_sha256),
     )
+    in_process = _sender(in_process_client, run_id, answers[WAYS[1]])
+    not_isolated = _sender(in_process_client, run_id, answers[WAYS[2]])
 
     async def without_isolation(number: int) -> None:
         """One payment while the bank code opens owner transactions. The patch ends with the payment."""
         with patch.object(bank_service, "bank_scoped_transaction", owner_transaction):
-            await in_process(number)
+            await not_isolated(number)
 
     try:
         async with httpx.AsyncClient(base_url=api_url, timeout=30) as http:
-            over_http = _sender(SignedHttpBankClient(http, BANK, os.environ["LOAD_API_KEY"], WallClock()), run_id)
+            http_client = SignedHttpBankClient(http, BANK, os.environ["LOAD_API_KEY"], WallClock())
+            over_http = _sender(http_client, run_id, answers[WAYS[0]])
             ways = dict(zip(WAYS, (over_http, in_process, without_isolation)))
             # One block that is not counted: connections are opened and the model is asked for the first time.
             await measure_ways(ways, 1, per_block)
@@ -199,6 +239,8 @@ async def run(run_id: str, api_url: str, blocks: int, per_block: int, pace: int,
             result["at_the_pace_of_the_festival"] = {
                 "payments_per_second": pace, **await keep_pace(in_process, pace, pace_seconds)
             }
+            share = float(load_yaml(LOAD_TEST_PATH)["judgement"]["model_share_min"]["value"])
+            result["decided_by_rules"] = judge_answers(answers, share)
     finally:
         await scorer.close()
         await pool.close()

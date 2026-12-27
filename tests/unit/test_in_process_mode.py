@@ -1,13 +1,14 @@
 # File: tests/unit/test_in_process_mode.py
 # Purpose: The comparison of the ways to send a payment is fair, and its sums are right.
 
+from collections import Counter
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from benchmarks import in_process_mode
-from benchmarks.in_process_mode import keep_pace, measure_ways, summarise
+from benchmarks.in_process_mode import Answers, judge_answers, keep_pace, measure_ways, summarise
 
 
 def test_the_sums_of_the_example_in_the_explanation() -> None:
@@ -76,5 +77,34 @@ async def test_a_decision_by_the_rules_stops_the_comparison() -> None:
         async def post(self, *_: Any) -> Any:
             return SimpleNamespace(body={"decision_path": "rules", "fallback_reason": "timeout"})
 
-    with pytest.raises(RuntimeError, match="not made by the model"):
-        await in_process_mode._sender(Client(), "ab" * 8)(1)
+        # After its decision a payment sends its two sides through the same client; their answers are not read.
+
+    answers = Answers()
+    await in_process_mode._sender(Client(), "ab" * 8, answers)(1)
+    with pytest.raises(RuntimeError, match="the model made only 0 of 1 .*timeout"):
+        judge_answers({"over_http": answers}, share=0.99)
+
+
+@pytest.mark.anyio
+async def test_the_model_server_is_the_one_the_container_can_reach(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    config/serving_limits.yaml names the address for programs on the laptop itself (localhost). Inside a container
+    localhost is the container, so the address must come from TRITON_HTTP_URL, as it does for the API.
+    """
+    class ServerFound(Exception):
+        """Ends the measurement as soon as the address is known; nothing after it matters here."""
+
+    def note_address(settings: Any, **_: Any) -> None:
+        raise ServerFound(settings.triton_http_url)
+
+    monkeypatch.setattr(in_process_mode.config, "triton_http_url", "triton:8000")
+    monkeypatch.setattr(in_process_mode, "PaymentScorer", note_address)
+    with pytest.raises(ServerFound, match="^triton:8000$"):
+        await in_process_mode.run("ab" * 8, "http://api:8000", blocks=1, per_block=1, pace=1, pace_seconds=1)
+
+
+def test_a_rare_answer_by_the_rules_is_listed_and_many_of_them_stop_the_comparison() -> None:
+    rare = {"over_http": Answers(495, Counter(incomplete_request=5)), "in_process": Answers(500)}
+    assert judge_answers(rare, share=0.99) == {"over_http": {"incomplete_request": 5}, "in_process": {}}
+    with pytest.raises(RuntimeError, match="in_process: the model made only 494 of 500 .*model_error"):
+        judge_answers({"in_process": Answers(494, Counter(model_error=6))}, share=0.99)
