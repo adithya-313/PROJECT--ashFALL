@@ -1,3 +1,256 @@
-commit 80e1928 on Windows-11-10.0.26300-SP0
-STOPPED: docker ps failed: request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.52/containers/json, check if the server supports the requested API version
-NOT DONE: Level 23 part c, load in three configurations, Level 24 part b, Level 24 part u, Level 20 part u, Level 21 part u
+commit b80d6d5 on Windows-11-10.0.26300-SP0
+start the services: passed after 0.2 minutes
+free memory: 1.6 of 15.3 GB
+project-ashfall-nationalsim-1 33.52MiB / 7.755GiB 0.13%
+project-ashfall-outbox-relay-1 0B / 0B 0.00%
+project-ashfall-prometheus-1 22.57MiB / 7.755GiB 0.12%
+project-ashfall-nationalsim-bench-1 48.34MiB / 7.755GiB 0.11%
+project-ashfall-testbed-api-1 31.52MiB / 7.755GiB 0.12%
+project-ashfall-triton-1 120.5MiB / 7.755GiB 0.05%
+project-ashfall-***-1 88.73MiB / 7.755GiB 0.01%
+project-ashfall-redis-3-1 3.461MiB / 7.755GiB 0.31%
+project-ashfall-redis-2-1 3.449MiB / 7.755GiB 0.34%
+project-ashfall-grafana-1 56.05MiB / 7.755GiB 0.70%
+project-ashfall-loki-1 43.93MiB / 7.755GiB 0.84%
+project-ashfall-tempo-1 183.3MiB / 7.755GiB 0.04%
+project-ashfall-redpanda-1 259.3MiB / 7.755GiB 0.57%
+project-ashfall-fluent-bit-1 3.332MiB / 7.755GiB 0.02%
+project-ashfall-redis-1 13.97MiB / 7.755GiB 0.38%
+***     127.0.0.1  10/10 answered, slowest 13 ms
+redis        localhost  10/10 answered, slowest 6 ms
+triton       127.0.0.1  10/10 answered, slowest 387 ms
+nationalsim  localhost  10/10 answered, slowest 490 ms
+kafka        localhost  10/10 answered, slowest 7 ms
+model server on localhost: 0 of 60 failed {}
+model server on 127.0.0.1: 0 of 60 failed {}
+Level 23 part c, attempt 1: passed after 1.5 minutes
+load in three configurations, attempt 1: FAILED with exit code 1 after 25.2 minutes
+free memory: 1.3 of 15.3 GB
+project-ashfall-nationalsim-1 34.6MiB / 7.755GiB 0.12%
+project-ashfall-prometheus-1 26.18MiB / 7.755GiB 0.25%
+project-ashfall-nationalsim-bench-1 48.34MiB / 7.755GiB 0.11%
+project-ashfall-testbed-api-1 31.53MiB / 7.755GiB 6.68%
+project-ashfall-triton-1 121MiB / 7.755GiB 0.04%
+project-ashfall-***-1 244.1MiB / 7.755GiB 5.09%
+project-ashfall-redis-3-1 3.457MiB / 7.755GiB 0.43%
+project-ashfall-redis-2-1 3.445MiB / 7.755GiB 0.41%
+project-ashfall-grafana-1 54.12MiB / 7.755GiB 0.04%
+project-ashfall-loki-1 90.09MiB / 7.755GiB 0.43%
+project-ashfall-tempo-1 96.18MiB / 7.755GiB 0.05%
+project-ashfall-redpanda-1 272.7MiB / 7.755GiB 0.54%
+project-ashfall-fluent-bit-1 4.051MiB / 7.755GiB 0.02%
+project-ashfall-redis-1 16.65MiB / 7.755GiB 0.38%
+load in three configurations, attempt 1 failed. Its last lines:
+decisions_alone: peak 16 per second; at the festival peak p50 31.1 ms, p99 66.1 ms; beyond capacity {'rules_incomplete_request': 1954, 'lost': 51}; afterwards {'model': 240, 'rules_incomplete_request': 1}
+with_pipeline_and_day_close: peak 8 per second; at the festival peak p50 40.7 ms, p99 67.7 ms; beyond capacity {'rules_incomplete_request': 1819, 'lost': 72}; afterwards {'model': 241}
+with_tracer_and_live_scoring: peak 8 per second; at the festival peak p50 38.6 ms, p99 79.6 ms; beyond capacity {'rules_incomplete_request': 1695, 'lost': 117}; afterwards {'model': 241}
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\load_run.py", line 336, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\load_run.py", line 331, in main
+    asyncio.run(run_on_docker(parser.parse_args().short))
+  File "C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\load_run.py", line 318, in run_on_docker
+    report = await run(plant, shortened(plan) if short else plan, configurations, share)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\benchmarks\load_run.py", line 294, in run
+    in_process = await plant.compare_ways(plan["step_rates"][0])
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sinne\Downloads\PROJECT-ashFALL\showcase\level_24_plant.py", line 223, in compare_ways
+    raise RuntimeError(f"the in-process comparison failed: {(done.stderr + done.stdout)[-1500:]}")
+RuntimeError: the in-process comparison failed: Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/benchmarks/in_process_mode.py", line 270, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/app/benchmarks/in_process_mode.py", line 262, in main
+    result = asyncio.run(
+             ^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/asyncio/runners.py", line 190, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/app/benchmarks/in_process_mode.py", line 242, in run
+    share = float(load_yaml(LOAD_TEST_PATH)["judgement"]["model_share_min"]["value"])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/core/config_validator.py", line 57, in load_yaml
+    with open(path, "rb") as raw_file:
+         ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/app/config/load_test.yaml'
+
+
+Level 24 part b, attempt 1: FAILED with exit code 1 after 4.2 minutes
+free memory: 0.7 of 15.3 GB
+project-ashfall-nationalsim-1 36.2MiB / 7.755GiB 6.13%
+project-ashfall-prometheus-1 28.61MiB / 7.755GiB 0.10%
+project-ashfall-nationalsim-bench-1 48.64MiB / 7.755GiB 0.12%
+project-ashfall-testbed-api-1 31.61MiB / 7.755GiB 0.13%
+project-ashfall-triton-1 113.7MiB / 7.755GiB 0.06%
+project-ashfall-***-1 269.5MiB / 7.755GiB 0.52%
+project-ashfall-redis-3-1 3.457MiB / 7.755GiB 0.35%
+project-ashfall-redis-2-1 3.449MiB / 7.755GiB 0.34%
+project-ashfall-grafana-1 54.43MiB / 7.755GiB 0.08%
+project-ashfall-loki-1 95.76MiB / 7.755GiB 0.62%
+project-ashfall-tempo-1 677.9MiB / 7.755GiB 0.06%
+project-ashfall-redpanda-1 274.4MiB / 7.755GiB 0.51%
+project-ashfall-fluent-bit-1 4.789MiB / 7.755GiB 0.02%
+project-ashfall-redis-1 16.83MiB / 7.755GiB 0.39%
+Level 24 part b, attempt 1 failed. Its last lines:
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/v1/transactions "HTTP/1.1 201 Created"
+HTTP Request: POST http://127.0.0.1:8000/v1/decisions "HTTP/1.1 200 OK"
+Level 24: Load proof and dashboards (SIMULATED)  (mode: full)
+
+24-1 a short load with everything on  [normal]  FAIL  -
+    proves: At the festival peak and at twice that, with the pipeline, the tracer and live scoring running, every request is answered, the model makes at least 99 of 100 decisions, and p99 is within 100 ms.
+    why: A part of the plant takes time or connections away from the decisions. Look at: reports/loadtest/level_24b_load.json (which configuration got slower), then Grafana, ashFALL live plant. Error: ValueError: 8 per second with everything on: p99 is 104.8 ms, the budget is 100.0 ms
+24-2 bursts, and a load beyond the capacity  [edge]  PASS  bursts of 8, 16, 32: 0 dropped; at 240/s 1425 decisions by the rules, 49 without an answer; afterwards 100% by the model
+    proves: Bursts of 8, 16 and 32 lose no request. Far beyond the capacity decisions move to the rules, and afterwards the model makes them again without a restart. Replaces the KNOWN LIMIT of 19-4 (A-078).
+24-3 one payment on a silent topic  [edge]  PASS  scored 7.6 s after the payment, with no further message
+    proves: The payment gets a live score although no later message moves its partition's time forward.
+24-4 the model server stops under load  [negative]  FAIL  -
+    proves: Every decision is still answered, by the rules. Live scoring keeps trying, and both use the model again when it is back.
+    why: An error of the model server ends a job or a request instead of being counted. Look at: decisions/payment_scorer.py (decide_payment), features/live_account_risk.py (run_live_account_risk). Error: ValueError: 8 per second with everything on: p99 is 104.8 ms, the budget is 100.0 ms
+24-5 the full load report and its charts  [consistency]  FAIL  -
+    proves: Every configuration has its times and a peak that follows from its own steps, and all charts of the dashboard are saved with it.
+    why: The report was made with another plan or budget, or its charts were not committed. Look at: benchmarks/load_run.py, benchmarks/load_charts.py, reports/loadtest. Error: ValueError: C:\Users\sinne\Downloads\PROJECT-ashFALL\reports\loadtest\level_24b_load.json is missing; run py -3.12 -m benchmarks.load_run
+
+What you just saw:
+Level 24's results are SIMULATED payments on one laptop. The API, its model, the pipeline, the money tracer and live scoring ran together. At the pace of a festival evening every decision came from the model and within the budget. A load far beyond the capacity moved the decisions to the rules, and afterwards the model took over again by itself. One payment on a silent topic still got its live score. When the model server was stopped, the rules answered and live scoring kept trying until it was back. The charts of the full load run are saved in reports/loadtest. The Ops page and the account page then showed the saved report and the stored scores in a real browser. In quick mode the first four results and the browser's come from evidence files.
+
+Total time: 245.9s   Overall: FAILED
+Report written to C:\Users\sinne\Downloads\PROJECT-ashFALL\reports\showcase\level_24\part_b\index.html
+Level 24 part u, attempt 1: FAILED with exit code 1 after 0.2 minutes
+free memory: 0.9 of 15.3 GB
+project-ashfall-outbox-relay-1 0B / 0B 0.00%
+project-ashfall-nationalsim-1 36.15MiB / 7.755GiB 0.12%
+project-ashfall-prometheus-1 26.45MiB / 7.755GiB 0.00%
+project-ashfall-nationalsim-bench-1 48.64MiB / 7.755GiB 0.13%
+project-ashfall-testbed-api-1 31.61MiB / 7.755GiB 0.12%
+project-ashfall-triton-1 113.7MiB / 7.755GiB 0.05%
+project-ashfall-***-1 270.8MiB / 7.755GiB 0.02%
+project-ashfall-redis-3-1 3.457MiB / 7.755GiB 0.35%
+project-ashfall-redis-2-1 3.453MiB / 7.755GiB 0.37%
+project-ashfall-grafana-1 54.43MiB / 7.755GiB 0.06%
+project-ashfall-loki-1 95.76MiB / 7.755GiB 0.51%
+project-ashfall-tempo-1 677.9MiB / 7.755GiB 0.05%
+project-ashfall-redpanda-1 274.4MiB / 7.755GiB 0.55%
+project-ashfall-fluent-bit-1 4.789MiB / 7.755GiB 0.02%
+project-ashfall-redis-1 16.83MiB / 7.755GiB 0.40%
+Level 24 part u, attempt 1 failed. Its last lines:
+C:\Users\sinne\AppData\Local\Programs\Python\Python312\Lib\site-packages\opentelemetry\instrumentation\dependencies.py:4: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+  from pkg_resources import (
+{"event": "uvloop not available \u2014 using standard asyncio event loop (Windows or no uvloop installed)", "timestamp": "2026-12-27T14:58:50.506653Z", "level": "info", "environment": "development", "request_id": null, "trace_id": null}
+apply  0001_create_transactions_and_outbox.sql
+apply  0002_add_event_id_to_outbox.sql
+apply  0003_create_processed_events.sql
+apply  0004_add_outbox_dead_letter.sql
+apply  0005_create_national_outbox.sql
+apply  0006_add_upi_columns_and_bank_isolation.sql
+apply  0007_bank_api_requests_and_records.sql
+apply  0008_add_sender_device_columns.sql
+apply  0009_add_balance_withdrawals_to_bank_feed.sql
+apply  0010_create_feature_log.sql
+apply  0011_reshape_feature_log.sql
+apply  0012_add_feature_log_provenance.sql
+apply  0013_allow_null_cutoff_on_error.sql
+apply  0014_create_account_snapshots.sql
+apply  0015_create_labels.sql
+apply  0016_rename_police_bulk_and_add_via.sql
+apply  0017_add_arrival_time_to_complaints_and_feedback.sql
+apply  0018_add_arrival_time_to_transactions_events_withdrawals.sql
+apply  0019_add_phone_to_bank_account_events.sql
+apply  0020_create_label_status_changes.sql
+apply  0021_allows_scored_decisions.sql
+apply  0022_create_action_chooser_tables.sql
+apply  0023_rebuild_action_chooser_tables.sql
+apply  0024_decisions_insert_only.sql
+apply  0025_create_analyst_cases.sql
+apply  0026_create_shadow_log_view.sql
+apply  0027_create_traces.sql
+apply  0028_decisions_risk_source.sql
+Level 24: Load proof and dashboards (SIMULATED)  (mode: full)
+
+24u-1 the Ops page equals the saved load report  [consistency]  FAIL  -
+    proves: Every time, peak, overload count and pace on the screen is the one in the committed report; the saved charts open; the page has no control.
+    why: The page works out or rounds a number itself. Look at: api/v1/console_ops.py, ui/src/ops, ui/src/lib/ops.ts. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+24u-2 the account page equals the stored scores  [consistency]  FAIL  -
+    proves: Every stored day-close and live score is listed with its source, under its own heading, apart from the risk of the payments.
+    why: A store is not read completely, or the two risks are mixed. Look at: features/account_risk_history.py, ui/src/account/AccountRiskSection.tsx. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+24u-3 a bad load report looks bad  [edge]  FAIL  -
+    proves: A missed budget, lost requests and a model that did not come back are all visible.
+    why: A failure is rounded away or only shown as a colour. Look at: ui/src/ops/LoadLadder.tsx, ui/src/lib/ops.ts. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+24u-4 no report and no score are said in words  [negative]  FAIL  -
+    proves: Without a load report, and for an account that was never scored, the pages say so and show no number.
+    why: An empty answer is drawn as zeros. Look at: ui/src/pages/OpsPage.tsx. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+24u-5 scores that cannot be read are not no scores  [negative]  FAIL  -
+    proves: While the store of the scores is down, the page says that nothing can be said, and still shows the payments.
+    why: An error of the store is turned into an empty list. Look at: api/v1/console_account_risk.py. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+24u-6 a stopped API leaves no numbers on screen  [negative]  FAIL  -
+    proves: Both pages say that the data is unavailable.
+    why: A page keeps old values after a failed request. Look at: ui/src/hooks/useEndpoint.ts. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+24u-7 the UI gates pass  [consistency]  FAIL  -
+    proves: Lint, types, unit tests and API drift pass on the code the browser just used.
+    why: A UI file was changed without its checks. Look at: ui/package.json. Error: ValueError: the load report is missing; run py -3.12 -m benchmarks.load_run first
+
+What you just saw:
+Level 24's results are SIMULATED payments on one laptop. The API, its model, the pipeline, the money tracer and live scoring ran together. At the pace of a festival evening every decision came from the model and within the budget. A load far beyond the capacity moved the decisions to the rules, and afterwards the model took over again by itself. One payment on a silent topic still got its live score. When the model server was stopped, the rules answered and live scoring kept trying until it was back. The charts of the full load run are saved in reports/loadtest. The Ops page and the account page then showed the saved report and the stored scores in a real browser. In quick mode the first four results and the browser's come from evidence files.
+
+Total time: 1.6s   Overall: FAILED
+Report written to C:\Users\sinne\Downloads\PROJECT-ashFALL\reports\showcase\level_24\part_u\index.html
+Level 20 part u, attempt 1: passed after 64.9 minutes
+Level 21 part u, attempt 1: passed after 7.0 minutes
+NOT DONE: load in three configurations, Level 24 part b, Level 24 part u

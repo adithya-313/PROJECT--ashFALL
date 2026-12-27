@@ -1,9 +1,9 @@
 {
-  "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty",
-  "run_id": "5b485e16d7051645",
-  "started_at": "2026-12-24T14:21:19+00:00",
-  "finished_at": "2026-12-24T14:28:38+00:00",
-  "total_wall_seconds": 438.828814,
+  "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty",
+  "run_id": "5a1a71a99af6e40b",
+  "started_at": "2026-12-27T16:04:08+00:00",
+  "finished_at": "2026-12-27T16:10:50+00:00",
+  "total_wall_seconds": 401.104036,
   "playwright": {
     "tests": 4,
     "passed": 4,
@@ -36,24 +36,24 @@
     ]
   },
   "screenshots": {
-    "actions-seeded.png": "e15926907afd9b7ff3171ae9f984a974769e9d2f650f9decece10236f37c07a7",
-    "actions-unavailable.png": "6340ee34cebcc1c49fd61e37dc0e68159a716145489af17839629c68cc3d600d",
-    "approvals-unavailable.png": "38318f0eaa1072a31bdc3f6d76ba2fc51ea6a634ee6b117b5822bb301f997288",
-    "consistency.png": "08ca31e9bc78c7cade72b3c4edc23c337f115677094e16736fb4485f95d655cc",
+    "actions-seeded.png": "e2ec2d9b23d6c9c9266dfd2a5de20e3ba0165af001ba94e7d092f7c30b5e750e",
+    "actions-unavailable.png": "a5ae49045f79ac128bdb75fa7f23cb2633d5900520ee4d3e599b6dffee993efe",
+    "approvals-unavailable.png": "8a37f998ac85bd4d1879db6bc2317d6edc3c321016db5a8046b7e6edbbd032b4",
+    "consistency.png": "9b0c547be6fece47178908bda75952db5f615fb9d4442c9633fabcee79683b0a",
     "stacked-liens.png": "95fcd2376a7466588e6afa1ed823328ee53accd294fa5a184dafec92754a3e3a"
   },
   "inputs_sha256": {
-    "showcase/level_21_u.py": "ab2542dd1942c83f119a9db162cf2ff88740efb6667dc269064fa7f5c6e2822f",
+    "showcase/level_21_u.py": "3d188d018be0680ffcca1ba61f4dcea6f6f469dcbb0be691b6749fbf600dc693",
     "ui/e2e/showcase-u21.spec.ts": "258297ff0abea0661078e4a29c6f86cc2f9baf084823e1be2cff49d00c7ab1ef",
     "ui/src/pages/ActionsPage.tsx": "3934f6bed1e5d11577d462e6d450c93a8d874d45e2b08315b9fdf64233ed4382",
     "ui/src/pages/ApprovalsPage.tsx": "71072209dcbdf3c0fcbdea9d54a8d7268f92e3ed99c0dc855604e0597579ef7c",
-    "ui/src/routes.ts": "68c1f7c7c5b30b767ccf7e75fe1c08ed0d41c1fadb1ac51e0cb967e75ddf75d8",
-    "ui/src/App.tsx": "2fecb05a30a2630d128ccbf54d69f318329e959166049681c9c2a36139fb211b",
+    "ui/src/routes.ts": "36b92574eee3254850385760351eac18f0fc59ca530c6fdddc97e5f46a918a68",
+    "ui/src/App.tsx": "29696a19bc56f7fcbe4c61605c996db9eaf501e26fcdc6ce804d46f4d125eb1f",
     "ui/src/lib/actions.ts": "213ac1f846504b05236211cb592bee1faa3d6ffe5c0cb796eb6761face3c81ca",
     "ui/src/lib/format.ts": "c1ede85c6b614261632278e9265a9f5b182225fa5477b6b2be5e429bc3d95e71",
     "ui/src/api/engine/client.ts": "02666fe7d3fcea1a64bd883aaa3350edd6b5456ac7cf6e69a793626475565ca4",
-    "api/v1/console_service.py": "500bee91d713ca9a441f6b138f349bb3e4095e04d58151e1b1db1e07fd731c48",
-    "api/v1/console_router.py": "ea82c27a64cb00998fe396c6a3c36e3576f2337a63913d4bbcd6f5689f4dd99f"
+    "api/v1/console_service.py": "4b6554d2c1d925e7704518eff1279ea2234175a4afa6d39b69a65cc93a97eb4d",
+    "api/v1/console_router.py": "f7c71ef0629a71636e3afab505f1e3b03faf43bb25596ee4a5d5e553b9f4e4a4"
   },
   "checks": {
     "21u-1": {
@@ -65,10 +65,10 @@
         "browser_passed": 1,
         "screenshots": 1
       },
-      "started_at": "2026-12-24T14:21:19+00:00",
-      "finished_at": "2026-12-24T14:27:32+00:00",
-      "run_id": "5b485e16d7051645",
-      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
+      "started_at": "2026-12-27T16:04:08+00:00",
+      "finished_at": "2026-12-27T16:09:36+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "21u-2": {
       "status": "PASS",
@@ -94,10 +94,10 @@
         "browser_passed": 1,
         "screenshots": 2
       },
-      "started_at": "2026-12-24T14:27:32+00:00",
-      "finished_at": "2026-12-24T14:27:42+00:00",
-      "run_id": "5b485e16d7051645",
-      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
+      "started_at": "2026-12-27T16:09:36+00:00",
+      "finished_at": "2026-12-27T16:09:49+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "21u-3": {
       "status": "PASS",
@@ -114,10 +114,10 @@
         "browser_passed": 1,
         "screenshots": 3
       },
-      "started_at": "2026-12-24T14:27:42+00:00",
-      "finished_at": "2026-12-24T14:27:53+00:00",
-      "run_id": "5b485e16d7051645",
-      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
+      "started_at": "2026-12-27T16:09:49+00:00",
+      "finished_at": "2026-12-27T16:09:59+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "21u-4": {
       "status": "PASS",
@@ -129,14 +129,14 @@
         "browser_passed": 1,
         "screenshots": 5
       },
-      "started_at": "2026-12-24T14:27:53+00:00",
-      "finished_at": "2026-12-24T14:28:04+00:00",
-      "run_id": "5b485e16d7051645",
-      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
+      "started_at": "2026-12-27T16:09:59+00:00",
+      "finished_at": "2026-12-27T16:10:11+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "21u-5": {
       "status": "PASS",
-      "key_number": "7 gates exited 0 in 432 s; evidence written",
+      "key_number": "7 gates exited 0 in 393 s; evidence written",
       "numbers": {
         "gates": [
           {
@@ -184,14 +184,14 @@
         ],
         "gate_count": 7,
         "ui_dependencies_installed": false,
-        "total_wall_seconds": 432.019513,
+        "total_wall_seconds": 393.391488,
         "screenshots": 5,
         "evidence_path": "reports\\showcase\\level_21\\part_u\\laptop_evidence.json"
       },
-      "started_at": "2026-12-24T14:28:04+00:00",
-      "finished_at": "2026-12-24T14:28:38+00:00",
-      "run_id": "5b485e16d7051645",
-      "commit": "86b9164d780440be0c4114c4e599e6bde764c03a+dirty"
+      "started_at": "2026-12-27T16:10:11+00:00",
+      "finished_at": "2026-12-27T16:10:49+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     }
   }
 }
