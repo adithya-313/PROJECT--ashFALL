@@ -145,7 +145,7 @@ def test_real_register_passes() -> None:
     assert len(EXPECTED_V2_IDS) == 102
     assert len(issues) == 120
     # Level 24
-    assert count_statuses(issues) == {"built": 86, "partial": 15, "planned": 16, "deferred": 3}
+    assert count_statuses(issues) == {"built": 87, "partial": 14, "planned": 16, "deferred": 3}
 
 
 def test_missing_id_is_rejected() -> None:
