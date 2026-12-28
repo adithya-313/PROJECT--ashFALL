@@ -8,6 +8,7 @@ function that reads the facts it is offered and answers as the test wants, so ev
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -18,7 +19,7 @@ import pytest
 from core.config_validator import load_yaml
 from decisions.action_config import load_decision_costs
 from decisions.case_copilot import Copilot, explain_case, explain_new_cases
-from decisions.case_copilot_worker import explain_all_banks, main
+from decisions.case_copilot_worker import explain_all_banks, main, tracing
 from decisions.case_reasons import load_case_reasons_config
 from decisions.copilot_facts import FACT_WORDS_PATH, REASON_NAMES, _reason_fact, read_case_sheets
 from decisions.mule_account_model import account_model_feature_names
@@ -250,6 +251,22 @@ async def test_without_an_address_the_copilot_does_not_start(monkeypatch: pytest
     monkeypatch.delenv("LLM_URL", raising=False)
     with pytest.raises(RuntimeError, match="LLM_URL"):
         await main()
+
+
+async def test_explanations_go_on_when_langfuse_is_not_there(banks: Banks, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real tracer and sink, pointed at a port where nothing listens."""
+    await cases_with_reasons(banks)
+    settings = load_llm_settings()
+    async with tracing(settings) as nothing:
+        assert nothing is None, "without an address nothing is recorded"
+    monkeypatch.setenv("LANGFUSE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "p")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "s")
+    async with tracing(settings) as tracer:
+        assert tracer is not None
+        traced = replace(copilot(), tracer=tracer)
+        assert await explain_new_cases(bank_session(banks.pool, "bank_1"), "bank_1", traced) == {"grounded": 2}
+    assert (tracer.sent, tracer.lost) == (0, 2)
 
 
 async def test_nobody_can_change_an_explanation_or_see_another_banks(banks: Banks) -> None:
