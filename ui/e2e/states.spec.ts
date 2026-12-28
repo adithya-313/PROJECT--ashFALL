@@ -493,9 +493,17 @@ async function mockApi(page: Page, fixture: PageFixture): Promise<(state: Forced
       });
       return;
     }
-    // Parts of a page with a request of their own: the recovery chart, and the traces of a case.
+    // Parts of a page with a request of their own: the recovery chart, and the traces and the explanation of a case.
     if (url.includes("/v1/console/recovery")) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ points: [] }) });
+      return;
+    }
+    if (url.endsWith("/explanation")) {
+      const waiting = {
+        case_id: 1, state: "waiting", sentences: [], cautions: [], claims: [], reasons: null, written_at: null, model: null, prompt: null,
+        score: { probability: 0.9, source: null, scored_at: null, raw_score: null }, since_then: { state: "none", points: [] },
+      };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(waiting) });
       return;
     }
     if (url.includes("/traces?") && url.includes("account_id=")) {

@@ -1280,6 +1280,121 @@
         "title": "CaseDetail",
         "type": "object"
       },
+      "CaseExplanation": {
+        "additionalProperties": false,
+        "description": "The answer of GET /v1/console/{bank_id}/cases/{case_id}/explanation.\n\nFields:\n    state: checked    the text passed its check and is in `sentences`\n           refused    the model wrote something that did not pass, so there is no text\n           waiting    nothing has been written yet, or the copilot is off\n    sentences, cautions: The text, and what is not known about the case. Both empty unless state is \"checked\".\n    claims: Every stored value in them.\n    reasons: Whether the reasons for the score were verified, or null when nobody has looked yet.\n    score: The score the decision used.\n    since_then: Newer scores of the account.\n    written_at, model, prompt: Where the text comes from. Null while waiting.",
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "integer"
+          },
+          "cautions": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/ExplanationPiece"
+              },
+              "type": "array"
+            },
+            "title": "Cautions",
+            "type": "array"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanationClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "reasons": {
+            "anyOf": [
+              {
+                "enum": [
+                  "verified",
+                  "not_verified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasons"
+          },
+          "score": {
+            "$ref": "#/components/schemas/DecisionScore"
+          },
+          "sentences": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/ExplanationPiece"
+              },
+              "type": "array"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "since_then": {
+            "$ref": "#/components/schemas/SinceThen"
+          },
+          "state": {
+            "enum": [
+              "checked",
+              "refused",
+              "waiting"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "written_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written At"
+          }
+        },
+        "required": [
+          "case_id",
+          "state",
+          "sentences",
+          "cautions",
+          "claims",
+          "reasons",
+          "score",
+          "since_then",
+          "written_at",
+          "model",
+          "prompt"
+        ],
+        "title": "CaseExplanation",
+        "type": "object"
+      },
       "CaseQueueResponse": {
         "additionalProperties": false,
         "description": "The front of one bank's case queue. The totals describe the whole queue, not only the listed cases.",
@@ -1695,6 +1810,61 @@
         "title": "DecisionList",
         "type": "object"
       },
+      "DecisionScore": {
+        "additionalProperties": false,
+        "description": "The score the decision used. `source` and `scored_at` are null for a decision that did not record them.\n`raw_score` is only known when the reasons could be verified.",
+        "properties": {
+          "probability": {
+            "title": "Probability",
+            "type": "number"
+          },
+          "raw_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Score"
+          },
+          "scored_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scored At"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "live",
+                  "day_close"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "probability",
+          "source",
+          "scored_at",
+          "raw_score"
+        ],
+        "title": "DecisionScore",
+        "type": "object"
+      },
       "DecisionSummary": {
         "additionalProperties": false,
         "description": "One decision as the list and the account page show it: no stage breakdown, only its measured total.",
@@ -1951,6 +2121,68 @@
           "available"
         ],
         "title": "ExplainResponse",
+        "type": "object"
+      },
+      "ExplanationClaim": {
+        "additionalProperties": false,
+        "description": "One stored value of the text, and the result of its check. `table` and `column` say where it was read.",
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fact",
+          "shown",
+          "verified",
+          "table",
+          "column"
+        ],
+        "title": "ExplanationClaim",
+        "type": "object"
+      },
+      "ExplanationPiece": {
+        "additionalProperties": false,
+        "description": "A part of a sentence. `fact` names the stored value it shows; it is null for ordinary words.",
+        "properties": {
+          "fact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "fact"
+        ],
+        "title": "ExplanationPiece",
         "type": "object"
       },
       "FactChange": {
@@ -3290,6 +3522,34 @@
           "items"
         ],
         "title": "ShadowLogResponse",
+        "type": "object"
+      },
+      "SinceThen": {
+        "additionalProperties": false,
+        "description": "Scores of the account from after the decision's one, oldest first. `state` is \"unavailable\" when the store of the\nscores did not answer, which is not the same as \"none\".",
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AccountRiskPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "scored",
+              "none",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "points"
+        ],
+        "title": "SinceThen",
         "type": "object"
       },
       "StageTime": {
@@ -4900,6 +5160,58 @@
           }
         },
         "summary": "Decide Case",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/v1/console/{bank_id}/cases/{case_id}/explanation": {
+      "get": {
+        "description": "Returns the stored explanation of one case with the check of every value, the score the decision used, and apart\nfrom it the scores the account got since then.\n\n`state` is \"waiting\" when nothing has been written yet and \"refused\" when a text did not pass its check. Unknown\nbank or case -> 404.",
+        "operationId": "read_case_explanation_v1_console__bank_id__cases__case_id__explanation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bank_id",
+            "required": true,
+            "schema": {
+              "title": "Bank Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseExplanation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Case Explanation",
         "tags": [
           "console"
         ]

@@ -46,6 +46,12 @@ const OPEN_CASE = {
 
 const ACCOUNT = { sent: [], received: [], labels: [], recent_payments: [], sent_truncated: false, received_truncated: false };
 
+/** The copilot has not written about these cases; ui/e2e/copilot-panel.spec.ts tests its panel. */
+const NO_EXPLANATION = {
+  case_id: 1, state: "waiting", sentences: [], cautions: [], claims: [], reasons: null, written_at: null, model: null, prompt: null,
+  score: { probability: 0.9, source: null, scored_at: null, raw_score: null }, since_then: { state: "none", points: [] },
+};
+
 /** No money trace reached the account of these cases. */
 const NO_TRACES = { bank_id: "bank_0", total: 0, truncated: false, items: [] };
 
@@ -72,6 +78,7 @@ test("a verdict needs a choice and a reason, is sent once, and shows what the AP
   const sent: unknown[] = [];
   await mock(page, {
     "/cases/1": () => ({ body: OPEN_CASE }),
+    "/cases/1/explanation": () => ({ body: NO_EXPLANATION }),
     "/accounts/acc_0": () => ({ body: ACCOUNT }),
     "/traces": () => ({ body: NO_TRACES }),
     "/cases/1/decision": (request) => {
@@ -103,6 +110,7 @@ test("a verdict needs a choice and a reason, is sent once, and shows what the AP
 test("a refused verdict shows the API's words and keeps the typed reason", async ({ page }) => {
   await mock(page, {
     "/cases/1": () => ({ body: OPEN_CASE }),
+    "/cases/1/explanation": () => ({ body: NO_EXPLANATION }),
     "/accounts/acc_0": () => ({ status: 404, body: { error: { code: "account_not_found", message: "no account" } } }),
     "/traces": () => ({ body: NO_TRACES }),
     "/cases/1/decision": () => ({ status: 409, body: { error: { code: "case_already_decided", message: "case 1 is already closed" } } }),
@@ -120,6 +128,7 @@ test("a refused verdict shows the API's words and keeps the typed reason", async
 test("nothing can be sent while the API says console writes are off", async ({ page }) => {
   await mock(page, {
     "/cases/1": () => ({ body: { ...OPEN_CASE, can_decide: false } }),
+    "/cases/1/explanation": () => ({ body: NO_EXPLANATION }),
     "/accounts/acc_0": () => ({ body: ACCOUNT }),
     "/traces": () => ({ body: NO_TRACES }),
   });
