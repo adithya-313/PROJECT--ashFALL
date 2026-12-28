@@ -29,6 +29,7 @@ from api.services.live_scores_watch import watch_live_scores
 from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.console_case_router import router as console_case_router
+from api.v1.console_copilot_router import router as console_copilot_router
 from api.v1.console_ops_router import router as console_ops_router
 from api.v1.console_router import router as console_router
 from api.v1.console_trace_router import router as console_trace_router
@@ -240,6 +241,7 @@ def include_console_routes(app: fastapi.FastAPI) -> None:
     app.include_router(console_case_router)
     app.include_router(console_trace_router)
     app.include_router(console_ops_router)
+    app.include_router(console_copilot_router)
 
 
 # The demo console is gated: see include_console_routes and config.console_api_enabled.

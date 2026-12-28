@@ -303,6 +303,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/cases/{case_id}/explanation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Case Explanation
+         * @description Returns the stored explanation of one case with the check of every value, the score the decision used, and apart
+         *     from it the scores the account got since then.
+         *
+         *     `state` is "waiting" when nothing has been written yet and "refused" when a text did not pass its check. Unknown
+         *     bank or case -> 404.
+         */
+        get: operations["read_case_explanation_v1_console__bank_id__cases__case_id__explanation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decision-counts": {
         parameters: {
             query?: never;
@@ -1050,6 +1074,46 @@ export interface components {
             verdict_choices: ("fraud" | "not_fraud")[];
         };
         /**
+         * CaseExplanation
+         * @description The answer of GET /v1/console/{bank_id}/cases/{case_id}/explanation.
+         *
+         *     Fields:
+         *         state: checked    the text passed its check and is in `sentences`
+         *                refused    the model wrote something that did not pass, so there is no text
+         *                waiting    nothing has been written yet, or the copilot is off
+         *         sentences, cautions: The text, and what is not known about the case. Both empty unless state is "checked".
+         *         claims: Every stored value in them.
+         *         reasons: Whether the reasons for the score were verified, or null when nobody has looked yet.
+         *         score: The score the decision used.
+         *         since_then: Newer scores of the account.
+         *         written_at, model, prompt: Where the text comes from. Null while waiting.
+         */
+        CaseExplanation: {
+            /** Case Id */
+            case_id: number;
+            /** Cautions */
+            cautions: components["schemas"]["ExplanationPiece"][][];
+            /** Claims */
+            claims: components["schemas"]["ExplanationClaim"][];
+            /** Model */
+            model: string | null;
+            /** Prompt */
+            prompt: string | null;
+            /** Reasons */
+            reasons: ("verified" | "not_verified") | null;
+            score: components["schemas"]["DecisionScore"];
+            /** Sentences */
+            sentences: components["schemas"]["ExplanationPiece"][][];
+            since_then: components["schemas"]["SinceThen"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "checked" | "refused" | "waiting";
+            /** Written At */
+            written_at: string | null;
+        };
+        /**
          * CaseQueueResponse
          * @description The front of one bank's case queue. The totals describe the whole queue, not only the listed cases.
          */
@@ -1178,6 +1242,21 @@ export interface components {
             limit: number;
         };
         /**
+         * DecisionScore
+         * @description The score the decision used. `source` and `scored_at` are null for a decision that did not record them.
+         *     `raw_score` is only known when the reasons could be verified.
+         */
+        DecisionScore: {
+            /** Probability */
+            probability: number;
+            /** Raw Score */
+            raw_score: number | null;
+            /** Scored At */
+            scored_at: string | null;
+            /** Source */
+            source: ("live" | "day_close") | null;
+        };
+        /**
          * DecisionSummary
          * @description One decision as the list and the account page show it: no stage breakdown, only its measured total.
          */
@@ -1245,6 +1324,32 @@ export interface components {
             recomputed?: number | null;
             /** Stored */
             stored?: number | null;
+        };
+        /**
+         * ExplanationClaim
+         * @description One stored value of the text, and the result of its check. `table` and `column` say where it was read.
+         */
+        ExplanationClaim: {
+            /** Column */
+            column: string;
+            /** Fact */
+            fact: string;
+            /** Shown */
+            shown: string;
+            /** Table */
+            table: string;
+            /** Verified */
+            verified: boolean;
+        };
+        /**
+         * ExplanationPiece
+         * @description A part of a sentence. `fact` names the stored value it shows; it is null for ordinary words.
+         */
+        ExplanationPiece: {
+            /** Fact */
+            fact: string | null;
+            /** Text */
+            text: string;
         };
         /**
          * FactChange
@@ -1745,6 +1850,20 @@ export interface components {
             truncated: boolean;
             /** With Outcome */
             with_outcome: number;
+        };
+        /**
+         * SinceThen
+         * @description Scores of the account from after the decision's one, oldest first. `state` is "unavailable" when the store of the
+         *     scores did not answer, which is not the same as "none".
+         */
+        SinceThen: {
+            /** Points */
+            points: components["schemas"]["AccountRiskPoint"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "scored" | "none" | "unavailable";
         };
         /**
          * StageTime
@@ -2476,6 +2595,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_case_explanation_v1_console__bank_id__cases__case_id__explanation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseExplanation"];
                 };
             };
             /** @description Validation Error */

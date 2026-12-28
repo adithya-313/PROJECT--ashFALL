@@ -1,6 +1,7 @@
 // File: ui/src/pages/CasePage.tsx
 // Purpose: One account under review: the money around it, the reports the bank holds, how the engine priced every
-// option, and the verdict panel. It reads GET /cases/{id} and the account's payments. The account endpoint answers 404
+// option, the copilot's explanation, and the verdict panel. It reads GET /cases/{id} and the account's payments; the
+// explanation loads by itself, so the page works without it. The account endpoint answers 404
 // when the bank holds no payment for the account; the page then says so instead of failing.
 
 import { useState } from "react";
@@ -12,6 +13,7 @@ import { fetchAccount, fetchCase } from "@/api/engine/client";
 import type { AccountResponse, CaseDetailResponse } from "@/api/engine/client";
 import { orMissing } from "@/api/http";
 import { CaseTrace } from "@/cases/CaseTrace";
+import { CopilotPanel } from "@/cases/CopilotPanel";
 import { DecidePanel } from "@/cases/DecidePanel";
 import { ActionStatus } from "@/components/ActionStatus";
 import { FactLine } from "@/components/Facts";
@@ -127,6 +129,7 @@ function CaseBody({ bank, detail, account, onClosed }: {
 
       <div className="grid items-start gap-5 min-[1081px]:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-5">
+          <CopilotPanel bank={bank} caseId={detail.case_id} />
           <section className="box overflow-hidden">
             <h2 className="border-b border-line px-5 py-3.5 font-display text-section text-ink">Money around this account</h2>
             {account === null ? (
