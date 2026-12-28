@@ -1,0 +1,130 @@
+{
+  "recorded_at": "2026-12-28T23:07:03+00:00",
+  "recorded_on": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "simulated": true,
+  "checks": {
+    "25u-1": {
+      "status": "PASS",
+      "key_number": "5 values equal the stored ones, all marked verified; 1 newer score apart",
+      "numbers": {
+        "values": [
+          {
+            "text": "87.5%",
+            "verified": true
+          },
+          {
+            "text": "a hold on the disputed amount",
+            "verified": true
+          },
+          {
+            "text": "a live score made during the day",
+            "verified": true
+          },
+          {
+            "text": "10 Sep 2026, 10:00 IST",
+            "verified": true
+          },
+          {
+            "text": "the number of different payers in the last 24 hours was 18",
+            "verified": true
+          }
+        ],
+        "listed": [
+          "87.5%",
+          "a hold on the disputed amount",
+          "a live score made during the day",
+          "10 Sep 2026, 10:00 IST",
+          "the number of different payers in the last 24 hours was 18"
+        ],
+        "text": "The record says 87.5% (verified).The record says a hold on the disputed amount (verified).The record says a live score made during the day (verified).The record says 10 Sep 2026, 10:00 IST (verified).The record says the number of different payers in the last 24 hours was 18 (verified).",
+        "cautions": [],
+        "summary": "All 5 values match the stored records",
+        "score": "Score usedLive score, made during the dayMade for10 Sept 2026, 10:00 IST",
+        "sinceThen": "Since thenNewer raw scores of the account. They had no part in this decision, which used the raw score 0.8750.12 Sept 2026, 10:00 IST, live0.1234"
+      }
+    },
+    "25u-2": {
+      "status": "PASS",
+      "key_number": "3 things not known are listed, 0 reasons given",
+      "numbers": {
+        "values": [
+          {
+            "text": "90.0%",
+            "verified": true
+          },
+          {
+            "text": "a hold on the disputed amount",
+            "verified": true
+          },
+          {
+            "text": "the score made when the day was closed",
+            "verified": true
+          },
+          {
+            "text": "09 Sep 2026, 10:00 IST",
+            "verified": true
+          },
+          {
+            "text": "₹2,000.00",
+            "verified": true
+          },
+          {
+            "text": "₹15,000.00",
+            "verified": true
+          }
+        ],
+        "listed": [
+          "90.0%",
+          "a hold on the disputed amount",
+          "the score made when the day was closed",
+          "09 Sep 2026, 10:00 IST",
+          "₹2,000.00",
+          "₹15,000.00"
+        ],
+        "text": "The record says 90.0% (verified).The record says a hold on the disputed amount (verified).The record says the score made when the day was closed (verified).The record says 09 Sep 2026, 10:00 IST (verified).",
+        "cautions": [
+          "The reasons for the score could not be verified, so none are given.",
+          "₹2,000.00 (verified) of the disputed money was taken out as cash and is not recoverable here.",
+          "Another bank was asked to hold ₹15,000.00 (verified) and has not answered yet."
+        ],
+        "summary": "All 6 values match the stored records",
+        "score": "Score usedScore from the closed dayMade for09 Sept 2026, 10:00 IST"
+      }
+    },
+    "25u-3": {
+      "status": "PASS",
+      "key_number": "no text and no value shown, 1 case decided on the page",
+      "numbers": {
+        "state": "waiting",
+        "values": 0
+      }
+    },
+    "25u-4": {
+      "status": "PASS",
+      "key_number": "4 gates passed, 3 screenshots saved",
+      "numbers": {
+        "gates": [
+          "run lint",
+          "run typecheck",
+          "run test",
+          "run types:check"
+        ],
+        "screenshots": 3
+      }
+    }
+  },
+  "screenshots_sha256": {
+    "explained.png": "89d3863fc316a1409665b0b735d8674617e6e65950fee0e87e71414dc72df6a2",
+    "little-evidence.png": "74b09d5351ec1d960f5e9aded318119c99b8d410e2a3fc95f5cf22d6e8984693",
+    "without-copilot.png": "69bd388427aed1578d45bef183140929d9be6790f5e3b24ee11c3758b2cd98e8"
+  },
+  "inputs_sha256": {
+    "showcase/level_25_u.py": "67b17d1641b650071fa32ae5a4cccb3eb02b8b87437303e8b36430259777f132",
+    "ui/e2e/showcase-u25.spec.ts": "aaee289123ebb761eb7e8783d0a2c3b492b8f48753cdc6b5b2e3f2a4a110291f",
+    "ui/src/api/engine/copilot.ts": "84dc8a9685a1f469ce2b006bceb17e5b14bc00a24bdc81f4f5e6716275bef6e5",
+    "ui/src/cases/CopilotPanel.tsx": "e2fe8a65ca03d38a698d982a0cd00bc3b9ba66be91e5a1a895a7578618a85a22",
+    "ui/src/lib/copilot.ts": "7170f5e14bad40f2d1fa82f518cb19420d5773759d19de52bd96e1b7531a38b4",
+    "api/v1/console_copilot.py": "1a6eb1717e477ae371ffd4d63b8f06d89e56177ede2ead829939325571dd95f4",
+    "api/v1/console_copilot_router.py": "41e2228e117b44a2100a28e8179f63c841f85192e330871996d8b972128cd60a"
+  }
+}
