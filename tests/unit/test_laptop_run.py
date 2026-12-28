@@ -274,3 +274,16 @@ def test_a_failed_speed_check_is_searched_for_its_cause_at_once(
     assert laptop_run.main() == 1
     assert ran == [*laptop_run.COMMANDS, "slow decisions"]
     assert "slow decisions" in pushed[0] and laptop_run.SPEED_CHECK not in pushed[0]
+
+
+def test_a_command_never_gets_the_keyboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test program that sees a keyboard waits for keys when it is done, and the run would stand still."""
+    given: list[Any] = []
+
+    def run(_command: list[str], **options: Any) -> laptop_run.subprocess.CompletedProcess[str]:
+        given.append(options.get("stdin"))
+        return laptop_run.subprocess.CompletedProcess([], 0, stdout="")
+
+    monkeypatch.setattr(laptop_run.subprocess, "run", run)
+    laptop_run.run_step("a step", ["a", "command"], {}, [])
+    assert given == [laptop_run.subprocess.DEVNULL]

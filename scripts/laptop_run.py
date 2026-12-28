@@ -403,8 +403,11 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
     """Runs one command, keeps its output out of the window, and stops the run with its last lines if it fails."""
     print(f"running: {name} ...", flush=True)
     started = time.monotonic()
+    # stdin=DEVNULL: no command may see the keyboard. With one, the UI's test program (vitest) stays open after its tests
+    # and waits for keys. On 28 December 2026 it did that here, and the run stood still until someone pressed "q".
     done = subprocess.run(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=environment,
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT,
+        env=environment,
         encoding="utf-8", errors="replace",
     )
     minutes = (time.monotonic() - started) / 60
