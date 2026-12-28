@@ -1,22 +1,21 @@
 {
   "24-3": {
-    "scored_after_seconds": 8.5,
-    "score_includes_facts_up_to": "2026-12-27T22:04:41.996071+00:00",
-    "payment_time": "2026-12-27T22:04:41.996071+00:00",
+    "scored_after_seconds": 8.8,
+    "score_includes_facts_up_to": "2026-12-28T02:40:13.621276+00:00",
+    "payment_time": "2026-12-28T02:40:13.621276+00:00",
     "payments_sent_to_the_topic": 1
   },
   "24-1": {
     "steps_per_second": {
       "4": {
-        "requests": 120,
+        "requests": 121,
         "not_sent_in_time": 0,
         "answers": {
-          "model": 119,
-          "rules_incomplete_request": 1
+          "model": 121
         },
-        "p50_ms": 45.0,
-        "p99_ms": 128.6,
-        "max_ms": 146.6
+        "p50_ms": 73.5,
+        "p99_ms": 247.3,
+        "max_ms": 1222.6
       },
       "8": {
         "requests": 240,
@@ -25,33 +24,33 @@
           "model": 239,
           "rules_incomplete_request": 1
         },
-        "p50_ms": 35.0,
-        "p99_ms": 92.3,
-        "max_ms": 146.7
+        "p50_ms": 72.6,
+        "p99_ms": 235.7,
+        "max_ms": 1193.8
       }
     },
     "beyond_per_second": 240,
     "beyond": {
-      "requests": 1441,
-      "not_sent_in_time": 2160,
+      "requests": 981,
+      "not_sent_in_time": 2620,
       "answers": {
-        "model": 4,
-        "rules_incomplete_request": 1388,
-        "lost": 49
+        "rules_incomplete_request": 623,
+        "lost": 358
       },
-      "p50_ms": 4036.6,
-      "p99_ms": 9939.4,
-      "max_ms": 10620.9
+      "p50_ms": 6430.9,
+      "p99_ms": 11225.1,
+      "max_ms": 11336.7
     },
     "after": {
       "requests": 121,
       "not_sent_in_time": 0,
       "answers": {
-        "model": 121
+        "model": 105,
+        "rules_incomplete_request": 16
       },
-      "p50_ms": 47.4,
-      "p99_ms": 138.8,
-      "max_ms": 195.5
+      "p50_ms": 87.4,
+      "p99_ms": 2370.4,
+      "max_ms": 2816.0
     }
   },
   "24-2": {
@@ -59,8 +58,9 @@
     "bursts": {
       "8": {
         "answers": {
-          "model": 27,
-          "rules:timeout": 13
+          "model": 5,
+          "rules:timeout": 2,
+          "rules:incomplete_request": 33
         },
         "ten_calm_ones_after": {
           "model": 10
@@ -68,9 +68,9 @@
       },
       "16": {
         "answers": {
-          "rules:timeout": 25,
-          "model": 27,
-          "rules:incomplete_request": 28
+          "model": 19,
+          "rules:incomplete_request": 56,
+          "rules:timeout": 5
         },
         "ten_calm_ones_after": {
           "model": 10
@@ -78,9 +78,9 @@
       },
       "32": {
         "answers": {
-          "model": 18,
-          "rules:timeout": 21,
-          "rules:incomplete_request": 121
+          "model": 6,
+          "rules:incomplete_request": 149,
+          "rules:timeout": 5
         },
         "ten_calm_ones_after": {
           "model": 10
@@ -91,10 +91,12 @@
   "24-4": {
     "phases": {
       "before": {
-        "model": 80
+        "model": 78,
+        "rules:incomplete_request": 2
       },
       "while_stopped": {
-        "rules:timeout": 80
+        "rules:timeout": 79,
+        "rules:incomplete_request": 1
       },
       "after": {
         "model": 80
