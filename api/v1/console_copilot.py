@@ -17,11 +17,11 @@ What it never sends
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from typing import Any, Literal
 
 import asyncpg
+import orjson
 from fastapi import Request
 
 from api.v1.console_account_risk import read_account_risk
@@ -102,7 +102,7 @@ class CaseExplanation(ConsoleModel):
 
 def _pieces(text: str) -> list[list[ExplanationPiece]]:
     """Reads the stored sentences."""
-    return [[ExplanationPiece(**piece) for piece in sentence] for sentence in json.loads(text)]
+    return [[ExplanationPiece(**piece) for piece in sentence] for sentence in orjson.loads(text)]
 
 
 async def _since_then(request: Request, row: asyncpg.Record) -> SinceThen:
@@ -159,7 +159,7 @@ async def get_case_explanation(
                 fact=claim["fact"], shown=claim["shown"], verified=claim["verified"], table=claim["table"],
                 column=claim["column"],
             )
-            for claim in json.loads(row["claims"])
+            for claim in orjson.loads(row["claims"])
         ] if checked else [],
         reasons=row["reasons"],
         score=DecisionScore(
