@@ -15,6 +15,7 @@ Current endpoints:
 """
 
 import asyncio
+import gc
 from contextlib import asynccontextmanager
 
 import asyncpg
@@ -29,6 +30,7 @@ from api.services.live_scores_watch import watch_live_scores
 from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.console_case_router import router as console_case_router
+from api.v1.console_ops_router import router as console_ops_router
 from api.v1.console_router import router as console_router
 from api.v1.console_trace_router import router as console_trace_router
 from api.v1.decision_scoring import start_payment_scoring
@@ -37,6 +39,7 @@ from api.v1.request_auth import BankAuthError
 from core.config import config
 from core.gpu_monitor import poll_gpu_metrics
 from core.logging import configure_logging, get_logger
+from core.memory_monitor import spare_the_start_from_cleaning, watch_own_memory
 from core.schema_check import require_migrated_database
 from core.tracing import setup_tracing
 from features.live_scoring_status import read_live_scores_state
@@ -156,6 +159,8 @@ async def lifespan(app: fastapi.FastAPI):
     # Start the GPU metrics background task. asyncio.create_task schedules it to run
     # concurrently alongside request handling. It exits on its own if nvidia-smi is absent.
     asyncio.create_task(poll_gpu_metrics())
+    # The same for the memory of this process (core/memory_monitor.py).
+    asyncio.create_task(watch_own_memory())
 
     tracer = start_money_tracer(app) if config.money_tracer_enabled else None
     # Only the tracer reads live scores, so only with both switches on can anything be missing.
@@ -163,8 +168,13 @@ async def lifespan(app: fastapi.FastAPI):
         asyncio.create_task(watch_live_scores(app.state.redis_client)) if reads_live_scores() else None
     )
 
+    # Last step of the start: everything that stays for good is loaded by now.
+    spare_the_start_from_cleaning()
+
     yield
 
+    # Undo it, for a program that goes on without the API, such as a test.
+    gc.unfreeze()
     if live_scores_watch is not None:
         live_scores_watch.cancel()
     if tracer is not None:
@@ -235,6 +245,7 @@ def include_console_routes(app: fastapi.FastAPI) -> None:
     app.include_router(console_router)
     app.include_router(console_case_router)
     app.include_router(console_trace_router)
+    app.include_router(console_ops_router)
 
 
 # The demo console is gated: see include_console_routes and config.console_api_enabled.

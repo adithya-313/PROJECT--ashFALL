@@ -23,6 +23,7 @@ const ENGINE_TABS: readonly Tab[] = [
   { label: "Approvals", to: "/engine/approvals" },
   { label: "Shadow log", to: "/engine/shadow-log" },
   { label: "Model", to: "/engine/model" },
+  { label: "Ops", to: "/engine/ops" },
 ];
 
 const TESTBED_TABS: readonly Tab[] = [

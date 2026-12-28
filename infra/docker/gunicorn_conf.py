@@ -12,6 +12,7 @@ DECISION:
 """
 
 import os
+import shutil
 
 # The module path of the FastAPI 'app' object gunicorn will serve.
 # Gunicorn uses this to import and bind the ASGI application.
@@ -22,8 +23,11 @@ wsgi_app = "api.main:app"
 worker_class = "uvicorn.workers.UvicornWorker"
 
 # Number of worker processes. Each worker is a separate OS process.
-# Read from the environment so it can be tuned without rebuilding.
-workers = int(os.environ.get("WORKER_COUNT", "2"))
+# Why 3: of 160 decisions that came in bursts of 16, the model could make 115 in time with 3 workers, and between 31 and
+# 64 with 2, whatever the sizes of the connection pools were. 3 workers used 477 MiB, 2 used 331 to 406, 4 used 593 for
+# no clear gain at small bursts (reports/loadtest/level_24a_burst_capacity.json, author's laptop, 27 December 2026).
+# To change this: WORKER_COUNT in docker-compose.yml (service api), which wins over .env.
+workers = int(os.environ.get("WORKER_COUNT", "3"))
 
 # Number of simultaneous connections per worker.
 worker_connections = 1000
@@ -58,3 +62,24 @@ errorlog = "-"
 
 # Log level for gunicorn's own error log.
 loglevel = "info"
+
+# --- Metrics of several processes ---
+# Every worker is a process with counters of its own, and /metrics is answered by whichever worker gets the request.
+# Without help Prometheus would see the numbers of a random worker each time, so a counter would jump up and down.
+# With this folder every worker writes its counters into a file, and /metrics adds the files up. The name of the
+# variable is fixed by the library prometheus_client, which reads it when it is loaded. That is why it is set here,
+# before gunicorn loads the application.
+METRICS_FOLDER = os.environ.setdefault("PROMETHEUS_MULTIPROC_DIR", "/tmp/ashfall-metrics")
+
+
+def on_starting(server: object) -> None:
+    """Called once before the first worker starts. Empties the folder, so that counters begin at 0 with the server."""
+    shutil.rmtree(METRICS_FOLDER, ignore_errors=True)
+    os.makedirs(METRICS_FOLDER)
+
+
+def child_exit(server: object, worker: object) -> None:
+    """Called when a worker has ended. Its counters stay in the sum; its "live" values, like the GPU's, are dropped."""
+    from prometheus_client import multiprocess
+
+    multiprocess.mark_process_dead(worker.pid)  # type: ignore[attr-defined]

@@ -1,0 +1,29 @@
+# File: config/showcase_level_24.yaml
+# Purpose: Settings of the Level 24 showcase (showcase/level_24_checks.py). None of them is a budget of the plant:
+#          the latency budget is in config/evaluation.yaml, the load of the full measurement in config/load_test.yaml.
+
+showcase_level_24:
+  short_load:
+    value: {step_rates: [4, 8], step_seconds: 30, beyond_seconds: 15, ramp_seconds: 5}
+    label: policy
+    reason: "Check 24-1 is a short run of the full measurement: the festival peak and twice that, each long enough for more than 100 decisions. Everything else is taken from config/load_test.yaml."
+  burst_sizes:
+    value: [8, 16, 32]
+    label: policy
+    reason: "The very sizes of check 19-4, whose KNOWN LIMIT (A-078) this check is meant to replace: 32 used to drop connections."
+  burst_repetitions:
+    value: 5
+    label: policy
+    reason: "The dropped connections of Level 19 did not appear in every burst."
+  quiet_payment_max_wait_seconds:
+    value: 60
+    label: policy
+    reason: "How long check 24-3 waits for the score of the lone payment. Without the idle rule it would wait for ever."
+  outage_pace_per_second:
+    value: 4
+    label: policy
+    reason: "Check 24-4 sends decisions at the festival peak while the model server is down."
+  outage_phase_seconds:
+    value: 20
+    label: policy
+    reason: "Length of each phase of check 24-4: before the outage, during it and after it."

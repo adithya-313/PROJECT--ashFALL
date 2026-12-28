@@ -1,25 +1,31 @@
 # File: scripts/laptop_run.py
-# Purpose: Runs on the author's laptop everything that cannot run elsewhere, and pushes the result (Level 24a).
+# Purpose: Runs on the author's laptop everything that cannot run elsewhere, and pushes the result (Level 24).
 """
 Some results need the laptop: its Docker, its model files, its speed. This script does that work in one go, so nobody
 has to copy commands or error texts by hand:
 
-    py -3.12 scripts/laptop_run.py
+    py -3.12 scripts/laptop_run.py --stop-other-projects
 
 Steps
     1. Check that the branch is right, that no tracked file is changed, and that git commits under the owner's name.
-    2. Start the services and talk to each of them ten times.
-    3. Run every command of COMMANDS, one after the other. The first failure ends the run, with one exception: when
-       the output shows that a connection to Docker broke, the whole command is run again, up to ATTEMPTS times. Every
-       attempt is written into the report. A wrong result is never tried again.
-    4. Commit and push the results. After a failure only the report is pushed, so the cause can be read on GitHub.
+    2. Stop the containers of other projects, because they take memory and processor time from the measurement. They
+       are started again at the end, and nothing is deleted. Without the option the run refuses to start beside them.
+       "--keep medora" leaves one project on; its containers are then named in the report.
+       Before a speed is measured, wait until the laptop is plugged in and its processor is free.
+    3. Start the services and talk to each of them ten times.
+    4. Run every command of COMMANDS, one after the other. A command that fails does not stop the others, because they
+       take an hour together. When the output shows that a connection to Docker broke, the whole command is run again,
+       up to ATTEMPTS times. Every attempt is written into the report. A wrong result is never tried again.
+    5. Commit and push the results of the commands that passed, and the report. The files of a failed command stay on
+       this computer, so half a result is never pushed.
 
-The report (REPORT_PATH) holds the answers of step 2, the outcome of every command and the last lines of a failed one.
+The report (REPORT_PATH) holds the answers of step 3, the outcome of every command and the last lines of the failed.
 Passwords, keys and secrets of the .env files are replaced by "***" first, because the report is pushed.
 
-To use it for another task: change BRANCH, COMMANDS and RESULT_FILES.
+To use it for another task: change BRANCH and COMMANDS.
 """
 
+import argparse
 import asyncio
 import os
 import platform
@@ -27,7 +33,8 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -39,24 +46,48 @@ from aiokafka import AIOKafkaProducer
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from benchmarks.machine_state import fixed_work_ms, keep_awake, wait_until_calm  # noqa: E402
 from core.config import config  # noqa: E402
 from decisions.mule_account_model import account_model_feature_names  # noqa: E402
 from features.day_close import TritonAccountScorer  # noqa: E402
 
-BRANCH = "feature/level-24a-live-plant"
+BRANCH = "feature/console-round-4-model"
 OWNER = "adithya-313"
-COMMANDS = {
-    "Level 23 part c": ["-m", "showcase", "--level", "23", "--part", "c"],
-    "Level 23 part d": ["-m", "showcase", "--level", "23", "--part", "d"],
-    "burst capacity": ["-m", "benchmarks.burst_capacity"],
+#: What "docker inspect" is asked for: the project, "true" when stopping deletes it, "true" when a test started it.
+#: Example of an answer: landauer|false|
+OWNER_FACTS = (
+    '{{index .Config.Labels "com.docker.compose.project"}}|{{.HostConfig.AutoRemove}}'
+    '|{{index .Config.Labels "org.testcontainers"}}'
+)
+#: The name Docker Compose gives this project: the folder's name in small letters.
+COMPOSE_PROJECT = REPO_ROOT.name.lower()
+CONFIGURATIONS = ("decisions_alone", "with_pipeline_and_day_close", "with_tracer_and_live_scoring")
+#: name of a command: (what Python runs, the files it writes and that are pushed when it passed)
+COMMANDS: dict[str, tuple[list[str], list[str]]] = {
+    "load in three configurations": (
+        ["-m", "benchmarks.load_run"],
+        ["reports/loadtest/level_24b_load.json",
+         *(f"reports/loadtest/level_24b_{name}.{kind}" for name in CONFIGURATIONS for kind in ("json", "svg"))],
+    ),
+    "Level 24 part b": (
+        ["-m", "showcase", "--level", "24", "--part", "b"],
+        ["reports/showcase/level_24/laptop_evidence.json"],
+    ),
+    "Level 24 part u": (
+        ["-m", "showcase", "--level", "24", "--part", "u"],
+        ["reports/showcase/level_24/part_u/evidence.json"],
+    ),
 }
-RESULT_FILES = [
-    "reports/showcase/level_23/part_c/evidence.json",
-    "reports/showcase/level_23/part_d/evidence.json",
-    "reports/loadtest/level_24a_burst_capacity.json",
-]
+#: The command that judges the speed of single decisions.
+SPEED_CHECK = "Level 24 part b"
+#: Searches for a cause. They prove nothing, so they only run when --only names them or when SPEED_CHECK failed.
+SEARCHES: dict[str, tuple[list[str], list[str]]] = {
+    "slow decisions": (["-m", "benchmarks.slow_decisions"], ["reports/loadtest/level_24b_slow_decisions.json"]),
+}
+#: The commands that judge a time. Each of them only starts on a calm laptop (benchmarks/machine_state.py).
+NEEDS_A_CALM_LAPTOP = ("load in three configurations", SPEED_CHECK, "slow decisions")
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
-REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24a_laptop_run.txt"
+REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_laptop_run.txt"
 
 TRIES = 10
 MODEL_CONNECTIONS = 60
@@ -75,6 +106,8 @@ CONNECTION_ERRORS = (
     "Error: ConnectionResetError",
     "Error: ConnectionDoesNotExistError",
     "Error: KafkaConnectionError",
+    # Redpanda answered, but the new topic was not ready yet: the usual follow-up of a broken connection.
+    "Error: UnknownTopicOrPartitionError",
     "Error: ConnectionError",
     "not reachable (TimeoutError)",
 )
@@ -82,6 +115,12 @@ BROKEN_CONNECTION_NAMES = (
     "ConnectionResetError", "ConnectionDoesNotExistError", "KafkaConnectionError", "HTTPConnectionClosed",
     "redis.exceptions.TimeoutError", "redis.exceptions.ConnectionError",
 )
+#: Numbers these commands save while they work. Pushed only when the command failed, because then they hold the reason.
+UNFINISHED = {
+    "load in three configurations": "reports/loadtest/level_24b_load_unfinished.json",
+    "Level 24 part b": "reports/showcase/level_24/laptop_numbers_unjudged.json",
+    "slow decisions": "reports/loadtest/level_24b_slow_decisions.json",
+}
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
 
 Probe = Callable[[str], Awaitable[None]]
@@ -125,12 +164,24 @@ def git(*arguments: str) -> str:
     return done.stdout.strip()
 
 
+def docker(*arguments: str) -> str:
+    """Runs one docker command and returns what it printed. A failure stops the run with docker's own words."""
+    done = subprocess.run(["docker", *arguments], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        raise RunStopped(f"docker {arguments[0]} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
 def check_repository() -> None:
     """Refuses to start on another branch, with changed files, or when commits would carry another name."""
     if git("branch", "--show-current") != BRANCH:
         raise RunStopped(f"the branch must be {BRANCH}")
-    # Untracked files, such as .design/, do not matter: only the files named below are ever committed.
-    changed = git("status", "--porcelain", "--untracked-files=no")
+    # Untracked files, such as .design/, do not matter: only the files named above are ever committed. Those files
+    # may be changed, because an earlier run that failed later on leaves them behind, and this run writes them again.
+    # The files of UNFINISHED stay changed after a run that passed, because they are only pushed after a failure.
+    written = [file for _, files in (COMMANDS | SEARCHES).values() for file in files]
+    results = [f":(exclude){file}" for file in [*written, *UNFINISHED.values()]]
+    changed = git("status", "--porcelain", "--untracked-files=no", "--", ".", *results)
     if changed:
         raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")
     if git("config", "user.name") != OWNER:
@@ -268,6 +319,63 @@ def broke_on_a_connection(output: str) -> bool:
     return all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
 
 
+def containers_of_other_projects(keep: list[str]) -> tuple[list[str], list[str]]:
+    """
+    The running containers of other projects, in two lists: the ones to stop, and the ones that stay on.
+
+    A container stays on in three cases: its name or its project contains a word of `keep` (capital letters do not
+    matter), stopping would delete it (it was started with "--rm"), or a test that may still be running started it.
+    Docker Compose writes the project's name on every container it starts.
+    Example with keep ["medora"]: medora-postgres-1 stays on, landauer-gateway is stopped.
+    """
+    to_stop: list[str] = []
+    stay_on: list[str] = []
+    for name in docker("ps", "--format", "{{.Names}}").split():
+        project, vanishes, from_a_test = docker("inspect", "--format", OWNER_FACTS, name).split("|")
+        if project == COMPOSE_PROJECT:
+            continue
+        wanted = any(word.lower() in f"{name} {project}".lower() for word in keep)
+        (stay_on if wanted or "true" in (vanishes, from_a_test) else to_stop).append(name)
+    return to_stop, stay_on
+
+
+@contextmanager
+def other_projects_stopped(allowed: bool, keep: list[str], report: list[str]) -> Iterator[None]:
+    """
+    Stops the containers of other projects during the measurement and starts the same ones again afterwards.
+
+    Why: they share the memory and the processor of Docker with us. On 27 December 2026 they held up to 1.9 of its 3.8
+    GB and up to one and a half processor cores, so no time measured beside them says anything about this project.
+    Nothing is deleted. `keep` names projects that must go on running; the report lists them, because they make the
+    measured times worse and never better. Without `allowed` (--stop-other-projects) the run ends here
+    and names them instead.
+    """
+    others, stay_on = containers_of_other_projects(keep)
+    if others and not allowed:
+        raise RunStopped(
+            f"containers of other projects are running and would spoil the times: {', '.join(others)}. Start this "
+            "script with --stop-other-projects; it stops them now and starts them again at the end. Add --keep NAME "
+            "for a project that must go on running"
+        )
+    report.append(f"running beside the measurement: {', '.join(stay_on) or 'no container of another project'}")
+    print(report[-1], flush=True)
+    if others:
+        report.append(f"stopped during the run: {', '.join(others)}")
+        print(f"{report[-1]}. If this window is closed too early: docker start {' '.join(others)}", flush=True)
+        docker("stop", *others)
+    try:
+        yield
+    finally:
+        if others:
+            # A container that does not start again must not cost the results, which are pushed after this.
+            try:
+                docker("start", *others)
+                report.append("started again: " + ", ".join(others))
+            except RunStopped as stopped:
+                report.append(f"{stopped}. To start them by hand: docker start {' '.join(others)}")
+                print(report[-1], flush=True)
+
+
 def describe_machine(environment: dict[str, str]) -> str:
     """The free memory of Windows and the memory of every container, because a full computer drops connections too."""
     commands = [["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}} {{.CPUPerc}}"]]
@@ -301,8 +409,11 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
     """Runs one command, keeps its output out of the window, and stops the run with its last lines if it fails."""
     print(f"running: {name} ...", flush=True)
     started = time.monotonic()
+    # stdin=DEVNULL: no command may see the keyboard. With one, the UI's test program (vitest) stays open after them
+    # and waits for keys. On 28 December 2026 it did that here, and the run stood still until someone pressed "q".
     done = subprocess.run(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=environment,
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT,
+        env=environment,
         encoding="utf-8", errors="replace",
     )
     minutes = (time.monotonic() - started) / 60
@@ -314,8 +425,20 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
         raise RunStopped(f"{name} failed. Its last lines:\n{last_lines}")
 
 
-def do_the_work(report: list[str]) -> None:
-    """Steps 2 and 3 of the description at the top."""
+def wait_for_a_calm_laptop(report: list[str]) -> None:
+    """Waits, and notes in the report how the laptop was. Raises RunStopped when it did not become calm in time."""
+    try:
+        report.append(wait_until_calm())
+    except TimeoutError as never_calm:
+        raise RunStopped(f"not started, {never_calm}") from never_calm
+    print(report[-1], flush=True)
+
+
+def do_the_work(report: list[str], commands: dict[str, tuple[list[str], list[str]]]) -> list[str]:
+    """
+    Steps 3 and 4 of the description at the top. Returns the names of the commands that passed.
+    Raises RunStopped when the services are not reliable, because then no command can say anything.
+    """
     environment = {**os.environ, "PYTHONUTF8": "1", "TEST_DATABASE_URL": database_url_on("127.0.0.1")}
     # --wait returns once every service with a health check reports healthy.
     run_step(
@@ -326,20 +449,31 @@ def do_the_work(report: list[str]) -> None:
     report.append(describe_machine(environment))
     asyncio.run(check_services(report))
     asyncio.run(compare_model_server_addresses(report))
-    for name, arguments in COMMANDS.items():
-        run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
+    passed = []
+    for name, (arguments, _) in commands.items():
+        try:
+            if name in NEEDS_A_CALM_LAPTOP:
+                wait_for_a_calm_laptop(report)
+            run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
+            passed.append(name)
+        except RunStopped as stopped:
+            report.append(str(stopped))
+        # Compared with the number before it, this shows whether the laptop became slower meanwhile, for example hot.
+        report.append(f"fixed work after {name}: {fixed_work_ms()} ms")
+    return passed
 
 
-def push_results(report: list[str], finished: bool) -> None:
-    """Writes the report without secrets, commits it, together with the results if all went well, and pushes."""
+def push_results(report: list[str], passed: list[str]) -> None:
+    """Writes the report without secrets, commits it with the results of the passed commands, and pushes."""
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
     REPORT_PATH.write_text(text, encoding="utf-8")
-    git("add", str(REPORT_PATH.relative_to(REPO_ROOT)), *(RESULT_FILES if finished else []))
+    results = [file for name in passed for file in (COMMANDS | SEARCHES)[name][1]]
+    results += [file for name, file in UNFINISHED.items() if name not in passed and (REPO_ROOT / file).exists()]
+    # "-f": reports/showcase is in .gitignore, because most files there change with every run. Evidence does not.
+    git("add", "-f", str(REPORT_PATH.relative_to(REPO_ROOT)), *results)
     message = (
-        "Record the Level 23 c and d evidence again and the burst capacity"
-        if finished
-        else "Record why the laptop run for Level 24a stopped"
+        f"Record the laptop results of: {', '.join(passed)}" if passed else "Record why the laptop run stopped"
     )
     git("commit", "-m", message)
     git("push", "origin", BRANCH)
@@ -347,6 +481,21 @@ def push_results(report: list[str], finished: bool) -> None:
 
 def main() -> int:
     """Returns 0 when everything ran and was pushed, otherwise 1."""
+    parser = argparse.ArgumentParser(description="Everything of this branch that needs the author's laptop")
+    parser.add_argument(
+        "--stop-other-projects", action="store_true",
+        help="stop the containers of other projects during the run and start them again afterwards",
+    )
+    parser.add_argument(
+        "--keep", action="append", default=[], metavar="NAME",
+        help="a project whose containers must go on running, for example --keep medora; may be given more than once",
+    )
+    parser.add_argument(
+        "--only", choices=[*COMMANDS, *SEARCHES], metavar="NAME",
+        help=f"run one command instead of all: {', '.join([*COMMANDS, *SEARCHES])}",
+    )
+    given = parser.parse_args()
+    commands = {given.only: (COMMANDS | SEARCHES)[given.only]} if given.only else COMMANDS
     try:
         check_repository()
     except RunStopped as stopped:
@@ -354,16 +503,21 @@ def main() -> int:
         return 1
 
     report = [f"commit {git('rev-parse', '--short', 'HEAD')} on {platform.platform()}"]
-    finished = False
+    passed: list[str] = []
     try:
-        do_the_work(report)
-        finished = True
-        report.append("FINISHED")
+        keep_awake()
+        with other_projects_stopped(given.stop_other_projects, given.keep, report):
+            passed = do_the_work(report, commands)
+            # A speed check that failed is searched for its cause at once, so nobody has to start a second run for it.
+            if SPEED_CHECK in commands and SPEED_CHECK not in passed:
+                passed += do_the_work(report, SEARCHES)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")
-    push_results(report, finished)
-    print("Finished and pushed." if finished else "Stopped. The reason was pushed, nothing else to do here.")
-    return 0 if finished else 1
+    failed = [name for name in commands if name not in passed]
+    report.append("FINISHED" if not failed else f"NOT DONE: {', '.join(failed)}")
+    push_results(report, passed)
+    print("Finished and pushed." if not failed else f"Pushed. Not done: {', '.join(failed)}. Nothing else to do here.")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

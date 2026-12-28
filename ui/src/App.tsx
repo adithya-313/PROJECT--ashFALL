@@ -17,10 +17,12 @@ import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { CasePage } from "@/pages/CasePage";
 import { CasesPage } from "@/pages/CasesPage";
 import { ExperimentPage } from "@/pages/ExperimentPage";
+import { InsideModelPage } from "@/pages/InsideModelPage";
 import { InvestigatePage } from "@/pages/InvestigatePage";
 import { LivePage } from "@/pages/LivePage";
 import { ModelPage } from "@/pages/ModelPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { OpsPage } from "@/pages/OpsPage";
 import { PastRunsPage } from "@/pages/PastRunsPage";
 import { ProofPage } from "@/pages/ProofPage";
 import { ShadowLogPage } from "@/pages/ShadowLogPage";
@@ -93,6 +95,10 @@ function elementFor(routeId: string) {
       return <ApprovalsPage />;
     case "engine-model":
       return <ModelPage />;
+    case "engine-inside-model":
+      return <InsideModelPage />;
+    case "engine-ops":
+      return <OpsPage />;
     case "testbed-experiment":
       return <ExperimentPage />;
     case "testbed-past-runs":

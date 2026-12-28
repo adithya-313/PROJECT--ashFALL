@@ -62,6 +62,11 @@ MODEL_CARD_PATH = REPO_ROOT / "reports" / "level_18" / "model_cards" / "mule_pay
 #: they never read the booster from disk again, so what was hashed is exactly what is used.
 _BOOSTER: Any = None
 
+#: How far a recomputed score may be from the stored one. The live model runs as ONNX in 32-bit numbers, the booster
+#: here adds up in 64-bit ones, so the last digits differ. A larger difference means that other facts or another model
+#: made the stored score, and then nothing is explained.
+LARGEST_SCORE_DIFFERENCE = 1e-5
+
 
 @lru_cache(maxsize=1)
 def _feature_meanings() -> dict[str, tuple[str, str]]:
@@ -235,6 +240,91 @@ def _sigmoid(value: float) -> float:
     return exp_pos / (1.0 + exp_pos)
 
 
+class ExplanationUnavailable(Exception):
+    """This decision cannot be explained. The message says why, in words for the screen."""
+
+
+@dataclass
+class ModelRow:
+    """
+    One stored model decision, ready to be put through the model again.
+
+    Fields:
+        logged: The stored decision with the facts it was made from.
+        feature_names: The model's facts, in the order of the columns of `matrix`.
+        matrix: One row of numbers, exactly what the model was given. NaN stands for a missing fact.
+        categorical_encodings: For a fact made of words, its allowed words. The number in the matrix is the place of
+            the word in that list.
+        stored_score: The score that was stored when the decision was made.
+        booster: The model in memory, whose file was compared with the model card at start-up.
+    """
+
+    logged: Any
+    feature_names: list[str]
+    matrix: Any
+    categorical_encodings: Any
+    stored_score: float
+    booster: Any
+
+
+async def load_model_row(bank_id: str, payment_id: str, request: Any) -> ModelRow:
+    """
+    Rebuilds the row of numbers behind one stored decision. Only reads.
+
+    Raises:
+        ExplanationUnavailable: The model, its file or the logged facts are not there.
+        ApiError: 404 for an unknown payment, 409 for a decision that no model made.
+    """
+    status = _STATUS
+    if not status.enabled:
+        raise ExplanationUnavailable(status.reason)
+    try:
+        logged = await load_logged_reconstruction(bank_id, payment_id, request)
+    except ApiError as exc:
+        if exc.status == 404:
+            raise exc
+        raise ExplanationUnavailable(exc.message) from exc
+
+    logged_path = getattr(logged.logged_result, "decision_path", None)
+    if logged_path == "rules":
+        raise ApiError(409, "rules_decision", "rules decisions carry their stored reason codes")
+    if logged_path is None or logged_path == "unscored" or logged.logged_result.decision == "unscored":
+        raise ApiError(409, "unscored_decision", "unscored decisions cannot be explained")
+
+    scorer = getattr(getattr(request, "app", None), "state", None)
+    scorer = getattr(scorer, "payment_scorer", None) if scorer is not None else None
+    if scorer is None:
+        raise ExplanationUnavailable("model scorer not available")
+    feature_names = list(getattr(scorer, "feature_names", []))
+    if len(feature_names) != _booster_feature_count():
+        raise ExplanationUnavailable("booster feature count does not match the loaded scorer")
+    try:
+        table = _payment_row_table(logged.logged_values, logged.payee_view, feature_names)
+        matrix = build_matrix(table, feature_names, scorer.categorical_encodings)
+    except (ValueError, KeyError) as exc:
+        raise ExplanationUnavailable(str(exc)) from exc
+    if _BOOSTER is None:
+        raise ExplanationUnavailable("model booster not available")
+    if logged.stored_score_raw is None:
+        raise ExplanationUnavailable("no stored score to verify against")
+    return ModelRow(
+        logged=logged, feature_names=feature_names, matrix=matrix,
+        categorical_encodings=scorer.categorical_encodings, stored_score=float(logged.stored_score_raw),
+        booster=_BOOSTER,
+    )
+
+
+def logged_fact_values(row: ModelRow) -> dict[str, Any]:
+    """
+    The facts of the decision as they were logged, in words and numbers for a reader. payee_risk is not one of the
+    logged facts; it is added from the payee's own record.
+    """
+    values = dict(row.logged.logged_values)
+    if "payee_risk" in row.feature_names and "payee_risk" not in values:
+        values["payee_risk"] = getattr(row.logged.payee_view, "raw_score", None)
+    return values
+
+
 async def explain_with_connection(
     connection: Any,
     bank_id: str,
@@ -246,84 +336,35 @@ async def explain_with_connection(
     Uses the booster loaded at startup (in memory); it never reads the booster from disk per request, so
     what was hashed at startup is exactly what explains the decision.
     """
-    status = _STATUS
-    if not status.enabled:
-        return ExplainResponse(available=False, reason=status.reason)
-
-    # Rebuild the logged row exactly as the what-if does (shared path).
     try:
-        logged = await load_logged_reconstruction(bank_id, payment_id, request)
-    except ApiError as exc:
-        if exc.status == 404:
-            raise exc
-        return ExplainResponse(available=False, reason=exc.message)
-
-    logged_path = getattr(logged.logged_result, "decision_path", None)
-    if logged_path == "rules":
-        raise ApiError(409, "rules_decision", "rules decisions carry their stored reason codes")
-    if logged_path is None or logged_path == "unscored" or logged.logged_result.decision == "unscored":
-        raise ApiError(409, "unscored_decision", "unscored decisions cannot be explained")
-
-    scorer = getattr(getattr(request, "app", None), "state", None)
-    scorer = getattr(scorer, "payment_scorer", None) if scorer is not None else None
-    if scorer is None:
-        return ExplainResponse(available=False, reason="model scorer not available")
-
-    feature_names = list(getattr(scorer, "feature_names", []))
-    if len(feature_names) != _booster_feature_count():
-        return ExplainResponse(
-            available=False,
-            reason="booster feature count does not match the loaded scorer",
-        )
-
-    # Build the matrix exactly as the what-if/model path does.
-    try:
-        table = _payment_row_table(logged.logged_values, logged.payee_view, feature_names)
-        matrix = build_matrix(table, feature_names, scorer.categorical_encodings)
-    except (ValueError, KeyError) as exc:
-        return ExplainResponse(available=False, reason=str(exc))
-
-    # Run XGBoost TreeSHAP on the in-memory booster. xgboost is needed for DMatrix; it was importable at
-    # startup (otherwise explanations would be off), but guard anyway.
-    try:
+        row = await load_model_row(bank_id, payment_id, request)
         import xgboost as xgb
+    except ExplanationUnavailable as exc:
+        return ExplainResponse(available=False, reason=str(exc))
     except ImportError:
         return ExplainResponse(available=False, reason="xgboost not available")
 
-    booster = _BOOSTER
-    if booster is None:
-        return ExplainResponse(available=False, reason="model booster not available")
-    dmatrix = xgb.DMatrix(matrix)
-    contributions_matrix = booster.predict(dmatrix, pred_contribs=True)
-    row = contributions_matrix[0]
-    bias = float(row[-1])
-    contribution_values = [float(v) for v in row[:-1]]
-    recomputed_margin = bias + sum(contribution_values)
-    recomputed = _sigmoid(recomputed_margin)
-    stored = logged.stored_score_raw
-    if stored is None:
-        return ExplainResponse(available=False, reason="no stored score to verify against")
-    if abs(recomputed - float(stored)) > 1e-5:
+    contributions_row = row.booster.predict(xgb.DMatrix(row.matrix), pred_contribs=True)[0]
+    # XGBoost puts the starting value ("bias") after the contributions of the facts.
+    bias = float(contributions_row[-1])
+    contribution_values = [float(v) for v in contributions_row[:-1]]
+    recomputed = _sigmoid(bias + sum(contribution_values))
+    if abs(recomputed - row.stored_score) > LARGEST_SCORE_DIFFERENCE:
         return ExplainResponse(
             available=False,
             reason="the logged features do not reproduce the stored score",
             recomputed=recomputed,
-            stored=float(stored),
+            stored=row.stored_score,
         )
 
-    # Build contribution list with feature values.
-    payee_raw = getattr(logged.payee_view, "raw_score", None)
-    value_by_feature = dict(logged.logged_values)
-    if "payee_risk" in feature_names and "payee_risk" not in value_by_feature:
-        value_by_feature["payee_risk"] = payee_raw
-
+    values = logged_fact_values(row)
     contributions: list[ExplainContribution] = []
-    for name, contribution in zip(feature_names, contribution_values):
+    for name, contribution in zip(row.feature_names, contribution_values):
         group, definition = feature_meaning(name)
         contributions.append(
             ExplainContribution(
                 feature=name,
-                value=value_by_feature.get(name),
+                value=values.get(name),
                 contribution=contribution,
                 group=group,
                 definition=definition,
@@ -331,7 +372,6 @@ async def explain_with_connection(
         )
     contributions.sort(key=lambda item: abs(item.contribution), reverse=True)
 
-    abs_diff = abs(recomputed - float(stored))
     return ExplainResponse(
         available=True,
         label="contribution to the score (XGBoost TreeSHAP on the logged features)",
@@ -339,8 +379,8 @@ async def explain_with_connection(
         bias=bias,
         contributions=contributions,
         recomputed=recomputed,
-        stored=float(stored),
-        abs_diff=abs_diff,
+        stored=row.stored_score,
+        abs_diff=abs(recomputed - row.stored_score),
     )
 
 

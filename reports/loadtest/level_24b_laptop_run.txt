@@ -1,0 +1,25 @@
+commit 73d8dd1 on Windows-11-10.0.26300-SP0
+running beside the measurement: no container of another project
+start the services: passed after 0.2 minutes
+free memory: 2.2 of 15.3 GB
+project-ashfall-nationalsim-1 42.64MiB / 7.755GiB 0.17%
+project-ashfall-triton-1 121MiB / 7.755GiB 0.04%
+project-ashfall-***-1 52.88MiB / 7.755GiB 0.03%
+project-ashfall-redpanda-1 124.6MiB / 7.755GiB 0.52%
+project-ashfall-redis-1 10.33MiB / 7.755GiB 0.40%
+***     127.0.0.1  10/10 answered, slowest 14 ms
+redis        localhost  10/10 answered, slowest 7 ms
+triton       127.0.0.1  10/10 answered, slowest 506 ms
+nationalsim  localhost  10/10 answered, slowest 226 ms
+kafka        localhost  10/10 answered, slowest 7 ms
+model server on localhost: 0 of 60 failed {}
+model server on 127.0.0.1: 0 of 60 failed {}
+the laptop is calm: plugged in, processor 9.1% busy, fixed work 17.9 ms
+load in three configurations, attempt 1: passed after 26.1 minutes
+fixed work after load in three configurations: 22.8 ms
+the laptop is calm: plugged in, processor 13.8% busy, fixed work 17.4 ms
+Level 24 part b, attempt 1: passed after 4.3 minutes
+fixed work after Level 24 part b: 19.2 ms
+Level 24 part u, attempt 1: passed after 0.9 minutes
+fixed work after Level 24 part u: 17.4 ms
+FINISHED

@@ -39,13 +39,14 @@ async def create_missing_partitions(connection: Any, first_day: date, days_ahead
     Out: the days that were created now. A second call right after the first creates nothing and returns [].
     Raises ValueError for a negative days_ahead or a first_day beyond the last one.
 
-    "Today" is the database's date in UTC, because the partitions are cut at UTC midnight (migration 0011). In India a
-    new day starts 5.5 hours earlier than in UTC, so days_ahead must be at least 1 to cover it. The config checks that.
+    "Today" is the database's own date, in the time zone of its session, because the partitions are cut at midnight of
+    that time zone (migration 0011). In our Docker that is UTC. In India a new day starts 5.5 hours earlier than in UTC,
+    so days_ahead must be at least 1 to cover it. The config checks that.
 
     Only missing days are created. Creating a partition locks the whole table for a moment, which would hold up
     decisions if it happened for every day on every pass.
     """
-    today: date = await connection.fetchval("SELECT (now() AT TIME ZONE 'UTC')::date")
+    today: date = await connection.fetchval("SELECT CURRENT_DATE")
     last_day = today + timedelta(days=days_ahead)
     if days_ahead < 0 or first_day > last_day:
         raise ValueError(f"no day to prepare: first_day {first_day}, today {today}, days_ahead {days_ahead}")

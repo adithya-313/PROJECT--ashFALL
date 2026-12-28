@@ -23,6 +23,7 @@ test("account screen shows stored values", async ({ page }) => {
           recent_payments: [{ payment_id: "pmt_1", event_time: "2026-10-28T11:59:00+05:30", decision: "hold", score_calibrated: 0.91 }],
           sent_truncated: true,
           received_truncated: false,
+          account_risk: { state: "none", points: [] },
         }),
       });
       return;

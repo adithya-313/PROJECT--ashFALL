@@ -649,6 +649,13 @@ def get_checks(quick: bool) -> list[CheckDefinition]:
             u.check_u_6, "Mismatch.", "showcase/level_20_u.py", part="u",
         ),
         CheckDefinition(
+            "20u-8 inside the model", "consistency",
+            "Every tree's vote is shown, and the votes add up to the stored score. With one fact changed the trees "
+            "vote again and nothing is written. Without the model's file the page says so and shows no vote.",
+            u.check_u_8, "The walk through the trees differs from the model, or the served file is another one.",
+            "api/v1/console_inside_model.py", part="u",
+        ),
+        CheckDefinition(
             "20u-7 gates", "normal",
             "ESLint, tsc, Vitest, build, type-drift and guard tests pass.",
             u.check_u_7, "Gate failure.", "showcase/level_20_u.py", part="u",

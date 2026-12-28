@@ -530,3 +530,36 @@ async def test_missing_raw_path_raises_bad_request_path(auth_setup):
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "bad_request_path"
 
+
+
+async def test_only_the_nonce_is_saved_without_waiting_for_the_disk(auth_setup, isolated_schema):
+    """
+    The nonce may be confirmed together with the request's own work, which comes later. That work must wait for the
+    disk itself, so the setting must not stay on the connection that the next user gets from the pool.
+    """
+    connection, schema_name = isolated_schema
+    # A trigger is a small program that the database runs at every insert. This one writes down the setting in force.
+    await connection.execute(
+        f"""
+        CREATE TABLE {schema_name}.seen (setting TEXT);
+        CREATE FUNCTION {schema_name}.note_setting() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            INSERT INTO {schema_name}.seen VALUES (current_setting('synchronous_commit'));
+            RETURN NEW;
+        END $$;
+        CREATE TRIGGER note BEFORE INSERT ON {schema_name}.bank_request_nonces
+            FOR EACH ROW EXECUTE FUNCTION {schema_name}.note_setting();
+        """
+    )
+    app, clock = auth_setup["app"], auth_setup["clock"]
+    headers = make_signed_headers(
+        key=auth_setup["key_bank_0"], secret=SECRET_BANK_0, method="GET", path="/api/v1/test-get", body=b"",
+        clock=clock, nonce="nonce_of_the_disk_test",
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/api/v1/test-get", headers=headers)).status_code == 200
+
+    assert await connection.fetchval(f"SELECT setting FROM {schema_name}.seen") == "off"
+    # The pool gives out the connection used last, so this is the one that saved the nonce.
+    async with app.state.pool.acquire() as next_user:
+        assert await next_user.fetchval("SHOW synchronous_commit") == "on"

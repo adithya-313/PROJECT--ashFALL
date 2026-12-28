@@ -38,6 +38,8 @@ const MODEL: ModelResponse = {
   model_cards: { payment: {}, account: {} },
   scoring_modes: { bank_0: "models_with_fallback" },
   thresholds: { hold: 0.7, warn: 0.4, applies_to: "raw_score", source: "config/decision_thresholds.yaml" },
+  operating_points: [],
+  score_readers: [],
   explanations: { enabled: true, reason: null, booster_sha256: null, onnx_sha256: null, card_booster_sha256: null, card_onnx_sha256: null },
 };
 

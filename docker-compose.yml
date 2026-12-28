@@ -19,6 +19,7 @@ services:
       TRITON_HTTP_URL: triton:8000
       # Set here and not only in .env, because an older .env still says 2 (see infra/docker/gunicorn_conf.py).
       KEEPALIVE: "75"
+      WORKER_COUNT: "3"
     ports:
       - "8000:8000"
     volumes:
@@ -314,6 +315,8 @@ services:
       - ./reports/level_18:/app/reports/level_18:ro
       # The recovery chart reads the committed result of evaluation/recovery_curve.py (api/v1/console_traces.py).
       - ./reports/level_23:/app/reports/level_23:ro
+      # The Ops page reads the committed load run of benchmarks/load_run.py (api/v1/console_ops.py).
+      - ./reports/loadtest:/app/reports/loadtest:ro
       # The console explanation reads the frozen booster and the served ONNX directly from disk.
       - ./runs/full/payment_model_v2/C1:/app/runs/full/payment_model_v2/C1:ro
       - ./serving/model_repository/mule_payment_xgb/1:/app/serving/model_repository/mule_payment_xgb/1:ro

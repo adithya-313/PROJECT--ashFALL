@@ -48,6 +48,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/ops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Ops Page
+         * @description Returns the committed SIMULATED load run: times, answers and peak of every configuration, the overload, and how
+         *     old the live facts were. `report` is null when no run was committed yet; an incomplete one answers 503.
+         */
+        get: operations["read_ops_page_v1_console_ops_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/console/ops/charts/{configuration}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Saved Charts
+         * @description Returns the saved charts of one configuration as an SVG picture. Unknown configuration -> 404.
+         */
+        get: operations["read_saved_charts_v1_console_ops_charts__configuration__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/recovery": {
         parameters: {
             query?: never;
@@ -78,9 +119,11 @@ export interface paths {
         };
         /**
          * Read Account Page
-         * @description Returns "payment risk over time" for one account: the SENT series (this bank's decisions for payments from
-         *     the account), the RECEIVED series (this bank's credit payments to the account, with the decision behind
-         *     each), the labels the bank holds, and the latest 20 decisions involving it.
+         * @description Returns the risk of an account's payments and, apart from it, the stored scores of the account itself.
+         *
+         *     The payments come as the SENT series (this bank's decisions for payments from the account) and the RECEIVED
+         *     series (this bank's credit payments to the account, with the decision behind each). The labels the bank holds and
+         *     the latest 20 decisions involving the account are there as well.
          *
          *     Each series is the latest 2000 points, oldest first, with a truncation flag. An account with no row in this
          *     bank answers 404; an unknown bank answers 404 too.
@@ -350,6 +393,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/console/{bank_id}/decisions/{payment_id}/inside-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Inside Model
+         * @description Shows one stored model decision from inside the model: every tree's questions and vote, and with `change`
+         *     the same for another value of one fact. Read-only. The votes are only given when they add up to the
+         *     stored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision
+         *     no model made -> 409; an unknown fact or value -> 422; over the per-bank allowance -> 429.
+         */
+        post: operations["read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/console/{bank_id}/decisions/{payment_id}/what-if": {
         parameters: {
             query?: never;
@@ -529,7 +595,7 @@ export interface components {
         };
         /**
          * AccountResponse
-         * @description The "payment risk over time" page of one account.
+         * @description The page of one account: the risk of its payments, and apart from it the risk of the account itself.
          *
          *     SENT points come from the decisions this bank made for the account; RECEIVED points come from the bank's
          *     own credit transactions joined to its decisions. Each series is the latest 2000 points, oldest first, and
@@ -538,6 +604,7 @@ export interface components {
         AccountResponse: {
             /** Account Id */
             account_id: string;
+            account_risk: components["schemas"]["AccountRiskHistory"];
             /** Bank Id */
             bank_id: string;
             /** Labels */
@@ -552,6 +619,37 @@ export interface components {
             sent: components["schemas"]["AccountPoint"][];
             /** Sent Truncated */
             sent_truncated: boolean;
+        };
+        /**
+         * AccountRiskHistory
+         * @description The account's stored scores, oldest first. "none": it was never scored. "unavailable": the store did not answer,
+         *     so nothing can be said; the points are then empty as well.
+         */
+        AccountRiskHistory: {
+            /** Points */
+            points: components["schemas"]["AccountRiskPoint"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "scored" | "none" | "unavailable";
+        };
+        /**
+         * AccountRiskPoint
+         * @description One stored score of the account itself: how likely it belongs to a money mule. This is not the risk of a payment.
+         */
+        AccountRiskPoint: {
+            /** Moment */
+            moment: string;
+            /** Raw Score */
+            raw_score: number;
+            /** Rules Fired */
+            rules_fired: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "day_close" | "live";
         };
         /**
          * ActionDecision
@@ -705,6 +803,20 @@ export interface components {
             rejected: number;
             /** Released */
             released: number;
+        };
+        /**
+         * AnswerCounts
+         * @description How the requests of one part of the run ended. `lost` got no answer within the caller's patience.
+         */
+        AnswerCounts: {
+            /** By Model */
+            by_model: number;
+            /** By Rules */
+            by_rules: number;
+            /** Lost */
+            lost: number;
+            /** Requests */
+            requests: number;
         };
         /**
          * Appeal
@@ -958,6 +1070,26 @@ export interface components {
             total_open: number;
         };
         /**
+         * ChangedVotes
+         * @description The votes with one fact changed. `moved_trees` are the trees (from 1) whose vote is another one now.
+         */
+        ChangedVotes: {
+            /** After */
+            after: number | string | null;
+            /** Before */
+            before: unknown;
+            /** Fact */
+            fact: string;
+            /** Margin */
+            margin: number;
+            /** Moved Trees */
+            moved_trees: number[];
+            /** Score */
+            score: number;
+            /** Trees */
+            trees: components["schemas"]["TreePath"][];
+        };
+        /**
          * DecisionCountSlice
          * @description How one bank answered the payments whose event time falls in one slice of the window.
          */
@@ -1114,10 +1246,128 @@ export interface components {
             /** Stored */
             stored?: number | null;
         };
+        /**
+         * FactChange
+         * @description One fact with another value. `value` is a number, one of the fact's words, or null for "not known".
+         */
+        FactChange: {
+            /** Fact */
+            fact: string;
+            /** Value */
+            value: number | string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * InProcessMode
+         * @description Payments per second with and without HTTP, and the cost of row-level security. A pace, never a waiting time.
+         */
+        InProcessMode: {
+            /** Isolation Cost Ms Per Payment */
+            isolation_cost_ms_per_payment: number;
+            /** Payments Per Second */
+            payments_per_second: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * InsideModelRequest
+         * @description An optional changed fact. Without one, only the stored decision is shown.
+         */
+        InsideModelRequest: {
+            change?: components["schemas"]["FactChange"] | null;
+        };
+        /**
+         * InsideModelResponse
+         * @description The model from inside for one stored decision, or the reason why it cannot be shown.
+         */
+        InsideModelResponse: {
+            /** Available */
+            available: boolean;
+            changed?: components["schemas"]["ChangedVotes"] | null;
+            /** Fact Count */
+            fact_count?: number | null;
+            /** Facts */
+            facts?: components["schemas"]["ModelFact"][] | null;
+            logged?: components["schemas"]["ModelVotes"] | null;
+            /** Reason */
+            reason?: string | null;
+            /** Start */
+            start?: number | null;
+            /** Stored Score */
+            stored_score?: number | null;
+            /** Tree Count */
+            tree_count?: number | null;
+        };
+        /**
+         * LagLine
+         * @description The highest point of one chart about the live facts. `unit` is "s" for seconds and "short" for a number.
+         */
+        LagLine: {
+            /** Highest */
+            highest: number | null;
+            /** Title */
+            title: string;
+            /** Unit */
+            unit: string;
+        };
+        /**
+         * LoadConfiguration
+         * @description One of the three ways the plant was run, with everything that was measured in it.
+         */
+        LoadConfiguration: {
+            /** Lag */
+            lag: components["schemas"]["LagLine"][];
+            /** Name */
+            name: string;
+            overload: components["schemas"]["Overload"];
+            /** Peak Per Second */
+            peak_per_second: number | null;
+            /** Steps */
+            steps: components["schemas"]["LoadStep"][];
+            /** With Live Facts */
+            with_live_facts: boolean;
+            /** With Pipeline */
+            with_pipeline: boolean;
+        };
+        /**
+         * LoadReport
+         * @description The committed load run.
+         */
+        LoadReport: {
+            /** Budget Ms */
+            budget_ms: number;
+            /** Commit */
+            commit: string;
+            /** Configurations */
+            configurations: components["schemas"]["LoadConfiguration"][];
+            in_process: components["schemas"]["InProcessMode"];
+            /** Model Share Min */
+            model_share_min: number;
+            /** Recorded At */
+            recorded_at: string;
+            /** Recorded On */
+            recorded_on: string;
+        };
+        /**
+         * LoadStep
+         * @description One pace that was held for a while. `not_reached_because` is empty when everything about it was right.
+         */
+        LoadStep: {
+            answers: components["schemas"]["AnswerCounts"];
+            /** Not Reached Because */
+            not_reached_because: string[];
+            /** Not Sent In Time */
+            not_sent_in_time: number;
+            /** P50 Ms */
+            p50_ms: number | null;
+            /** P99 Ms */
+            p99_ms: number | null;
+            /** Per Second */
+            per_second: number;
         };
         /**
          * ModelCards
@@ -1134,8 +1384,25 @@ export interface components {
             };
         };
         /**
+         * ModelFact
+         * @description One fact the model uses, with the value it had. `words` lists the allowed words of a fact made of words.
+         */
+        ModelFact: {
+            /** Definition */
+            definition: string | null;
+            /** Group */
+            group: string | null;
+            /** Name */
+            name: string;
+            /** Value */
+            value: unknown;
+            /** Words */
+            words: string[] | null;
+        };
+        /**
          * ModelResponse
-         * @description The Level 18 saved files, unchanged, plus the per-bank scoring switch the decision path is using.
+         * @description The Level 18 saved files, unchanged, plus how the engine uses the models: the per-bank scoring switch, the cuts, and
+         *     which part reads which score.
          */
         ModelResponse: {
             /** Calibration */
@@ -1155,10 +1422,14 @@ export interface components {
                 [key: string]: unknown;
             };
             model_cards: components["schemas"]["ModelCards"];
+            /** Operating Points */
+            operating_points: components["schemas"]["OperatingPoint"][];
             /** Reason Codes */
             reason_codes: {
                 [key: string]: unknown;
             };
+            /** Score Readers */
+            score_readers: components["schemas"]["ScoreReader"][];
             /** Scoring Modes */
             scoring_modes: {
                 [key: string]: string;
@@ -1178,6 +1449,55 @@ export interface components {
             source: string;
             /** Warn */
             warn: number;
+        };
+        /**
+         * ModelVotes
+         * @description Every tree for one set of facts, in the model's order. start + the sum of the votes = margin, and margin gives
+         *     the score.
+         */
+        ModelVotes: {
+            /** Margin */
+            margin: number;
+            /** Score */
+            score: number;
+            /** Trees */
+            trees: components["schemas"]["TreePath"][];
+        };
+        /**
+         * OperatingPoint
+         * @description One cut on a model's raw score, with what happens there. `share` is the part of all payments above it.
+         */
+        OperatingPoint: {
+            /** Cut */
+            cut: number;
+            /** Meaning */
+            meaning: string;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "payment" | "account";
+            /** Name */
+            name: string;
+            /** Share */
+            share: number | null;
+        };
+        /**
+         * OpsResponse
+         * @description The Ops page. `report` is null as long as no load run was committed; that is a normal state.
+         */
+        OpsResponse: {
+            report: components["schemas"]["LoadReport"] | null;
+        };
+        /**
+         * Overload
+         * @description A pace far beyond the capacity, and the calm time after it.
+         */
+        Overload: {
+            afterwards: components["schemas"]["AnswerCounts"];
+            during: components["schemas"]["AnswerCounts"];
+            /** Per Second */
+            per_second: number;
         };
         /**
          * OverviewResponse
@@ -1362,6 +1682,20 @@ export interface components {
             tracer_at_collectors: number;
             /** Tracer Held */
             tracer_held: number;
+        };
+        /**
+         * ScoreReader
+         * @description One part of the engine and the score it reads. `model` is null for a part that reads no score.
+         */
+        ScoreReader: {
+            /** Model */
+            model: ("payment" | "account") | null;
+            /** Part */
+            part: string;
+            /** Reads */
+            reads: string;
+            /** Where */
+            where: string;
         };
         /**
          * ShadowLogItem
@@ -1646,6 +1980,36 @@ export interface components {
             /** Trace Id */
             trace_id: number;
         };
+        /**
+         * TreePath
+         * @description The questions one tree asked, in order, and the vote at the end.
+         */
+        TreePath: {
+            /** Questions */
+            questions: components["schemas"]["TreeQuestion"][];
+            /** Tree */
+            tree: number;
+            /** Vote */
+            vote: number;
+        };
+        /**
+         * TreeQuestion
+         * @description One question on the way through a tree: is `fact` below `limit`? `answer` is "unknown" when the fact is missing; the
+         *     tree then goes the way it learned for missing facts.
+         */
+        TreeQuestion: {
+            /**
+             * Answer
+             * @enum {string}
+             */
+            answer: "yes" | "no" | "unknown";
+            /** Fact */
+            fact: string;
+            /** Limit */
+            limit: number;
+            /** Value */
+            value: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1781,6 +2145,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelResponse"];
+                };
+            };
+        };
+    };
+    read_ops_page_v1_console_ops_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsResponse"];
+                };
+            };
+        };
+    };
+    read_saved_charts_v1_console_ops_charts__configuration__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                configuration: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2201,6 +2614,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExplainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_inside_model_v1_console__bank_id__decisions__payment_id__inside_model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bank_id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsideModelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsideModelResponse"];
                 };
             };
             /** @description Validation Error */

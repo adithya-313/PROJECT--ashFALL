@@ -123,6 +123,8 @@ const MODEL: ModelResponse = {
   model_cards: { payment: {}, account: {} },
   scoring_modes: { bank_0: "models_with_fallback" },
   thresholds: { hold: 0.7, warn: 0.4, applies_to: "raw_score", source: "config/decision_thresholds.yaml" },
+  operating_points: [],
+  score_readers: [],
   explanations: {
     enabled: true,
     reason: null,
@@ -170,6 +172,7 @@ const ACCOUNT_NULL_SCORES: AccountResponse = {
   received_truncated: false,
   labels: [],
   recent_payments: [],
+  account_risk: { state: "none", points: [] },
 };
 for (let index = 0; index < 38; index += 1) {
   const minutes = String(index).padStart(2, "0");
@@ -410,9 +413,12 @@ test("8 the calibration chart plots every stored point", async ({ page }) => {
   await mockApi(page, { model: { ...MODEL, calibration: calibration as unknown as Record<string, unknown> } });
   await page.goto("/engine/model");
 
-  const chart = page.getByTestId("calibration-chart");
-  await expect(chart).toBeVisible();
-  await expect(chart).toHaveAttribute("data-points", String(expected));
+  // The payment model and the account model have a chart each; together they show every stored point.
+  const charts = page.getByTestId("calibration-chart");
+  await expect(charts).toHaveCount(2);
+  const plotted = await charts.evaluateAll((items) => items.map((item) => Number(item.getAttribute("data-points"))));
+  expect(plotted.every((count) => count > 0)).toBe(true);
+  expect(plotted[0] + plotted[1]).toBe(expected);
   await expect(page.getByTestId("calibration-point")).toHaveCount(expected);
 });
 

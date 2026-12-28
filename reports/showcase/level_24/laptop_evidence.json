@@ -1,0 +1,125 @@
+{
+  "recorded_at": "2026-12-28T19:41:41+00:00",
+  "recorded_on": "Windows-11-10.0.26300-SP0",
+  "simulated": true,
+  "checks": {
+    "24-3": {
+      "scored_after_seconds": 8.1,
+      "score_includes_facts_up_to": "2026-12-28T19:37:58.053802+00:00",
+      "payment_time": "2026-12-28T19:37:58.053802+00:00",
+      "payments_sent_to_the_topic": 1
+    },
+    "24-1": {
+      "steps_per_second": {
+        "4": {
+          "requests": 120,
+          "not_sent_in_time": 0,
+          "answers": {
+            "model": 120
+          },
+          "p50_ms": 35.6,
+          "p99_ms": 66.9,
+          "max_ms": 78.5
+        },
+        "8": {
+          "requests": 240,
+          "not_sent_in_time": 0,
+          "answers": {
+            "model": 240
+          },
+          "p50_ms": 31.2,
+          "p99_ms": 68.3,
+          "max_ms": 94.7
+        }
+      },
+      "beyond_per_second": 240,
+      "beyond": {
+        "requests": 1623,
+        "not_sent_in_time": 1978,
+        "answers": {
+          "model": 4,
+          "rules_timeout": 2,
+          "rules_incomplete_request": 1596,
+          "lost": 21
+        },
+        "p50_ms": 3930.3,
+        "p99_ms": 11185.0,
+        "max_ms": 12170.9
+      },
+      "after": {
+        "requests": 121,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 121
+        },
+        "p50_ms": 39.9,
+        "p99_ms": 73.8,
+        "max_ms": 821.2
+      }
+    },
+    "24-2": {
+      "repetitions": 5,
+      "bursts": {
+        "8": {
+          "answers": {
+            "model": 39,
+            "rules:timeout": 1
+          },
+          "ten_calm_ones_after": {
+            "model": 10
+          }
+        },
+        "16": {
+          "answers": {
+            "rules:incomplete_request": 21,
+            "model": 52,
+            "rules:timeout": 7
+          },
+          "ten_calm_ones_after": {
+            "model": 10
+          }
+        },
+        "32": {
+          "answers": {
+            "model": 27,
+            "rules:incomplete_request": 130,
+            "rules:timeout": 3
+          },
+          "ten_calm_ones_after": {
+            "model": 10
+          }
+        }
+      }
+    },
+    "24-4": {
+      "phases": {
+        "before": {
+          "model": 80
+        },
+        "while_stopped": {
+          "rules:timeout": 80
+        },
+        "after": {
+          "model": 80
+        }
+      },
+      "live_scoring": {
+        "tries_without_the_model": 4,
+        "rounds_after_it_came_back": 7,
+        "pipeline_still_running": true
+      }
+    }
+  },
+  "inputs_sha256": {
+    "showcase/level_24_checks.py": "7f7f8ce5369d3cef1ebfbc2f1780e042fe40c1d5ec026e7486113a03ab086af1",
+    "showcase/level_24_plant.py": "1e69f683e777abb15936804bd068978b9fb0ef062aaf00bd571b1c3baaa20fd6",
+    "benchmarks/k6/live_plant.js": "490f1ebdffd9d70811fd9543022be722c62ea02d02ee0befac34f567a4cbaa73",
+    "api/v1/bank_service.py": "fc3730b7d875545ec34af372b657f01b6aec640539b3934395e439ce3d06f1f4",
+    "api/v1/decision_scoring.py": "6ae4904e29a41e8eba2ce52766d705d705df0ffca9ecaba9bf20b08b6518ade6",
+    "decisions/payment_scorer.py": "785744679e831bbfa50c0bf24f49a1993e0109bcc16d391c62d493caa0831545",
+    "features/registry_prefetch.py": "d95d599a505d57ec73c4c4f9a03f81f0ba7842e580641182dfb51e613690bfc9",
+    "features/idle_partitions.py": "d42c5ca994723e7f5a8c5f99e0de77d89be8e5fd52584963a8239da987d9ed98",
+    "features/live_account_risk.py": "0a0c4583a613b001585fdf93d99a43c5f86de55a2af3b2b22c0be1ce69ef7565",
+    "infra/docker/gunicorn_conf.py": "b91ab97a92f0f2e25cfa1aabcd48059c52936e1786d767eefcb865a0d900f63c"
+  }
+}

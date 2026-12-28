@@ -1,12 +1,12 @@
 {
-  "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty",
-  "run_id": "f3eb00a71c345e28",
-  "started_at": "2026-12-24T14:12:57+00:00",
-  "finished_at": "2026-12-24T14:20:58+00:00",
-  "total_wall_seconds": 481.122907,
+  "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty",
+  "run_id": "5a1a71a99af6e40b",
+  "started_at": "2026-12-27T14:59:03+00:00",
+  "finished_at": "2026-12-27T16:03:51+00:00",
+  "total_wall_seconds": 3887.604987,
   "playwright": {
-    "tests": 5,
-    "passed": 5,
+    "tests": 7,
+    "passed": 7,
     "failed": 0,
     "runs": [
       {
@@ -38,14 +38,28 @@
         "tests": 1,
         "passed": 1,
         "failed": 0
+      },
+      {
+        "label": "inside-model-votes",
+        "tests": 1,
+        "passed": 1,
+        "failed": 0
+      },
+      {
+        "label": "inside-model-no-file",
+        "tests": 1,
+        "passed": 1,
+        "failed": 0
       }
     ]
   },
   "screenshots": {
-    "account-long-history.png": "cecee44acbc9a39dbe7b0ae9570e5a290aa0a00d4a39baa5089056156a02569f",
-    "console-unavailable.png": "813dacd5a363cf2278fa749f2116f7f5fc8855040117ec044898f91acbcc101b",
-    "live-decisions.png": "4098122a7094eaf7ceff3995a62211313f0cc7a830a3088cb4d353e259d4dc41",
-    "proof-tab.png": "9c1585e011fa8babd76ad789466f550aa18de285540f487c607f9a83fc3ac465",
+    "account-long-history.png": "6664413c1a008e686c9ac7331bd2084028ff935e2972d233634430cf2602f2b9",
+    "console-unavailable.png": "4331b3b060bceac23d0d61d8e640cb52841dd2becc40c888ef95ac76a6cb7c9f",
+    "inside-model-no-file.png": "c3364663565637993efd1bac0f3c2c4ce04ef25dc06ae1d22174df9644c4e8eb",
+    "inside-model-votes.png": "60ec13a4c3744cd7d8d5a9b59d8c8c11df637d312d82080266f768182a3ecfac",
+    "live-decisions.png": "faddcacbc052901479319ee934b00593b1060277274c279e6956a2d78d3af5a0",
+    "proof-tab.png": "cd79df60854b220989306d497ff89bf675da1b9139bf7ca8b7332f9aa6a976b5",
     "score-raw-30c6aaa7b75f62f1-p-000788.png": "a7b348707bc7ec6371532fdfbdc67f9361944f729d506f94aeada35a7acf8180",
     "score-raw-30c6aaa7b75f62f1-p-000791.png": "ff556406c348abfc52b1693812ed75bc76c210cdeeca07237285a4dd04e58ed4",
     "score-raw-30c6aaa7b75f62f1-p-000793.png": "a5abaf0c39ed3278b01fd9d72e56a1046d572d0260f71188cac3d36cd424714a",
@@ -55,6 +69,9 @@
     "score-raw-3e219026b25738fc-p-000788.png": "e2fd7202f09545f54ca99a645042a4fda06d77711dc97a407776296e5ccf9483",
     "score-raw-3e219026b25738fc-p-000791.png": "82d1ba3cacd3f021f5bfa8e3f3ad888d44cb7a958606e96c97671b611bff54b1",
     "score-raw-3e219026b25738fc-p-000793.png": "c1702d81346190bf2d312e7eda158c4abcf679cb32b55e6cfcbb737ef23159b5",
+    "score-raw-5a1a71a99af6e40b-p-000788.png": "3b1953661e50acc42202a17765e7dbfd32e9b11d4eeb26990791f31a0576c76e",
+    "score-raw-5a1a71a99af6e40b-p-000791.png": "b77b50771d8dab35a4f680bcd971847f79aab8965af205c140474097956b5a44",
+    "score-raw-5a1a71a99af6e40b-p-000793.png": "71ba1a37dd48ab02442a27c51befa705b7de4b42b69f130e3aed823f7df84ee2",
     "score-raw-87673538014956b5-p-000788.png": "8505d8d2962daaee1d0ec10b132fb86e81894e0dcd104e90f5e68a370330e942",
     "score-raw-87673538014956b5-p-000791.png": "7640db69858ea2d59c4cfb76904f7d991c134735a976a19be83b218bac116dec",
     "score-raw-87673538014956b5-p-000793.png": "da76b226fa44f4176a6c589f4d13d77a925e6d4d8bb55b6eee9496df3c351913",
@@ -66,34 +83,38 @@
     "score-raw-f3eb00a71c345e28-p-000793.png": "e86b22956407b5b8f7caa2c10461f7f0e6d830cacfef8591e57ab06f7d2f4e15"
   },
   "inputs_sha256": {
-    "showcase/level_20_u.py": "5a4d6451fb44ffa556f3d2d9ecca32ef7c1d230879757c2f83f6d4e88f5b3033",
-    "ui/e2e/showcase-u.spec.ts": "ad366c77d62c0b3218a2f322468984d1188c256b9ed687c31a9dedd5ee8c3195",
+    "showcase/level_20_u.py": "0284437932bf3fc724d3cdea1a63fc9dbfbd042789a2f8b82ab23d1956d90c1b",
+    "ui/e2e/showcase-u.spec.ts": "d97ad5e2df7ce5c7ec146ba93cdb4e41c5bf4be3b6290b6e78c94bd15012ab00",
     "ui/playwright.showcase.config.ts": "885eed6a9afc43862f244509ddcefcc59d70e17fb6a9914be213a8b4bef9cf09",
     "config/console_what_if_switches.yaml": "a176323129fbf4b4be68a5923b57914c942e299f677c4c4e85a6ee85d20e30ba",
-    "ui/src/pages/AccountPage.tsx": "70a612f40ba8e7224983e6fae770c86066b01b39ec5dcedff8a73e9d6f335d06",
+    "api/v1/console_inside_model.py": "c154d0c354c58a08568b9898c4661d6bb5544a283951ca6540dbabb9efe16704",
+    "ui/src/pages/InsideModelPage.tsx": "cd75fe372891e1363e5751ac3505580c80d0567cb1b04e55923bdd1e549f49ea",
+    "ui/src/model/VoteStrip.tsx": "83f0f0a293109b70f95a8d4f3f74fd05382620c433af7aeb2308944f5e222866",
+    "ui/src/model/TreeQuestions.tsx": "fa630a9b64b367f90feff3c6566ecf896d5772d0f7baf81746d632f26b823402",
+    "ui/src/pages/AccountPage.tsx": "9fecb67dfacfa7a426ab317ad77575537d777f66e31f6a6f7d8ad61015967385",
     "ui/src/pages/LivePage.tsx": "731b18924637ccb4317785bd9b0cc6c5c281a5e8303c4487fd7796b08aa11e17",
     "ui/src/pages/ProofPage.tsx": "f93591e9f9ad19d0ed336e1f393f219eb2178a9e0be8df54170123aa5c910294",
-    "ui/src/routes.ts": "68c1f7c7c5b30b767ccf7e75fe1c08ed0d41c1fadb1ac51e0cb967e75ddf75d8"
+    "ui/src/routes.ts": "36b92574eee3254850385760351eac18f0fc59ca530c6fdddc97e5f46a918a68"
   },
   "checks": {
     "20u-1": {
       "status": "PASS",
-      "key_number": "9 decisions in the window (0 held) equal the overview; stream event f3eb00a71c345e28-p-000001",
+      "key_number": "9 decisions in the window (0 held) equal the overview; stream event 5a1a71a99af6e40b-p-000001",
       "numbers": {
         "decisions_in_db": 9,
         "overview_total": 9,
         "held_in_db": 0,
         "overview_hold": 0,
         "window_seconds": 86400,
-        "stream_event_payment_id": "f3eb00a71c345e28-p-000001",
+        "stream_event_payment_id": "5a1a71a99af6e40b-p-000001",
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 19
+        "screenshots": 22
       },
-      "started_at": "2026-12-24T14:12:57+00:00",
-      "finished_at": "2026-12-24T14:19:22+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T14:59:03+00:00",
+      "finished_at": "2026-12-27T16:01:23+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "20u-2": {
       "status": "PASS",
@@ -105,19 +126,19 @@
         "model_page_files_equal": 6,
         "score_raw": [
           {
-            "payment_id": "f3eb00a71c345e28-p-000793",
+            "payment_id": "5a1a71a99af6e40b-p-000793",
             "api_score_raw": 0.0063915252685546875,
             "expected_text": "raw score 0.0064",
             "screen_text": "raw score 0.0064"
           },
           {
-            "payment_id": "f3eb00a71c345e28-p-000791",
+            "payment_id": "5a1a71a99af6e40b-p-000791",
             "api_score_raw": 0.0198938250541687,
             "expected_text": "raw score 0.0199",
             "screen_text": "raw score 0.0199"
           },
           {
-            "payment_id": "f3eb00a71c345e28-p-000788",
+            "payment_id": "5a1a71a99af6e40b-p-000788",
             "api_score_raw": 0.007006347179412842,
             "expected_text": "raw score 0.0070",
             "screen_text": "raw score 0.0070"
@@ -127,7 +148,7 @@
         "score_raw_browser_passed": 1,
         "explanations": [
           {
-            "payment_id": "f3eb00a71c345e28-p-000793",
+            "payment_id": "5a1a71a99af6e40b-p-000793",
             "bias": -4.2374114990234375,
             "contribution_sum": -0.8089647433907885,
             "recomputed": 0.006391487558156739,
@@ -135,7 +156,7 @@
             "abs_diff": 3.771039794840669e-8
           },
           {
-            "payment_id": "f3eb00a71c345e28-p-000791",
+            "payment_id": "5a1a71a99af6e40b-p-000791",
             "bias": -4.2374114990234375,
             "contribution_sum": 0.34016066888625573,
             "recomputed": 0.019893838559466477,
@@ -143,7 +164,7 @@
             "abs_diff": 1.3505297775939784e-8
           },
           {
-            "payment_id": "f3eb00a71c345e28-p-000788",
+            "payment_id": "5a1a71a99af6e40b-p-000788",
             "bias": -4.2374114990234375,
             "contribution_sum": -0.7164928867940148,
             "recomputed": 0.007006370890855384,
@@ -151,21 +172,21 @@
             "abs_diff": 2.371144254206814e-8
           }
         ],
-        "altered_payment_id": "f3eb00a71c345e28-p-000793",
+        "altered_payment_id": "5a1a71a99af6e40b-p-000793",
         "altered_feature": "first_payment_to_payee",
         "altered_available": false,
         "tolerance": 0.00001
       },
-      "started_at": "2026-12-24T14:19:22+00:00",
-      "finished_at": "2026-12-24T14:19:29+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T16:01:23+00:00",
+      "finished_at": "2026-12-27T16:01:31+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "20u-3": {
       "status": "PASS",
-      "key_number": "f3eb00a71c345e28-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
+      "key_number": "5a1a71a99af6e40b-p-000793 allow -> hold when payee_registry_match changes; counts unchanged (795 decisions, 392 features, 1574 transactions, 1574 outbox)",
       "numbers": {
-        "payment_id": "f3eb00a71c345e28-p-000793",
+        "payment_id": "5a1a71a99af6e40b-p-000793",
         "switch": "payee_registry_match",
         "from": false,
         "to": true,
@@ -203,31 +224,31 @@
           ]
         }
       },
-      "started_at": "2026-12-24T14:19:29+00:00",
-      "finished_at": "2026-12-24T14:19:30+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T16:01:31+00:00",
+      "finished_at": "2026-12-27T16:01:32+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "20u-4": {
       "status": "PASS",
-      "key_number": "1248 sent points for acc_person_000003 (>= 1000), overflow 0 px, unknown account 404",
+      "key_number": "1233 sent points for acc_person_000018 (>= 1000), overflow 0 px, unknown account 404",
       "numbers": {
-        "account_id": "acc_person_000003",
+        "account_id": "acc_person_000018",
         "posted_decisions": 1200,
-        "sent_points": 1248,
+        "sent_points": 1233,
         "received_points": 0,
-        "points": 1248,
+        "points": 1233,
         "sent_truncated": false,
         "unknown_account_status": 404,
         "overflow_px": 0,
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 22
+        "screenshots": 25
       },
-      "started_at": "2026-12-24T14:19:30+00:00",
-      "finished_at": "2026-12-24T14:20:04+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T16:01:32+00:00",
+      "finished_at": "2026-12-27T16:02:14+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "20u-5": {
       "status": "PASS",
@@ -239,16 +260,16 @@
         "api_restarted_total": 9,
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 22
+        "screenshots": 25
       },
-      "started_at": "2026-12-24T14:20:04+00:00",
-      "finished_at": "2026-12-24T14:20:18+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T16:02:14+00:00",
+      "finished_at": "2026-12-27T16:02:25+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "20u-6": {
       "status": "PASS",
-      "key_number": "17 levels listed; 17 Proof statuses equal result.json",
+      "key_number": "18 levels listed; 18 Proof statuses equal result.json",
       "numbers": {
         "proof_levels": [
           [
@@ -317,6 +338,10 @@
           ],
           [
             23,
+            "not_run_yet"
+          ],
+          [
+            24,
             "not_run_yet"
           ]
         ],
@@ -388,21 +413,57 @@
           [
             23,
             "not_run_yet"
+          ],
+          [
+            24,
+            "not_run_yet"
           ]
         ],
-        "matching_levels": 17,
+        "matching_levels": 18,
         "browser_tests": 1,
         "browser_passed": 1,
-        "screenshots": 22
+        "screenshots": 25
       },
-      "started_at": "2026-12-24T14:20:18+00:00",
-      "finished_at": "2026-12-24T14:20:22+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T16:02:25+00:00",
+      "finished_at": "2026-12-27T16:02:30+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
+    },
+    "20u-8": {
+      "status": "PASS",
+      "key_number": "104 votes add up to 3 stored scores within 3.6e-08; another receiver risk moved 54 votes and wrote 0 rows; without the file: 0 votes",
+      "numbers": {
+        "decisions": 3,
+        "trees": 104,
+        "facts": 54,
+        "largest_difference": 3.6241488083135764e-8,
+        "score_before": 0.0063914890270666035,
+        "score_with_change": 0.21590064653269972,
+        "moved_trees": 54,
+        "counts_before": {
+          "bank_decision_requests": 1995,
+          "feature_log": 1592,
+          "transactions": 1574,
+          "outbox": 1574
+        },
+        "counts_after": {
+          "bank_decision_requests": 1995,
+          "feature_log": 1592,
+          "transactions": 1574,
+          "outbox": 1574
+        },
+        "bars_on_screen": 104,
+        "bars_without_file": 0,
+        "reason_without_file": "model file not available"
+      },
+      "started_at": "2026-12-27T16:02:30+00:00",
+      "finished_at": "2026-12-27T16:03:02+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     },
     "20u-7": {
       "status": "PASS",
-      "key_number": "7 gates exited 0 in 474 s; evidence written",
+      "key_number": "7 gates exited 0 in 3880 s; evidence written",
       "numbers": {
         "gates": [
           {
@@ -450,14 +511,14 @@
         ],
         "gate_count": 7,
         "ui_dependencies_installed": false,
-        "total_wall_seconds": 473.776228,
-        "screenshots": 22,
+        "total_wall_seconds": 3880.107645,
+        "screenshots": 27,
         "evidence_path": "reports\\showcase\\level_20\\part_u\\laptop_evidence.json"
       },
-      "started_at": "2026-12-24T14:20:22+00:00",
-      "finished_at": "2026-12-24T14:20:58+00:00",
-      "run_id": "f3eb00a71c345e28",
-      "commit": "f31d0dc884fc0d53e20b5068ccd2a1ea4e825858+dirty"
+      "started_at": "2026-12-27T16:03:02+00:00",
+      "finished_at": "2026-12-27T16:03:51+00:00",
+      "run_id": "5a1a71a99af6e40b",
+      "commit": "b80d6d50e81246738de2d3b23312aa3e5788dfdc+dirty"
     }
   }
 }

@@ -17,17 +17,21 @@ logger = get_logger(__name__)
 
 # Prometheus gauges — each one holds the latest reading from nvidia-smi.
 # Prometheus scrapes these values whenever it hits /metrics.
+# The API runs as several processes that all read the same GPU. "livemostrecent" shows the newest reading only once.
 gpu_utilization_percent = Gauge(
     "gpu_utilization_percent",
     "GPU compute utilization as a percentage (0-100)",
+    multiprocess_mode="livemostrecent",
 )
 gpu_vram_used_mb = Gauge(
     "gpu_vram_used_mb",
     "GPU VRAM currently in use, in megabytes",
+    multiprocess_mode="livemostrecent",
 )
 gpu_power_draw_watts = Gauge(
     "gpu_power_draw_watts",
     "GPU power draw in watts",
+    multiprocess_mode="livemostrecent",
 )
 
 

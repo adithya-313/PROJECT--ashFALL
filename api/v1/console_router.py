@@ -25,6 +25,8 @@ from fastapi.responses import StreamingResponse
 
 from api.v1 import console_explain
 from api.v1.bank_scope import bank_scoped_transaction, load_known_banks
+from api.v1.console_account_risk import find_account_run, read_account_risk
+from api.v1.console_inside_model import InsideModelRequest, InsideModelResponse, look_inside
 from api.v1.console_models import (
     AccountResponse,
     ActionDetail,
@@ -237,9 +239,11 @@ async def read_approvals(bank_id: str, request: Request) -> ApprovalList:
 @router.get("/{bank_id}/accounts/{account_id}", response_model=AccountResponse)
 async def read_account_page(bank_id: str, account_id: str, request: Request) -> AccountResponse:
     """
-    Returns "payment risk over time" for one account: the SENT series (this bank's decisions for payments from
-    the account), the RECEIVED series (this bank's credit payments to the account, with the decision behind
-    each), the labels the bank holds, and the latest 20 decisions involving it.
+    Returns the risk of an account's payments and, apart from it, the stored scores of the account itself.
+
+    The payments come as the SENT series (this bank's decisions for payments from the account) and the RECEIVED
+    series (this bank's credit payments to the account, with the decision behind each). The labels the bank holds and
+    the latest 20 decisions involving the account are there as well.
 
     Each series is the latest 2000 points, oldest first, with a truncation flag. An account with no row in this
     bank answers 404; an unknown bank answers 404 too.
@@ -248,7 +252,9 @@ async def read_account_page(bank_id: str, account_id: str, request: Request) -> 
     pool: asyncpg.Pool = request.app.state.db_pool
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
-            return await get_account_page(scoped, bank_id, account_id)
+            run_id = await find_account_run(scoped, bank_id, account_id)
+            account_risk = await read_account_risk(request, run_id, bank_id, account_id)
+            return await get_account_page(scoped, bank_id, account_id, account_risk)
 
 
 @router.post("/{bank_id}/decisions/{payment_id}/explain", response_model=ExplainResponse)
@@ -265,6 +271,24 @@ async def explain_decision(
     async with pool.acquire() as connection:
         async with bank_scoped_transaction(connection, bank_id) as scoped:
             return await console_explain.explain_with_connection(scoped, bank_id, payment_id, request)
+
+
+@router.post("/{bank_id}/decisions/{payment_id}/inside-model", response_model=InsideModelResponse)
+async def read_inside_model(
+    bank_id: str,
+    payment_id: str,
+    body: InsideModelRequest,
+    request: Request,
+) -> InsideModelResponse:
+    """
+    Shows one stored model decision from inside the model: every tree's questions and vote, and with `change`
+    the same for another value of one fact. Read-only. The votes are only given when they add up to the
+    stored score; otherwise `available` is false and `reason` says why. Unknown bank or payment -> 404; a decision
+    no model made -> 409; an unknown fact or value -> 422; over the per-bank allowance -> 429.
+    """
+    require_known_bank(bank_id)
+    check_rate_limit(bank_id)
+    return await look_inside(bank_id, payment_id, body, request)
 
 
 @router.post("/{bank_id}/decisions/{payment_id}/what-if", response_model=WhatIfResponse)

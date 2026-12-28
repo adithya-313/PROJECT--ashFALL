@@ -176,7 +176,7 @@ def _install_console_start() -> None:
 
 def _container_database_url() -> str:
     """Build the Postgres URL used by the containerised stack."""
-    return str(_STATE["stack"].host_database_url).replace("@localhost:", "@postgres:")
+    return str(_STATE["stack"].container_database_url)
 
 
 def _console_override() -> Path:
@@ -268,7 +268,7 @@ async def _stop_started_services() -> None:
         override = _console_override()
         if "console-api" in started:
             if "console-api" in _STATE.get("services_before", set()):
-                compose(None, "--profile", "console", "up", "-d", "--force-recreate", "console-api")
+                compose(None, "--profile", "console", "up", "-d", "--build", "--force-recreate", "console-api")
             else:
                 compose(_console_override(), "--profile", "console", "stop", "console-api")
         if "testbed-api" in started:

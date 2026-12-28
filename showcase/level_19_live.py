@@ -332,24 +332,11 @@ class LiveStack:
 
         self.store = redis.Redis.from_url(f"redis://localhost:6379/{REDIS_DATABASE}")
         self.pipeline_log = self.temp_dir / "pipeline.log"
-        child_env = {
-            **os.environ,
-            "DATABASE_URL": host_url,
-            "REDIS_URL": f"redis://localhost:6379/{REDIS_DATABASE}",
-            "KAFKA_BOOTSTRAP_SERVERS": "localhost:19092",
-            "KAFKA_UPI_TOPIC": TOPIC,
-            "PYTHONPATH": str(REPO_ROOT),
-        }
         # The pipeline opens its database connections as it starts; on Windows one of them is now and then reset
         # by Docker's network. That is a start-up flake, not a pipeline fault, so the start is tried up to three
         # times. A pipeline that dies after the first payment was consumed is NOT restarted: it fails the run.
         for attempt in range(1, PIPELINE_START_ATTEMPTS + 1):
-            with self.pipeline_log.open("wb") as log:
-                self.pipeline = subprocess.Popen(
-                    [sys.executable, "-B", "scripts/run_live_bank_pipeline.py", "--run-id", self.run_id,
-                     "--closed-through", "2026-08-31"],
-                    stdout=log, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=child_env,
-                )
+            self.launch_pipeline("2026-08-31", {})
             try:
                 await self._send_primer()
             except PipelineStoppedEarly:
@@ -358,6 +345,41 @@ class LiveStack:
                 continue
             self.pipeline_start_attempts = attempt
             return
+
+    def launch_pipeline(self, closed_through: str, extra_environment: dict[str, str]) -> None:
+        """
+        Starts scripts/run_live_bank_pipeline.py on this stack's database, Redis and topic, and writes its output to
+        pipeline_log.
+
+        closed_through: the last day whose closing is done, for example "2026-08-31". Later days get closed.
+        extra_environment: switches for the script, for example {"LIVE_ACCOUNT_RISK_ENABLED": "true"}.
+        """
+        assert self.pipeline_log is not None
+        child_env = {
+            **os.environ,
+            "DATABASE_URL": self.host_database_url,
+            "REDIS_URL": f"redis://localhost:6379/{REDIS_DATABASE}",
+            "KAFKA_BOOTSTRAP_SERVERS": "localhost:19092",
+            "KAFKA_UPI_TOPIC": TOPIC,
+            "PYTHONPATH": str(REPO_ROOT),
+            **extra_environment,
+        }
+        with self.pipeline_log.open("wb") as log:
+            self.pipeline = subprocess.Popen(
+                [sys.executable, "-B", "scripts/run_live_bank_pipeline.py", "--run-id", self.run_id,
+                 "--closed-through", closed_through],
+                stdout=log, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=child_env,
+            )
+
+    def stop_pipeline(self) -> None:
+        """Ends the pipeline script and waits for it. Does nothing when it is not running."""
+        if self.pipeline is None or self.pipeline.poll() is not None:
+            return
+        self.pipeline.terminate()
+        try:
+            self.pipeline.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.pipeline.kill()
 
     async def _wait_until_up(self) -> None:
         """Waits up to two minutes for the API and for Triton to answer."""
@@ -404,12 +426,7 @@ class LiveStack:
         if self.stopped:
             return
         self.stopped = True
-        if self.pipeline is not None and self.pipeline.poll() is None:
-            self.pipeline.terminate()
-            try:
-                self.pipeline.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                self.pipeline.kill()
+        self.stop_pipeline()
         for name, value in self.saved_secrets.items():
             setattr(config, f"bank_signing_secret_{name}", value)
         # Recreate the API and the relay WITHOUT the override, or leave them stopped if they were stopped before.

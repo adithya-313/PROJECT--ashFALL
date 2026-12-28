@@ -1,0 +1,444 @@
+{
+  "recorded_at": "2026-12-27T05:59:10+00:00",
+  "recorded_on": "Windows-11-10.0.26300-SP0",
+  "commit": "fb06af329b03e20c9f1d3afbbc77d9b0ddfcacea",
+  "simulated": true,
+  "plan": {
+    "burst_sizes": [
+      8,
+      16,
+      32,
+      64
+    ],
+    "repetitions": 10,
+    "warm_up_decisions": 40,
+    "rest_seconds": 2.5,
+    "settings": {
+      "today": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 2,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "database_connections_ready": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "more_registry_connections": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 96
+      },
+      "fewer_registry_connections": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 12
+      },
+      "three_workers": {
+        "WORKER_COUNT": 3,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "four_workers": {
+        "WORKER_COUNT": 4,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      }
+    }
+  },
+  "settings": {
+    "today": {
+      "setting": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 2,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "bursts": {
+        "8": {
+          "requests": 80,
+          "model": 71,
+          "rules": 9,
+          "lost": 0,
+          "outcomes": {
+            "model": 71,
+            "rules:timeout": 9
+          },
+          "caller_p50_ms": 180.5,
+          "caller_p99_ms": 285.6
+        },
+        "16": {
+          "requests": 160,
+          "model": 49,
+          "rules": 111,
+          "lost": 0,
+          "outcomes": {
+            "model": 49,
+            "rules:incomplete_request": 110,
+            "rules:timeout": 1
+          },
+          "caller_p50_ms": 369.3,
+          "caller_p99_ms": 528.4
+        },
+        "32": {
+          "requests": 320,
+          "model": 12,
+          "rules": 308,
+          "lost": 0,
+          "outcomes": {
+            "model": 12,
+            "rules:incomplete_request": 306,
+            "rules:timeout": 2
+          },
+          "caller_p50_ms": 543.7,
+          "caller_p99_ms": 684.8
+        },
+        "64": {
+          "requests": 640,
+          "model": 59,
+          "rules": 580,
+          "lost": 1,
+          "outcomes": {
+            "lost:500": 1,
+            "model": 59,
+            "rules:feature_error": 1,
+            "rules:incomplete_request": 556,
+            "rules:model_error": 1,
+            "rules:timeout": 22
+          },
+          "caller_p50_ms": 1005.3,
+          "caller_p99_ms": 1339.3
+        }
+      },
+      "model_answers_of_10_afterwards": 10,
+      "api_memory_mib": 406.1
+    },
+    "database_connections_ready": {
+      "setting": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "bursts": {
+        "8": {
+          "requests": 80,
+          "model": 63,
+          "rules": 17,
+          "lost": 0,
+          "outcomes": {
+            "model": 63,
+            "rules:incomplete_request": 7,
+            "rules:timeout": 10
+          },
+          "caller_p50_ms": 244.3,
+          "caller_p99_ms": 466.9
+        },
+        "16": {
+          "requests": 160,
+          "model": 58,
+          "rules": 102,
+          "lost": 0,
+          "outcomes": {
+            "model": 58,
+            "rules:incomplete_request": 77,
+            "rules:timeout": 25
+          },
+          "caller_p50_ms": 340.9,
+          "caller_p99_ms": 468.0
+        },
+        "32": {
+          "requests": 320,
+          "model": 2,
+          "rules": 318,
+          "lost": 0,
+          "outcomes": {
+            "model": 2,
+            "rules:incomplete_request": 311,
+            "rules:timeout": 7
+          },
+          "caller_p50_ms": 796.1,
+          "caller_p99_ms": 2572.6
+        },
+        "64": {
+          "requests": 640,
+          "model": 43,
+          "rules": 597,
+          "lost": 0,
+          "outcomes": {
+            "model": 43,
+            "rules:incomplete_request": 588,
+            "rules:timeout": 9
+          },
+          "caller_p50_ms": 1130.2,
+          "caller_p99_ms": 1901.2
+        }
+      },
+      "model_answers_of_10_afterwards": 10,
+      "api_memory_mib": 337.7
+    },
+    "more_registry_connections": {
+      "setting": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 96
+      },
+      "bursts": {
+        "8": {
+          "requests": 80,
+          "model": 58,
+          "rules": 22,
+          "lost": 0,
+          "outcomes": {
+            "model": 58,
+            "rules:incomplete_request": 1,
+            "rules:timeout": 21
+          },
+          "caller_p50_ms": 227.4,
+          "caller_p99_ms": 311.0
+        },
+        "16": {
+          "requests": 160,
+          "model": 64,
+          "rules": 96,
+          "lost": 0,
+          "outcomes": {
+            "model": 64,
+            "rules:incomplete_request": 89,
+            "rules:timeout": 7
+          },
+          "caller_p50_ms": 324.6,
+          "caller_p99_ms": 465.9
+        },
+        "32": {
+          "requests": 320,
+          "model": 10,
+          "rules": 310,
+          "lost": 0,
+          "outcomes": {
+            "model": 10,
+            "rules:incomplete_request": 306,
+            "rules:timeout": 4
+          },
+          "caller_p50_ms": 642.1,
+          "caller_p99_ms": 1473.1
+        },
+        "64": {
+          "requests": 640,
+          "model": 36,
+          "rules": 604,
+          "lost": 0,
+          "outcomes": {
+            "model": 36,
+            "rules:incomplete_request": 599,
+            "rules:timeout": 5
+          },
+          "caller_p50_ms": 1081.3,
+          "caller_p99_ms": 1605.8
+        }
+      },
+      "model_answers_of_10_afterwards": 10,
+      "api_memory_mib": 330.8
+    },
+    "fewer_registry_connections": {
+      "setting": {
+        "WORKER_COUNT": 2,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 12
+      },
+      "bursts": {
+        "8": {
+          "requests": 80,
+          "model": 80,
+          "rules": 0,
+          "lost": 0,
+          "outcomes": {
+            "model": 80
+          },
+          "caller_p50_ms": 177.4,
+          "caller_p99_ms": 382.9
+        },
+        "16": {
+          "requests": 160,
+          "model": 31,
+          "rules": 129,
+          "lost": 0,
+          "outcomes": {
+            "model": 31,
+            "rules:incomplete_request": 101,
+            "rules:timeout": 28
+          },
+          "caller_p50_ms": 363.0,
+          "caller_p99_ms": 652.1
+        },
+        "32": {
+          "requests": 320,
+          "model": 2,
+          "rules": 318,
+          "lost": 0,
+          "outcomes": {
+            "model": 2,
+            "rules:incomplete_request": 305,
+            "rules:timeout": 13
+          },
+          "caller_p50_ms": 638.1,
+          "caller_p99_ms": 1043.0
+        },
+        "64": {
+          "requests": 640,
+          "model": 35,
+          "rules": 605,
+          "lost": 0,
+          "outcomes": {
+            "model": 35,
+            "rules:incomplete_request": 544,
+            "rules:timeout": 61
+          },
+          "caller_p50_ms": 1092.6,
+          "caller_p99_ms": 1553.5
+        }
+      },
+      "model_answers_of_10_afterwards": 10,
+      "api_memory_mib": 331.3
+    },
+    "three_workers": {
+      "setting": {
+        "WORKER_COUNT": 3,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "bursts": {
+        "8": {
+          "requests": 80,
+          "model": 78,
+          "rules": 2,
+          "lost": 0,
+          "outcomes": {
+            "model": 78,
+            "rules:timeout": 2
+          },
+          "caller_p50_ms": 155.5,
+          "caller_p99_ms": 244.3
+        },
+        "16": {
+          "requests": 160,
+          "model": 115,
+          "rules": 45,
+          "lost": 0,
+          "outcomes": {
+            "model": 115,
+            "rules:incomplete_request": 38,
+            "rules:timeout": 7
+          },
+          "caller_p50_ms": 245.5,
+          "caller_p99_ms": 400.1
+        },
+        "32": {
+          "requests": 320,
+          "model": 44,
+          "rules": 276,
+          "lost": 0,
+          "outcomes": {
+            "model": 44,
+            "rules:incomplete_request": 231,
+            "rules:model_error": 1,
+            "rules:timeout": 44
+          },
+          "caller_p50_ms": 459.4,
+          "caller_p99_ms": 600.8
+        },
+        "64": {
+          "requests": 640,
+          "model": 285,
+          "rules": 352,
+          "lost": 3,
+          "outcomes": {
+            "lost:500": 1,
+            "lost:RemoteProtocolError": 2,
+            "model": 285,
+            "rules:incomplete_request": 281,
+            "rules:timeout": 71
+          },
+          "caller_p50_ms": 773.4,
+          "caller_p99_ms": 1866.8
+        }
+      },
+      "model_answers_of_10_afterwards": 10,
+      "api_memory_mib": 477.0
+    },
+    "four_workers": {
+      "setting": {
+        "WORKER_COUNT": 4,
+        "DB_POOL_MIN_SIZE": 10,
+        "DB_POOL_MAX_SIZE": 10,
+        "registry_connections": 32
+      },
+      "bursts": {
+        "8": {
+          "requests": 80,
+          "model": 61,
+          "rules": 19,
+          "lost": 0,
+          "outcomes": {
+            "model": 61,
+            "rules:incomplete_request": 8,
+            "rules:timeout": 11
+          },
+          "caller_p50_ms": 242.8,
+          "caller_p99_ms": 484.1
+        },
+        "16": {
+          "requests": 160,
+          "model": 129,
+          "rules": 31,
+          "lost": 0,
+          "outcomes": {
+            "model": 129,
+            "rules:incomplete_request": 27,
+            "rules:timeout": 4
+          },
+          "caller_p50_ms": 242.6,
+          "caller_p99_ms": 496.9
+        },
+        "32": {
+          "requests": 320,
+          "model": 68,
+          "rules": 252,
+          "lost": 0,
+          "outcomes": {
+            "model": 68,
+            "rules:incomplete_request": 190,
+            "rules:model_error": 2,
+            "rules:timeout": 60
+          },
+          "caller_p50_ms": 407.0,
+          "caller_p99_ms": 900.7
+        },
+        "64": {
+          "requests": 640,
+          "model": 281,
+          "rules": 359,
+          "lost": 0,
+          "outcomes": {
+            "model": 281,
+            "rules:incomplete_request": 279,
+            "rules:timeout": 80
+          },
+          "caller_p50_ms": 764.7,
+          "caller_p99_ms": 1459.3
+        }
+      },
+      "model_answers_of_10_afterwards": 10,
+      "api_memory_mib": 593.1
+    }
+  }
+}

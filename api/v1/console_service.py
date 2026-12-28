@@ -30,10 +30,12 @@ import orjson
 import yaml
 
 from api.v1.bank_scope import load_known_banks
+from api.v1.console_model_facts import operating_points, score_readers
 from api.v1.console_models import (
     AccountLabel,
     AccountPoint,
     AccountResponse,
+    AccountRiskHistory,
     ActionDecision,
     ActionDetail,
     ActionList,
@@ -769,12 +771,14 @@ async def get_account_page(
     connection: asyncpg.Connection,
     bank_id: str,
     account_id: str,
+    account_risk: AccountRiskHistory,
 ) -> AccountResponse:
     """
-    WHAT: Reads the "payment risk over time" page of one account.
+    WHAT: Reads the page of one account.
 
-    WHY: The account model is not live, so this page never claims an account risk. It shows the two things the
-    bank really knows: the decisions it made for payments SENT from the account, and the decisions behind payments
+    WHY: Two risks are shown, and they stay apart. `account_risk` is the risk of the account itself; it was read
+    before (console_account_risk.py) and is only passed on. Everything else is about payments, the two things the
+    bank knows of each: the decisions it made for payments SENT from the account, and the decisions behind payments
     it RECEIVED. RECEIVED is built from this bank's own credit transactions joined to this bank's decisions, so a
     payment decided by another bank simply does not appear here; that absence is by design, not a gap.
 
@@ -782,6 +786,7 @@ async def get_account_page(
         connection: A bank-scoped connection (RLS active for bank_id).
         bank_id: The bank that is asking.
         account_id: The account the page is for.
+        account_risk: The stored scores of the account itself.
 
     Returns:
         The sent and received series (latest 2000 points each, oldest first, with a truncated flag), the labels
@@ -957,6 +962,7 @@ async def get_account_page(
             for row in label_rows
         ],
         recent_payments=[decision_summary_from_row(row) for row in recent_rows],
+        account_risk=account_risk,
     )
 
 
@@ -1023,6 +1029,8 @@ def get_model_page() -> ModelResponse:
             applies_to="raw_score",
             source="config/decision_thresholds.yaml:hold.value, warn.value",
         ),
+        operating_points=operating_points(response["comparison"]),
+        score_readers=score_readers(),
         explanations=_explanation_status(),
     )
 

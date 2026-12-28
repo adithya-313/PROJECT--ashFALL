@@ -40,6 +40,14 @@ export const ROUTES: readonly AppRoute[] = [
     api: "engine",
   },
   {
+    id: "engine-inside-model",
+    path: "/engine/payments/:paymentId/model",
+    label: "Inside the model",
+    description: "One payment: how every tree of the model voted, and why.",
+    keywords: ["model", "trees", "votes", "payment", "engine"],
+    api: "engine",
+  },
+  {
     id: "engine-cases",
     path: "/engine/cases",
     label: "Cases",
@@ -75,7 +83,7 @@ export const ROUTES: readonly AppRoute[] = [
     id: "engine-account",
     path: "/engine/accounts/:accountId",
     label: "Account",
-    description: "Payment risk over time for one account.",
+    description: "One account: the risk of its payments, and the risk of the account itself.",
     keywords: ["account", "risk", "history", "engine"],
     api: "engine",
   },
@@ -109,6 +117,14 @@ export const ROUTES: readonly AppRoute[] = [
     label: "Shadow log",
     description: "Every decision next to what the bank has learned since.",
     keywords: ["shadow", "log", "outcomes", "labels", "engine"],
+    api: "engine",
+  },
+  {
+    id: "engine-ops",
+    path: "/engine/ops",
+    label: "Ops",
+    description: "What the whole plant can carry, and what happens beyond that.",
+    keywords: ["ops", "load", "latency", "overload", "capacity", "engine"],
     api: "engine",
   },
   {

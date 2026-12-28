@@ -2,6 +2,8 @@
 // Purpose: The facts box of the Investigate screen. A model decision asks POST /explain and shows the fact board; a
 // rules decision shows its stored reason codes; an explanation the API refuses shows the API's own reason.
 
+import { Link } from "react-router";
+
 import { postExplain } from "@/api/engine/client";
 import type { DecisionDetailResponse, ExplainResponse } from "@/api/engine/client";
 import { useEndpoint } from "@/hooks/useEndpoint";
@@ -44,6 +46,11 @@ function ModelFacts({ bank, paymentId }: { readonly bank: string; readonly payme
   return (
     <Box title={`All ${explain.contributions?.length ?? 0} facts behind the score`}>
       <FactBoard explain={explain} />
+      <p className="border-t border-line-subtle px-5 py-3.5">
+        <Link className="ctl" to={`/engine/payments/${encodeURIComponent(paymentId)}/model?bank=${encodeURIComponent(bank)}`} data-testid="inside-link">
+          See every tree's vote
+        </Link>
+      </p>
     </Box>
   );
 }

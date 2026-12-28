@@ -96,3 +96,17 @@ test("console shows unavailable while the API is stopped", async ({ page }) => {
   await expect(page.getByText("Data unavailable")).toBeVisible({ timeout: 30_000 });
   await saveScreenshot(page, "console-unavailable");
 });
+
+test("inside the model shows every vote, or says why it cannot", async ({ page }) => {
+  const payment = process.env.SHOWCASE_INSIDE_PAYMENT;
+  const observedPath = process.env.SHOWCASE_INSIDE_OBSERVED;
+  if (payment === undefined || observedPath === undefined) {
+    throw new Error("SHOWCASE_INSIDE_PAYMENT and SHOWCASE_INSIDE_OBSERVED are required");
+  }
+  await page.goto(`/engine/payments/${encodeURIComponent(payment)}/model?bank=bank_0`);
+  await expect(page.getByTestId("vote-strip").or(page.getByText("No votes to show"))).toBeVisible();
+  const votes = await page.getByTestId("vote-bar").evaluateAll((bars) => bars.map((bar) => Number(bar.getAttribute("data-vote"))));
+  await saveScreenshot(page, `inside-model-${process.env.SHOWCASE_INSIDE_LABEL ?? "page"}`);
+  const text = ((await page.getByRole("article").textContent()) ?? "").trim();
+  writeFileSync(observedPath, JSON.stringify({ bars: votes.length, voteSum: votes.reduce((sum, vote) => sum + vote, 0), text }));
+});
