@@ -287,3 +287,25 @@ def test_a_command_never_gets_the_keyboard(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(laptop_run.subprocess, "run", run)
     laptop_run.run_step("a step", ["a", "command"], {}, [])
     assert given == [laptop_run.subprocess.DEVNULL]
+
+
+def test_a_speed_is_not_measured_on_a_busy_laptop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other commands still run, and the report says why the speed was not measured."""
+    started: list[str] = []
+
+    async def nothing(_report: list[str]) -> None:
+        return None
+
+    def never_calm() -> str:
+        raise TimeoutError("the laptop was not calm for 30 minutes: its processor is 80.0% busy")
+
+    monkeypatch.setattr(laptop_run, "wait_until_calm", never_calm)
+    monkeypatch.setattr(laptop_run, "database_url_on", lambda _host: "")
+    monkeypatch.setattr(laptop_run, "describe_machine", lambda _environment: "")
+    monkeypatch.setattr(laptop_run, "check_services", nothing)
+    monkeypatch.setattr(laptop_run, "compare_model_server_addresses", nothing)
+    monkeypatch.setattr(laptop_run, "run_step", lambda name, *_: started.append(name))
+    report: list[str] = []
+    assert laptop_run.do_the_work(report, laptop_run.COMMANDS) == ["Level 24 part u"]
+    assert started == ["start the services", "Level 24 part u, attempt 1"]
+    assert sum("80.0% busy" in line for line in report) == 2
