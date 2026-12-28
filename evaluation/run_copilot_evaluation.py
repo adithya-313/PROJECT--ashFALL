@@ -122,6 +122,18 @@ async def explain_world(seed: int, settings: dict[str, Any], explainer: AccountE
     return collector
 
 
+async def require_model(http: httpx.AsyncClient, model: str) -> None:
+    """Raises RuntimeError unless the server answers and has this model. A world takes minutes, so this comes first."""
+    try:
+        answer = await http.get("/v1/models", timeout=10)
+        answer.raise_for_status()
+    except httpx.HTTPError as error:
+        raise RuntimeError(f"the LLM server at {http.base_url} does not answer: {type(error).__name__}") from error
+    served = [entry["id"] for entry in answer.json()["data"]]
+    if model not in served:
+        raise RuntimeError(f"the LLM server has {served}, not {model}")
+
+
 def write_json(name: str, content: Any) -> None:
     """Writes one file of the report."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -145,6 +157,7 @@ async def evaluate(llm_url: str) -> bool:
     wanted = settings["explanations_wanted"]
     summary: dict[str, Any] = {}
     async with httpx.AsyncClient(base_url=llm_url) as http:
+        await require_model(http, llm_settings.model)
         copilot = Copilot(LlmClient(http, llm_settings), llm_settings, prompt)
         for seed in settings["world_seeds"]:
             if len(checks) >= wanted:

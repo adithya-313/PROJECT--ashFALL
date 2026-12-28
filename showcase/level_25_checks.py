@@ -22,7 +22,10 @@ from typing import Any
 
 import httpx
 
+from benchmarks.copilot_busy_decisions import judge_busy
 from benchmarks.copilot_soak import judge
+from benchmarks.decision_latency import load_latency_budget
+from benchmarks.load_run import load_plan
 from core.config_validator import load_yaml
 from decisions.case_copilot import Copilot, explain_new_cases
 from decisions.trace_store import bank_session
@@ -108,17 +111,21 @@ async def check_evaluation(workspace: Any) -> CheckOutcome:
 
 
 async def check_soak(workspace: Any) -> CheckOutcome:
-    """25-6: time, energy and memory of ten minutes of explanations."""
+    """25-6: time, energy and memory of ten minutes of explanations, and the decisions beside a busy model."""
     del workspace
     report = read_report("soak.json")
     require(report["minutes"] >= setting("soak_minutes"), f"the soak ran for {report['minutes']} minutes only")
     result = judge(report["raw"], setting("largest_memory_growth_mb"))
     require(not result["problems"], "; ".join(result["problems"]))
+    beside = read_report("busy_decisions.json")
+    problems = judge_busy(beside["raw"], float(load_latency_budget()["max_ms"]), load_plan()[2])
+    require(not problems, "; ".join(problems))
+    slowest = max(step["p99_ms"] for step in beside["raw"]["busy"].values())
     seconds = result["answer_seconds"]
     return CheckOutcome(
         f"p50 {seconds['p50']:.2f} s, p95 {seconds['p95']:.2f} s, {result['energy_wh_per_answer']:.4f} Wh each, "
-        f"memory {result['memory_growth_mb']:+.0f} MB",
-        {**result, "machine": report["machine"], "model": report["model"]},
+        f"memory {result['memory_growth_mb']:+.0f} MB; decisions beside it p99 {slowest} ms",
+        {**result, "machine": report["machine"], "model": report["model"], "decisions": beside["raw"]},
     )
 
 
@@ -166,7 +173,7 @@ async def settled_banks(workspace: Any, *, verified: bool, live_mule: bool = Fal
             "recomputed_score, model_sha256, reasons, facts) SELECT id, run_id, bank_id, account_id, $1::text, "
             "$2::text, $3::text, $4::float8, repeat('0', 64), $5::jsonb, $6::jsonb FROM analyst_cases",
             "verified" if verified else "not_verified", None if verified else "the facts changed",
-            "raw_score" if verified else None, 0.9 if verified else None,
+            "raw_score" if verified else None, (0.875 if live_mule else 0.9) if verified else None,
             json.dumps(reasons if verified else []), json.dumps(FACTS) if verified else None,
         )
         yield banks
@@ -185,14 +192,19 @@ async def explained_mule(banks: Banks) -> dict[str, Any]:
     return row
 
 
+async def lose_evidence(banks: Banks) -> None:
+    """Lets the trace end with Rs 2,000 taken as cash, and takes back every answer another bank gave."""
+    await banks.owner.execute(
+        "UPDATE traces SET result = jsonb_set(result, ARRAY['stopped', 'cash_out', (result->>'hold_rule') || "
+        "'_paise'], '200000') WHERE bank_id = $1", BANK,
+    )
+    await banks.owner.execute("UPDATE trace_holds SET status = 'requested', held_paise = NULL, answered_at = NULL")
+
+
 async def check_little_evidence(workspace: Any) -> CheckOutcome:
     """25-3: unproven reasons, money taken as cash and a silent bank are said; no reason is given."""
     async with settled_banks(workspace, verified=False) as banks:
-        await banks.owner.execute(
-            "UPDATE traces SET result = jsonb_set(result, ARRAY['stopped', 'cash_out', (result->>'hold_rule') || "
-            "'_paise'], '200000') WHERE bank_id = $1", BANK,
-        )
-        await banks.owner.execute("UPDATE trace_holds SET status = 'requested', held_paise = NULL, answered_at = NULL")
+        await lose_evidence(banks)
         await explain_new_cases(bank_session(banks.pool, BANK), BANK, played_copilot())
         row = await explained_mule(banks)
     require(row["status"] == "grounded", f"the text is {row['status']}")

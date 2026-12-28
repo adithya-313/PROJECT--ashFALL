@@ -85,7 +85,7 @@ SEARCHES: dict[str, tuple[list[str], list[str]]] = {
     "slow decisions": (["-m", "benchmarks.slow_decisions"], ["reports/loadtest/level_24b_slow_decisions.json"]),
 }
 #: The commands that judge a time. Each of them only starts on a calm laptop (benchmarks/machine_state.py).
-NEEDS_A_CALM_LAPTOP = ("load in three configurations", SPEED_CHECK, "slow decisions")
+NEEDS_A_CALM_LAPTOP: tuple[str, ...] = ("load in three configurations", SPEED_CHECK, "slow decisions")
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_laptop_run.txt"
 
@@ -121,7 +121,7 @@ UNFINISHED = {
     "Level 24 part b": "reports/showcase/level_24/laptop_numbers_unjudged.json",
     "slow decisions": "reports/loadtest/level_24b_slow_decisions.json",
 }
-SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
+SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN", "SALT")
 
 Probe = Callable[[str], Awaitable[None]]
 
@@ -466,7 +466,8 @@ def do_the_work(report: list[str], commands: dict[str, tuple[list[str], list[str
 def push_results(report: list[str], passed: list[str]) -> None:
     """Writes the report without secrets, commits it with the results of the passed commands, and pushes."""
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
+    env_files = [REPO_ROOT / name for name in (".env", "envs/nationalsim.env", "envs/llm.env")]
+    text = hide_secrets("\n".join(report) + "\n", env_files)
     REPORT_PATH.write_text(text, encoding="utf-8")
     results = [file for name in passed for file in (COMMANDS | SEARCHES)[name][1]]
     results += [file for name, file in UNFINISHED.items() if name not in passed and (REPO_ROOT / file).exists()]
@@ -509,7 +510,7 @@ def main() -> int:
         with other_projects_stopped(given.stop_other_projects, given.keep, report):
             passed = do_the_work(report, commands)
             # A speed check that failed is searched for its cause at once, so nobody has to start a second run for it.
-            if SPEED_CHECK in commands and SPEED_CHECK not in passed:
+            if SEARCHES and SPEED_CHECK in commands and SPEED_CHECK not in passed:
                 passed += do_the_work(report, SEARCHES)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")

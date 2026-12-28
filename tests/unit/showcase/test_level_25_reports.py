@@ -40,6 +40,12 @@ def reports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 "failures": {"bad_answer": 0, "unavailable": 0},
             },
         },
+        "busy_decisions.json": {"raw": {
+            "idle": {}, "busy": {"4": {
+                "requests": 100, "not_sent_in_time": 0, "answers": {"model": 100}, "p50_ms": 30.0, "p99_ms": 80.0,
+            }},
+            "model": {"answers": 9, "bad_answers": 0, "unavailable": 0, "busy_seconds": 60.0, "seconds": 60.0},
+        }},
     }
 
 
@@ -57,7 +63,15 @@ async def test_a_complete_set_of_reports_passes(reports: dict[str, Any]) -> None
     assert evaluation.key_number.startswith("200 explanations, 100.0% may be shown, 0 invented")
     votes = evaluation.evidence["votes"]
     assert ("NOT better than" in evaluation.key_number) is (votes["copilot"] <= votes["template"])
-    assert "0.0200 Wh each" in (await checks.check_soak(None)).key_number
+    soak = (await checks.check_soak(None)).key_number
+    assert "0.0200 Wh each" in soak and "p99 80.0 ms" in soak
+
+
+async def test_decisions_that_a_busy_model_slows_down_fail(reports: dict[str, Any]) -> None:
+    reports["busy_decisions.json"]["raw"]["busy"]["4"]["p99_ms"] = 130.0
+    write(reports)
+    with pytest.raises(ValueError, match="p99 is 130.0 ms"):
+        await checks.check_soak(None)
 
 
 async def test_the_rows_are_judged_and_not_the_summary_in_the_file(reports: dict[str, Any]) -> None:

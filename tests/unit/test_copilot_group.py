@@ -1,0 +1,144 @@
+# File: tests/unit/test_copilot_group.py
+# Purpose: The laptop's first start of the copilot refuses before a useless download, and its checks can fail.
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from evaluation.run_copilot_evaluation import require_model
+from llm.settings import load_llm_settings
+from scripts import copilot_group, laptop_run, laptop_run_level25
+from scripts.copilot_group import GroupProblem, ask_once, check_laptop, find_in_langfuse, read_env_file, try_the_jobs
+from scripts.make_llm_env import env_text
+from showcase import level_25_checks
+
+KEYS = ("public", "secret")
+
+
+@pytest.mark.parametrize(
+    ("driver", "free_gb", "reason"),
+    [("572.83", 200, "NVIDIA driver"), ("591.44", 12, "disk"), ("580.10", 200, None)],
+)
+def test_an_unfit_laptop_is_refused_before_the_download(driver: str, free_gb: float, reason: str | None) -> None:
+    if reason is None:
+        check_laptop({"driver": driver}, free_gb)
+        return
+    with pytest.raises(GroupProblem, match=f"{reason}.*nothing was downloaded"):
+        check_laptop({"driver": driver}, free_gb)
+
+
+def test_the_check_of_the_laptop_comes_before_anything_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[Any] = []
+    old = {"name": "x", "driver": "560.1", "memory_total_mb": 6000, "memory_used_mb": 10}
+    monkeypatch.setattr(copilot_group, "read_graphics", lambda: old)
+    monkeypatch.setattr(copilot_group, "write_once", lambda: started.append("secrets"))
+    monkeypatch.setattr(copilot_group, "start_servers", lambda: started.append("servers"))
+    monkeypatch.setattr("sys.argv", ["copilot_group", "start"])
+    assert copilot_group.main() == 1
+    assert started == []
+
+
+def test_the_secrets_can_be_read_back(tmp_path: Path) -> None:
+    text = env_text()
+    (tmp_path / "llm.env").write_text(f"# a comment = no value\n{text}", encoding="utf-8")
+    values = read_env_file(tmp_path / "llm.env")
+    assert values["LANGFUSE_PUBLIC_KEY"].startswith("pk-lf-") and len(values) == len(text.splitlines())
+
+
+def server(text: str) -> httpx.AsyncClient:
+    """A model server that always writes this."""
+    def answer(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "model": "m", "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"sentences": [text]})}}],
+        })
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://llm")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("status", "sent", "lost"), [(207, 1, 0), (500, 0, 1)])
+async def test_one_question_counts_what_langfuse_took(status: int, sent: int, lost: int) -> None:
+    log = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(status, json={"errors": []})),
+        base_url="http://log",
+    )
+    result = await ask_once(server("the account was scored {score}."), log, KEYS, "a subject")
+    assert result["passed_its_check"] is True
+    assert (result["records_sent"], result["records_lost"]) == (sent, lost)
+
+
+@pytest.mark.anyio
+async def test_a_call_that_langfuse_does_not_show_is_a_problem(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(copilot_group, "LANGFUSE_SECONDS", 0.01)
+    traces = {"data": [{"metadata": {"subject": "mine"}}, {"metadata": None}]}
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=traces)), base_url="http://log"
+    )
+    await find_in_langfuse(http, KEYS, "mine")
+    with pytest.raises(GroupProblem, match="cannot be read back"):
+        await find_in_langfuse(http, KEYS, "another")
+
+
+@pytest.mark.parametrize(("state", "fails"), [("running 0", False), ("running 3", True), ("restarting 1", True)])
+def test_a_job_that_had_to_restart_is_a_problem_and_both_are_stopped(
+    monkeypatch: pytest.MonkeyPatch, state: str, fails: bool
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_: Any) -> str:
+        commands.append(command)
+        return state if "inspect" in command else "text"
+
+    monkeypatch.setattr(copilot_group, "run", run)
+    monkeypatch.setattr(copilot_group, "JOB_WATCH_SECONDS", 0)
+    if fails:
+        with pytest.raises(GroupProblem, match="does not keep running"):
+            try_the_jobs("postgresql://x")
+    else:
+        assert try_the_jobs("postgresql://x") == {"case-reasons": state, "case-copilot": state}
+    assert commands[-1][-3:] == ["stop", "case-reasons", "case-copilot"]
+
+
+@pytest.mark.anyio
+async def test_the_evaluation_asks_for_its_model_before_it_simulates_a_world() -> None:
+    def client(served: str) -> httpx.AsyncClient:
+        answer = httpx.Response(200, json={"data": [{"id": served}]})
+        return httpx.AsyncClient(transport=httpx.MockTransport(lambda _request: answer), base_url="http://llm")
+
+    await require_model(client("right"), "right")
+    with pytest.raises(RuntimeError, match="not right"):
+        await require_model(client("wrong"), "right")
+
+
+def test_the_laptop_run_pushes_every_file_the_showcase_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    pushed = {file for _, files in laptop_run_level25.COMMANDS.values() for file in files}
+    source = Path(level_25_checks.__file__).read_text(encoding="utf-8")
+    read = {part.split('"')[0] for part in source.split('read_report("')[1:]}
+    assert len(read) >= 6
+    assert {f"reports/copilot/{name}" for name in read} <= pushed
+    for name in ("BRANCH", "COMMANDS", "UNFINISHED", "SEARCHES", "SPEED_CHECK", "NEEDS_A_CALM_LAPTOP", "REPORT_PATH"):
+        monkeypatch.setattr(laptop_run, name, getattr(laptop_run, name))
+    laptop_run_level25.set_up()
+    assert set(laptop_run.NEEDS_A_CALM_LAPTOP) <= set(laptop_run.COMMANDS)
+    assert laptop_run.SPEED_CHECK in laptop_run.COMMANDS
+
+
+def test_the_secrets_of_langfuse_never_reach_the_pushed_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "envs").mkdir()
+    (tmp_path / "envs" / "llm.env").write_text(env_text(), encoding="utf-8")
+    values = read_env_file(tmp_path / "envs" / "llm.env")
+    words = ("KEY", "SECRET", "PASS", "SALT")
+    secret = [value for name, value in values.items() if any(word in name for word in words)]
+    monkeypatch.setattr(laptop_run, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(laptop_run, "REPORT_PATH", tmp_path / "run.txt")
+    monkeypatch.setattr(laptop_run, "git", lambda *_: "")
+    laptop_run.push_results([*secret, values["DATABASE_URL"]], [])
+    text = (tmp_path / "run.txt").read_text(encoding="utf-8")
+    assert len(secret) >= 8 and not any(value in text for value in secret)
+
+
+def test_the_group_serves_the_model_that_is_asked_for() -> None:
+    assert load_llm_settings().model in copilot_group.REPO_ROOT.joinpath("docker-compose.llm.yml").read_text("utf-8")
