@@ -54,3 +54,4 @@ new_engine_paths:
     - patterns/
     - nationalsim/
     - ui/
+    - llm/

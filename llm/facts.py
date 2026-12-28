@@ -1,0 +1,225 @@
+# File: llm/facts.py
+# Purpose: Hold the stored values an explanation may mention, and write each of them as text in one fixed way.
+"""
+What this file does
+    A language model sometimes invents numbers. Here it never gets the chance: it writes sentences with empty places
+    such as {score}, and our code puts the stored value there. A Fact is one such value together with the place in the
+    database it was read from. A FactSheet is every fact that one explanation may use.
+
+    Example. The model writes "the account was scored {score} at {score_time}." The reader sees
+    "The account was scored 92.3% at 28 Dec 2026, 03:43 IST."
+
+Why a fact knows where it came from
+    The grounding checker (llm/grounding.py) reads that place again and compares it with what the reader would see. A
+    mistake made while the sheet was filled is found that way too.
+
+Names stay inside
+    Account names and other texts can be written by a fraudster. The model is told that such a fact exists, but never
+    what it says, so an instruction hidden in a name cannot reach it.
+
+Read next
+    llm/structured_output.py, which limits what the model may write around the facts.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+__all__ = ["Fact", "FactSheet", "FactSource", "WRITERS", "write_value"]
+
+#: India has one time zone, 5 hours 30 minutes ahead of UTC, without summer time.
+INDIAN_TIME = timezone(timedelta(hours=5, minutes=30), "IST")
+
+#: The kind for names and other texts. The model is never shown the value of such a fact.
+TEXT = "text"
+
+#: What a fact may be called: small letters and underscores. No digits, because the model may not write any digit.
+FACT_NAME = re.compile(r"[a-z]+(_[a-z]+)*")
+
+
+def _indian_groups(number: int) -> str:
+    """Puts commas the Indian way: the last three digits, then pairs. Example: 234965 -> 2,34,965."""
+    digits = str(number)
+    rest, last_three = digits[:-3], digits[-3:]
+    groups = [last_three]
+    while rest:
+        groups.insert(0, rest[-2:])
+        rest = rest[:-2]
+    return ",".join(groups)
+
+
+def _require_whole(value: Any) -> int:
+    """Returns the value when it is a whole number of at least 0, and raises ValueError otherwise."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"expected a whole number of at least 0, got {value!r}")
+    return value
+
+
+def _write_count(value: Any) -> str:
+    """Writes how many there are of something. Example: 1200 -> 1,200."""
+    return _indian_groups(_require_whole(value))
+
+
+def _write_paise(value: Any) -> str:
+    """Writes an amount stored in paise as rupees, like the console does. Example: 23496575 -> ₹2,34,965.75."""
+    rupees, paise = divmod(_require_whole(value), 100)
+    return f"₹{_indian_groups(rupees)}.{paise:02d}"
+
+
+def _write_probability(value: Any) -> str:
+    """
+    Writes a probability from 0 to 1 as a percentage with one decimal. Example: 0.923 -> 92.3%.
+
+    Rounding must not turn "almost certain" into "certain": 0.9999 would become 100.0%. Such values are written as
+    "over 99.9%" and "under 0.1%". Only an exact 1 or 0 is written as 100% or 0%.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"expected a probability, got {value!r}")
+    if not 0 <= value <= 1:
+        raise ValueError(f"a probability is from 0 to 1, got {value!r}")
+    if value in (0, 1):
+        return f"{int(value) * 100}%"
+    text = f"{value * 100:.1f}%"
+    if text == "100.0%":
+        return "over 99.9%"
+    if text == "0.0%":
+        return "under 0.1%"
+    return text
+
+
+def _write_time(value: Any) -> str:
+    """Writes a moment in Indian time. Example: 27 December 22:13 UTC -> 28 Dec 2026, 03:43 IST."""
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        raise ValueError(f"expected a time with a timezone, got {value!r}")
+    return value.astimezone(INDIAN_TIME).strftime("%d %b %Y, %H:%M IST")
+
+
+def _write_text(value: Any) -> str:
+    """Returns a name or another stored text unchanged. An empty one raises ValueError: the reader would see a gap."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"expected a text that is not empty, got {value!r}")
+    return value
+
+
+#: How each kind of value is written. To add a kind, write its function above and give it a name here.
+WRITERS: dict[str, Callable[[Any], str]] = {
+    "count": _write_count,
+    "paise": _write_paise,
+    "probability": _write_probability,
+    "time": _write_time,
+    TEXT: _write_text,
+}
+
+
+def write_value(kind: str, value: Any) -> str:
+    """Writes a stored value as the text a reader sees. Raises ValueError for an unknown kind or an unfitting value."""
+    if kind not in WRITERS:
+        raise ValueError(f"unknown kind of fact {kind!r}; known are {sorted(WRITERS)}")
+    return WRITERS[kind](value)
+
+
+@dataclass(frozen=True)
+class FactSource:
+    """
+    The one place in the database a value was read from.
+
+    Fields:
+        table: The table, for example decisions.
+        row: The key of the row, for example 41.
+        column: The column, or the name of the value inside a JSON column.
+    """
+
+    table: str
+    row: str
+    column: str
+
+
+@dataclass(frozen=True)
+class Fact:
+    """
+    One stored value an explanation may mention.
+
+    Fields:
+        name: What the model writes between curly brackets, for example score.
+        kind: How the value is written; one of WRITERS.
+        value: The value exactly as it is stored.
+        meaning: What the value is, in our own words, for the model. Never a text from the database.
+        source: Where the value was read.
+
+    Raises ValueError when it is made with a name the model could not write, or a value that does not fit its kind.
+    """
+
+    name: str
+    kind: str
+    value: Any
+    meaning: str
+    source: FactSource
+
+    def __post_init__(self) -> None:
+        """Python calls this right after a Fact is made, so an unusable fact can never exist."""
+        if FACT_NAME.fullmatch(self.name) is None:
+            raise ValueError(f"a fact's name may only have small letters and single underscores, got {self.name!r}")
+        write_value(self.kind, self.value)
+
+    @property
+    def shown(self) -> str:
+        """The value as the reader sees it."""
+        return write_value(self.kind, self.value)
+
+
+@dataclass(frozen=True)
+class FactSheet:
+    """
+    Everything one explanation may mention.
+
+    Fields:
+        facts: The facts, in the order the model is told about them.
+        required: Names of the facts the explanation must mention, for example the score the decision used.
+    """
+
+    facts: tuple[Fact, ...]
+    required: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        """Refuses a sheet without facts, with the same name twice, or requiring a fact it does not have."""
+        names = self.names
+        if not names:
+            raise ValueError("an explanation needs at least one fact")
+        if len(set(names)) != len(names):
+            raise ValueError(f"a fact name is used twice: {sorted(names)}")
+        unknown = self.required - set(names)
+        if unknown:
+            raise ValueError(f"required facts are not on the sheet: {sorted(unknown)}")
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The names of all facts, in order."""
+        return tuple(fact.name for fact in self.facts)
+
+    def fact(self, name: str) -> Fact:
+        """Returns the fact with this name. Raises KeyError when the sheet has none."""
+        for fact in self.facts:
+            if fact.name == name:
+                return fact
+        raise KeyError(name)
+
+    def describe_for_model(self) -> str:
+        """
+        Lists the facts for the model, one per line. It sees numbers, so that it can choose fitting words, but only the
+        meaning of a text (see "Names stay inside" at the top).
+
+        Example:
+            {score}: the chance that the account is a mule. Value: 92.3%. Must be used.
+            {account}: the account the case is about. Its value is hidden.
+        """
+        lines = []
+        for fact in self.facts:
+            value = "Its value is hidden." if fact.kind == TEXT else f"Value: {fact.shown}."
+            must = " Must be used." if fact.name in self.required else ""
+            lines.append(f"{{{fact.name}}}: {fact.meaning}. {value}{must}")
+        return "\n".join(lines)

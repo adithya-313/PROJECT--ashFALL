@@ -53,6 +53,7 @@ folder_classification:
     - patterns
     - nationalsim
     - ui
+    - llm  # the shared LLM layer of Levels 25 and 27
   not_engine:
     - .dvc
     - .github
