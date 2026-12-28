@@ -1434,3 +1434,16 @@ Amendment (Level 19f, COMMIT B): feature status routing updated — a feature ro
 | Why | A load test looks best when it is wrong: rules answer faster than the model, a slow server slows a naive client down, and a missing part costs nothing. |
 | Disclosure | Beyond the capacity some requests may stay without an answer for 10 seconds; the report counts them, and no claim is made for that range. All numbers are SIMULATED payments on one laptop. |
 | Results exist? | Not for (a) to (f). Trial runs were made on a small Linux workspace to test the method; their times are not used. (g) to (l) were written after laptop runs, as they say. |
+
+## A-083
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-12-29 |
+| Issue IDs | None |
+| Issue IDs v2 | 20-1 |
+| Files | `decisions/case_reasons.py`, `decisions/case_reason_worker.py`, `decisions/case_copilot.py`, `evaluation/run_copilot_evaluation.py`, `benchmarks/copilot_busy_decisions.py`, `docker-compose.llm.yml` |
+| What changed | (a) Reason codes are stored for the account decisions that open a case, once and off the decision path. A payment decision that opens no case keeps its explanation on demand (Level 20 part u). (b) The plan compares the 200 explanations with feature_log. An account score is not made from feature_log, which holds payment features, so they are compared with the decision, the trace, and the account facts stored with the reasons. (c) The facts behind a live score are not stored when it is made, so they are worked out again. They count as verified only when they are the same at the first arrival of the score's event and now, and the score made from them agrees. Otherwise the text says that the reasons could not be verified. (d) Langfuse 2 is used, because the newer versions need more memory than the laptop has. It gets no more security updates, so its port is open on the laptop only. (e) The decision times beside a busy copilot are measured with the short load of check 24-1, twice in one session, and only count when the model was answering for at least 90 percent of the time. The budget is unchanged. |
+| Why | (a) is the scope Level 25 task 6 gives. (b) and (c) follow from how account scores are made and stored. (d) and (e) come from the laptop. |
+| Disclosure | (c) A payment that arrived late can make the reasons of a live score unverifiable; the evaluation counts how often. (d) Langfuse has no part in an explanation: check 25-5 stops it. |
+| Results exist? | None of the real language model when this was written. |

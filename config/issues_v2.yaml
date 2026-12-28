@@ -1177,13 +1177,16 @@ issues:
   20-1:
     title: "Per-decision reason codes are not written at decision time for model decisions (Level 18 task 4 intent); the console explains model decisions after the fact from logged features via TreeSHAP, verified against the stored score."
     origin: revision_2
-    status: partial
-    levels: [20]
-    parts: []
-    later_work: ["Level 22: was not among this level's tasks, so a later level must take it; reason codes are still not written at decision time for model decisions."]
+    status: built
+    levels: [20, 25]
+    parts: [25a]
     evidence:
       - {kind: doc, file: api/v1/console_explain.py, text: "Level 18 model card not available or missing the model hashes"}
       - {kind: test, file: tests/integration/test_console_explain.py, name: test_model_card_missing_or_incomplete_disables_explanations}
+      - {kind: test, file: tests/integration/test_case_reasons.py, name: test_the_reasons_are_those_of_the_score_the_decision_used}
+      - {kind: test, file: tests/integration/test_case_reasons.py, name: test_reasons_are_stored_once_and_do_not_follow_newer_scores}
+      - {kind: amendment, id: A-083}
+    later_work: []
   22-1:
     title: "Held payments do not become analyst cases"
     origin: revision_2
@@ -1240,12 +1243,13 @@ issues:
     title: "A stored decision does not say whether its account score was live or from the day close"
     origin: revision_2
     status: built
-    levels: [21, 23]
-    parts: [23d]
+    levels: [21, 23, 25]
+    parts: [23d, 25u]
     evidence:
+      - {kind: test, file: tests/integration/test_console_copilot.py, name: test_the_panel_gets_the_stored_text_with_every_check}
       - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_an_account_decision_names_its_score}
       - {kind: test, file: tests/integration/test_decision_risk_source.py, name: test_a_payment_decision_names_no_account_score}
-    later_work: ["Level 25: show the source and its time in the case API and on the case page."]
+    later_work: []
   24-1:
     title: "Under a burst a decision could stay without any answer, and after an overload the model never decided again"
     origin: revision_2
