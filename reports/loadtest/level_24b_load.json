@@ -1,7 +1,7 @@
 {
-  "recorded_at": "2026-12-28T02:38:50+00:00",
+  "recorded_at": "2026-12-28T19:37:02+00:00",
   "recorded_on": "Windows-11-10.0.26300-SP0",
-  "commit": "658504e5a87dc865bae13e20bf81c145a1ab07df",
+  "commit": "73d8dd1b6493331de473214d70541f74887cb989",
   "simulated": true,
   "budget_ms": 100.0,
   "model_share_min": 0.99,
@@ -29,8 +29,8 @@
         "pipeline": false,
         "live_facts": false
       },
-      "started_at": "2026-12-28T02:12:57+00:00",
-      "ended_at": "2026-12-28T02:19:59+00:00",
+      "started_at": "2026-12-28T19:11:48+00:00",
+      "ended_at": "2026-12-28T19:19:16+00:00",
       "steps_per_second": {
         "4": {
           "requests": 240,
@@ -38,9 +38,9 @@
           "answers": {
             "model": 240
           },
-          "p50_ms": 51.1,
-          "p99_ms": 89.3,
-          "max_ms": 103.4,
+          "p50_ms": 31.5,
+          "p99_ms": 71.6,
+          "max_ms": 80.4,
           "not_reached_because": []
         },
         "8": {
@@ -49,67 +49,66 @@
           "answers": {
             "model": 480
           },
-          "p50_ms": 51.0,
-          "p99_ms": 93.2,
-          "max_ms": 114.4,
+          "p50_ms": 29.9,
+          "p99_ms": 68.6,
+          "max_ms": 1405.6,
           "not_reached_because": []
         },
         "16": {
-          "requests": 961,
+          "requests": 960,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 961
+            "model": 960
           },
-          "p50_ms": 45.1,
-          "p99_ms": 91.9,
-          "max_ms": 125.9,
+          "p50_ms": 30.7,
+          "p99_ms": 75.0,
+          "max_ms": 1407.8,
           "not_reached_because": []
         },
         "32": {
           "requests": 1921,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 1852,
-            "rules_timeout": 12,
-            "rules_incomplete_request": 57
+            "model": 1917,
+            "rules_timeout": 1,
+            "rules_incomplete_request": 3
           },
-          "p50_ms": 64.8,
-          "p99_ms": 815.6,
-          "max_ms": 1146.1,
+          "p50_ms": 42.8,
+          "p99_ms": 149.8,
+          "max_ms": 1422.6,
           "not_reached_because": [
-            "the model decided 96.41% of the payments, 99.00% are needed",
-            "p99 is 815.6 ms, the budget is 100.0 ms"
+            "p99 is 149.8 ms, the budget is 100.0 ms"
           ]
         },
         "64": {
           "requests": 3841,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 1982,
-            "rules_timeout": 491,
-            "rules_model_error": 6,
-            "rules_incomplete_request": 1362
+            "model": 2829,
+            "rules_timeout": 258,
+            "rules_model_error": 1,
+            "rules_incomplete_request": 753
           },
-          "p50_ms": 250.0,
-          "p99_ms": 535.0,
-          "max_ms": 673.6,
+          "p50_ms": 150.1,
+          "p99_ms": 955.3,
+          "max_ms": 1550.7,
           "not_reached_because": [
-            "the model decided 51.60% of the payments, 99.00% are needed",
-            "p99 is 535.0 ms, the budget is 100.0 ms"
+            "the model decided 73.65% of the payments, 99.00% are needed",
+            "p99 is 955.3 ms, the budget is 100.0 ms"
           ]
         }
       },
       "peak_per_second": 16,
       "beyond": {
-        "requests": 1802,
-        "not_sent_in_time": 2999,
+        "requests": 2074,
+        "not_sent_in_time": 2727,
         "answers": {
-          "rules_incomplete_request": 1691,
-          "lost": 111
+          "rules_incomplete_request": 2034,
+          "lost": 40
         },
-        "p50_ms": 4337.8,
-        "p99_ms": 9653.3,
-        "max_ms": 9940.5
+        "p50_ms": 4114.0,
+        "p99_ms": 9811.6,
+        "max_ms": 11210.5
       },
       "after": {
         "requests": 241,
@@ -117,23 +116,22 @@
         "answers": {
           "model": 241
         },
-        "p50_ms": 51.1,
-        "p99_ms": 85.7,
-        "max_ms": 91.8
+        "p50_ms": 32.6,
+        "p99_ms": 63.1,
+        "max_ms": 99.7
       },
       "live_facts": null,
       "memory_mib": {
-        "project-ashfall-api-1": 583.8,
-        "project-ashfall-outbox-relay-1": 52.7,
-        "project-ashfall-nationalsim-1": 34.0,
-        "project-ashfall-prometheus-1": 21.1,
-        "project-ashfall-triton-1": 113.7,
-        "project-ashfall-postgres-1": 302.8,
-        "project-ashfall-loki-1": 86.8,
-        "project-ashfall-tempo-1": 95.7,
-        "project-ashfall-redpanda-1": 270.0,
-        "project-ashfall-fluent-bit-1": 4.6,
-        "project-ashfall-redis-1": 15.4
+        "project-ashfall-api-1": 605.4,
+        "project-ashfall-outbox-relay-1": 64.5,
+        "project-ashfall-nationalsim-1": 68.5,
+        "project-ashfall-prometheus-1": 20.8,
+        "project-ashfall-triton-1": 120.9,
+        "project-ashfall-postgres-1": 229.6,
+        "project-ashfall-loki-1": 85.0,
+        "project-ashfall-redpanda-1": 255.3,
+        "project-ashfall-fluent-bit-1": 4.0,
+        "project-ashfall-redis-1": 13.3
       },
       "charts": {
         "data": "reports/loadtest/level_24b_decisions_alone.json",
@@ -145,21 +143,19 @@
         "pipeline": true,
         "live_facts": false
       },
-      "started_at": "2026-12-28T02:20:17+00:00",
-      "ended_at": "2026-12-28T02:27:19+00:00",
+      "started_at": "2026-12-28T19:19:41+00:00",
+      "ended_at": "2026-12-28T19:27:09+00:00",
       "steps_per_second": {
         "4": {
-          "requests": 241,
+          "requests": 240,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 241
+            "model": 240
           },
-          "p50_ms": 58.4,
-          "p99_ms": 110.9,
-          "max_ms": 141.3,
-          "not_reached_because": [
-            "p99 is 110.9 ms, the budget is 100.0 ms"
-          ]
+          "p50_ms": 35.1,
+          "p99_ms": 67.0,
+          "max_ms": 79.2,
+          "not_reached_because": []
         },
         "8": {
           "requests": 481,
@@ -167,80 +163,82 @@
           "answers": {
             "model": 481
           },
-          "p50_ms": 46.8,
-          "p99_ms": 97.5,
-          "max_ms": 163.1,
+          "p50_ms": 33.4,
+          "p99_ms": 78.9,
+          "max_ms": 171.1,
           "not_reached_because": []
         },
         "16": {
-          "requests": 960,
+          "requests": 961,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 960
+            "model": 959,
+            "rules_timeout": 2
           },
-          "p50_ms": 45.3,
-          "p99_ms": 115.3,
-          "max_ms": 151.1,
+          "p50_ms": 32.3,
+          "p99_ms": 151.6,
+          "max_ms": 1411.9,
           "not_reached_because": [
-            "p99 is 115.3 ms, the budget is 100.0 ms"
+            "p99 is 151.6 ms, the budget is 100.0 ms"
           ]
         },
         "32": {
-          "requests": 1921,
+          "requests": 1920,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 1873,
-            "rules_timeout": 18,
-            "rules_incomplete_request": 30
+            "model": 1910,
+            "rules_timeout": 5,
+            "rules_incomplete_request": 5
           },
-          "p50_ms": 74.5,
-          "p99_ms": 265.5,
-          "max_ms": 422.7,
+          "p50_ms": 50.0,
+          "p99_ms": 171.3,
+          "max_ms": 1419.2,
           "not_reached_because": [
-            "the model decided 97.50% of the payments, 99.00% are needed",
-            "p99 is 265.5 ms, the budget is 100.0 ms"
+            "p99 is 171.3 ms, the budget is 100.0 ms"
           ]
         },
         "64": {
           "requests": 3841,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 526,
-            "rules_timeout": 318,
-            "rules_model_error": 5,
-            "rules_incomplete_request": 2991,
-            "rules_feature_error": 1
+            "model": 2709,
+            "rules_timeout": 327,
+            "rules_model_error": 2,
+            "rules_incomplete_request": 801,
+            "rules_feature_error": 1,
+            "lost": 1
           },
-          "p50_ms": 411.7,
-          "p99_ms": 1437.8,
-          "max_ms": 2423.4,
+          "p50_ms": 177.3,
+          "p99_ms": 1544.8,
+          "max_ms": 2530.1,
           "not_reached_because": [
-            "the model decided 13.69% of the payments, 99.00% are needed",
-            "p99 is 1437.8 ms, the budget is 100.0 ms"
+            "1 requests got no answer",
+            "the model decided 70.53% of the payments, 99.00% are needed",
+            "p99 is 1544.8 ms, the budget is 100.0 ms"
           ]
         }
       },
-      "peak_per_second": null,
+      "peak_per_second": 8,
       "beyond": {
-        "requests": 1653,
-        "not_sent_in_time": 3147,
+        "requests": 1940,
+        "not_sent_in_time": 2861,
         "answers": {
-          "rules_incomplete_request": 1482,
-          "lost": 171
+          "rules_incomplete_request": 1863,
+          "lost": 77
         },
-        "p50_ms": 4413.0,
-        "p99_ms": 9624.9,
-        "max_ms": 9918.7
+        "p50_ms": 4423.1,
+        "p99_ms": 10738.1,
+        "max_ms": 11804.2
       },
       "after": {
-        "requests": 240,
+        "requests": 241,
         "not_sent_in_time": 0,
         "answers": {
-          "model": 240
+          "model": 241
         },
-        "p50_ms": 60.8,
-        "p99_ms": 113.7,
-        "max_ms": 127.9
+        "p50_ms": 43.0,
+        "p99_ms": 98.1,
+        "max_ms": 1422.7
       },
       "live_facts": {
         "traces": {},
@@ -254,17 +252,16 @@
         "live_scores_written": 0
       },
       "memory_mib": {
-        "project-ashfall-api-1": 593.1,
-        "project-ashfall-outbox-relay-1": 52.7,
-        "project-ashfall-nationalsim-1": 34.3,
-        "project-ashfall-prometheus-1": 22.3,
-        "project-ashfall-triton-1": 113.7,
-        "project-ashfall-postgres-1": 356.2,
-        "project-ashfall-loki-1": 89.7,
-        "project-ashfall-tempo-1": 100.8,
-        "project-ashfall-redpanda-1": 271.4,
-        "project-ashfall-fluent-bit-1": 4.7,
-        "project-ashfall-redis-1": 18.8
+        "project-ashfall-api-1": 615.8,
+        "project-ashfall-outbox-relay-1": 64.8,
+        "project-ashfall-nationalsim-1": 69.6,
+        "project-ashfall-prometheus-1": 22.5,
+        "project-ashfall-triton-1": 120.9,
+        "project-ashfall-postgres-1": 310.6,
+        "project-ashfall-loki-1": 97.2,
+        "project-ashfall-redpanda-1": 259.6,
+        "project-ashfall-fluent-bit-1": 4.1,
+        "project-ashfall-redis-1": 18.6
       },
       "charts": {
         "data": "reports/loadtest/level_24b_with_pipeline_and_day_close.json",
@@ -276,8 +273,8 @@
         "pipeline": true,
         "live_facts": true
       },
-      "started_at": "2026-12-28T02:27:42+00:00",
-      "ended_at": "2026-12-28T02:34:45+00:00",
+      "started_at": "2026-12-28T19:27:27+00:00",
+      "ended_at": "2026-12-28T19:34:56+00:00",
       "steps_per_second": {
         "4": {
           "requests": 241,
@@ -285,128 +282,117 @@
           "answers": {
             "model": 241
           },
-          "p50_ms": 53.3,
-          "p99_ms": 120.7,
-          "max_ms": 138.2,
-          "not_reached_because": [
-            "p99 is 120.7 ms, the budget is 100.0 ms"
-          ]
+          "p50_ms": 36.7,
+          "p99_ms": 90.8,
+          "max_ms": 139.4,
+          "not_reached_because": []
         },
         "8": {
           "requests": 481,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 480,
-            "rules_incomplete_request": 1
+            "model": 481
           },
-          "p50_ms": 74.2,
-          "p99_ms": 240.3,
-          "max_ms": 312.5,
-          "not_reached_because": [
-            "p99 is 240.3 ms, the budget is 100.0 ms"
-          ]
+          "p50_ms": 37.0,
+          "p99_ms": 74.1,
+          "max_ms": 133.7,
+          "not_reached_because": []
         },
         "16": {
           "requests": 961,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 933,
-            "rules_timeout": 7,
-            "rules_incomplete_request": 21
+            "model": 961
           },
-          "p50_ms": 103.5,
-          "p99_ms": 298.9,
-          "max_ms": 448.7,
+          "p50_ms": 34.5,
+          "p99_ms": 104.3,
+          "max_ms": 1451.1,
           "not_reached_because": [
-            "the model decided 97.09% of the payments, 99.00% are needed",
-            "p99 is 298.9 ms, the budget is 100.0 ms"
+            "p99 is 104.3 ms, the budget is 100.0 ms"
           ]
         },
         "32": {
           "requests": 1921,
           "not_sent_in_time": 0,
           "answers": {
-            "model": 610,
-            "rules_timeout": 229,
-            "rules_incomplete_request": 1080,
-            "lost": 2
+            "model": 1913,
+            "rules_timeout": 5,
+            "rules_incomplete_request": 3
           },
-          "p50_ms": 373.7,
-          "p99_ms": 1014.2,
-          "max_ms": 1230.5,
+          "p50_ms": 53.7,
+          "p99_ms": 198.9,
+          "max_ms": 1453.6,
           "not_reached_because": [
-            "2 requests got no answer",
-            "the model decided 31.75% of the payments, 99.00% are needed",
-            "p99 is 1014.2 ms, the budget is 100.0 ms"
+            "p99 is 198.9 ms, the budget is 100.0 ms"
           ]
         },
         "64": {
-          "requests": 2947,
-          "not_sent_in_time": 894,
+          "requests": 3840,
+          "not_sent_in_time": 0,
           "answers": {
-            "rules_incomplete_request": 1192,
-            "lost": 1755
+            "model": 2198,
+            "rules_timeout": 441,
+            "rules_model_error": 4,
+            "rules_incomplete_request": 1196,
+            "lost": 1
           },
-          "p50_ms": 4985.5,
-          "p99_ms": 9929.2,
-          "max_ms": 9997.8,
+          "p50_ms": 218.9,
+          "p99_ms": 924.3,
+          "max_ms": 2546.5,
           "not_reached_because": [
-            "894 requests could not be sent in time",
-            "1755 requests got no answer",
-            "the model decided 0.00% of the payments, 99.00% are needed",
-            "p99 is 9929.2 ms, the budget is 100.0 ms"
+            "1 requests got no answer",
+            "the model decided 57.24% of the payments, 99.00% are needed",
+            "p99 is 924.3 ms, the budget is 100.0 ms"
           ]
         }
       },
-      "peak_per_second": null,
+      "peak_per_second": 8,
       "beyond": {
-        "requests": 836,
-        "not_sent_in_time": 3965,
+        "requests": 1944,
+        "not_sent_in_time": 2856,
         "answers": {
-          "rules_incomplete_request": 39,
-          "lost": 797
+          "rules_incomplete_request": 1870,
+          "lost": 74
         },
-        "p50_ms": 2856.3,
-        "p99_ms": 9878.1,
-        "max_ms": 9879.6
+        "p50_ms": 4250.9,
+        "p99_ms": 10549.2,
+        "max_ms": 11922.0
       },
       "after": {
         "requests": 241,
         "not_sent_in_time": 0,
         "answers": {
-          "model": 152,
-          "rules_incomplete_request": 59,
-          "lost": 30
+          "model": 241
         },
-        "p50_ms": 104.1,
-        "p99_ms": 9250.4,
-        "max_ms": 9937.0
+        "p50_ms": 43.4,
+        "p99_ms": 110.0,
+        "max_ms": 153.6
       },
       "live_facts": {
         "traces": {
-          "complete": 43
+          "running": 1,
+          "complete": 42
         },
         "complaints": 43,
         "actions": 0,
-        "transaction_sides": 3446,
+        "transaction_sides": 3445,
         "decisions_on_a_live_score": 0,
         "days_closed": 1,
         "accounts_in_closed_days": 400,
-        "live_scoring_rounds": 86,
-        "live_scores_written": 3694
+        "live_scoring_rounds": 124,
+        "live_scores_written": 3764
       },
       "memory_mib": {
-        "project-ashfall-api-1": 663.4,
-        "project-ashfall-outbox-relay-1": 52.7,
-        "project-ashfall-nationalsim-1": 34.3,
-        "project-ashfall-prometheus-1": 23.1,
-        "project-ashfall-triton-1": 113.7,
-        "project-ashfall-postgres-1": 383.2,
-        "project-ashfall-loki-1": 96.2,
-        "project-ashfall-tempo-1": 108.3,
-        "project-ashfall-redpanda-1": 275.1,
+        "project-ashfall-api-1": 627.2,
+        "project-ashfall-outbox-relay-1": 65.7,
+        "project-ashfall-nationalsim-1": 69.8,
+        "project-ashfall-prometheus-1": 22.9,
+        "project-ashfall-triton-1": 120.9,
+        "project-ashfall-postgres-1": 343.9,
+        "project-ashfall-loki-1": 97.3,
+        "project-ashfall-redpanda-1": 263.4,
         "project-ashfall-fluent-bit-1": 4.0,
-        "project-ashfall-redis-1": 23.2
+        "project-ashfall-redis-1": 22.9
       },
       "charts": {
         "data": "reports/loadtest/level_24b_with_tracer_and_live_scoring.json",
@@ -419,46 +405,46 @@
     "blocks": 9,
     "payments_per_block": 50,
     "payments_per_second": {
-      "over_http": 5.9,
-      "in_process": 9.9,
-      "in_process_without_isolation": 11.4
+      "over_http": 14.5,
+      "in_process": 24.5,
+      "in_process_without_isolation": 26.9
     },
-    "in_process_times_as_fast": 1.69,
-    "isolation_cost_ms_per_payment": 12.82,
-    "isolation_share_of_the_work": 0.127,
+    "in_process_times_as_fast": 1.7,
+    "isolation_cost_ms_per_payment": 3.6,
+    "isolation_share_of_the_work": 0.088,
     "block_seconds": {
       "over_http": [
-        8.618,
-        8.659,
-        8.406,
-        8.632,
-        8.504,
-        8.325,
-        8.239,
-        8.383,
-        8.818
+        3.267,
+        3.293,
+        3.46,
+        3.623,
+        3.615,
+        3.389,
+        3.425,
+        3.529,
+        3.594
       ],
       "in_process": [
-        5.007,
-        5.155,
-        5.134,
-        4.561,
-        4.849,
-        5.101,
-        5.03,
-        4.97,
-        5.181
+        2.199,
+        1.95,
+        2.032,
+        2.038,
+        2.308,
+        2.258,
+        2.066,
+        2.04,
+        1.986
       ],
       "in_process_without_isolation": [
-        4.011,
-        4.389,
-        4.362,
-        4.627,
-        4.841,
-        4.459,
-        4.211,
-        4.394,
-        4.276
+        1.786,
+        1.974,
+        1.802,
+        1.86,
+        1.894,
+        1.875,
+        2.253,
+        1.847,
+        1.752
       ]
     },
     "at_the_pace_of_the_festival": {
