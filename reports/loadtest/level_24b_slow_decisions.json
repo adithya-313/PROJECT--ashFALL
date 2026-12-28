@@ -1,0 +1,807 @@
+{
+  "everything_on": {
+    "seen_by_the_caller": {
+      "step_4": {
+        "requests": 240,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 240
+        },
+        "p50_ms": 36.0,
+        "p99_ms": 69.0,
+        "max_ms": 77.6
+      },
+      "after": {
+        "requests": 241,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 240,
+          "rules_timeout": 1
+        },
+        "p50_ms": 34.9,
+        "p99_ms": 73.5,
+        "max_ms": 90.8
+      }
+    },
+    "decisions": 517,
+    "usual_total_ms": 34.1,
+    "usual_ms": {
+      "action": 1.3,
+      "after": 2.7,
+      "before": 6.9,
+      "between": 3.7,
+      "feature_compute": 14.0,
+      "feature_log_write": 0.7,
+      "model_scoring": 3.3,
+      "payee_risk_read": 0.3,
+      "registry_wait": 3.3
+    },
+    "slowest_total_ms": 70.9,
+    "slowest_ms": {
+      "action": 2.7,
+      "after": 4.0,
+      "before": 16.6,
+      "between": 9.4,
+      "feature_compute": 29.3,
+      "feature_log_write": 1.7,
+      "model_scoring": 8.4,
+      "payee_risk_read": 0.5,
+      "registry_wait": 6.8
+    },
+    "slowest": [
+      {
+        "at_second": 2.7,
+        "total_ms": 148.4,
+        "parts_ms": {
+          "registry_wait": 17.1,
+          "feature_compute": 69.0,
+          "payee_risk_read": 0.5,
+          "model_scoring": 21.3,
+          "feature_log_write": 6.5,
+          "action": 10.3,
+          "before": 12.6,
+          "after": 4.0,
+          "between": 30.7
+        }
+      },
+      {
+        "at_second": 72.1,
+        "total_ms": 99.8,
+        "parts_ms": {
+          "registry_wait": 6.0,
+          "feature_compute": 44.9,
+          "payee_risk_read": 0.5,
+          "model_scoring": 6.0,
+          "feature_log_write": 1.3,
+          "action": 2.2,
+          "before": 31.8,
+          "after": 2.7,
+          "between": 11.6
+        }
+      },
+      {
+        "at_second": 81.6,
+        "total_ms": 90.2,
+        "parts_ms": {
+          "registry_wait": 9.4,
+          "feature_compute": 35.3,
+          "payee_risk_read": 0.6,
+          "model_scoring": 11.8,
+          "feature_log_write": 1.0,
+          "action": 1.6,
+          "before": 25.9,
+          "after": 3.9,
+          "between": 11.1
+        }
+      },
+      {
+        "at_second": 123.4,
+        "total_ms": 88.9,
+        "parts_ms": {
+          "registry_wait": 11.5,
+          "feature_compute": 34.9,
+          "payee_risk_read": 0.7,
+          "model_scoring": 25.5,
+          "feature_log_write": 1.1,
+          "action": 1.9,
+          "before": 10.9,
+          "after": 9.5,
+          "between": 5.4
+        }
+      },
+      {
+        "at_second": 102.4,
+        "total_ms": 77.6,
+        "parts_ms": {
+          "registry_wait": 13.7,
+          "feature_compute": 39.1,
+          "payee_risk_read": 0.4,
+          "model_scoring": 4.6,
+          "feature_log_write": 1.1,
+          "action": 1.9,
+          "before": 17.8,
+          "after": 7.2,
+          "between": 6.5
+        }
+      },
+      {
+        "at_second": 23.4,
+        "total_ms": 76.2,
+        "parts_ms": {
+          "registry_wait": 9.2,
+          "feature_compute": 28.4,
+          "payee_risk_read": 0.8,
+          "model_scoring": 9.9,
+          "feature_log_write": 0.9,
+          "action": 1.8,
+          "before": 14.0,
+          "after": 4.1,
+          "between": 17.2
+        }
+      },
+      {
+        "at_second": 6.9,
+        "total_ms": 73.3,
+        "parts_ms": {
+          "registry_wait": 3.3,
+          "feature_compute": 49.0,
+          "payee_risk_read": 0.2,
+          "model_scoring": 3.0,
+          "feature_log_write": 0.7,
+          "action": 1.1,
+          "before": 14.5,
+          "after": 2.2,
+          "between": 3.2
+        }
+      },
+      {
+        "at_second": 72.3,
+        "total_ms": 71.6,
+        "parts_ms": {
+          "registry_wait": 4.9,
+          "feature_compute": 23.4,
+          "payee_risk_read": 0.5,
+          "model_scoring": 15.2,
+          "feature_log_write": 0.8,
+          "action": 1.6,
+          "before": 22.5,
+          "after": 2.6,
+          "between": 5.9
+        }
+      },
+      {
+        "at_second": 11.9,
+        "total_ms": 68.8,
+        "parts_ms": {
+          "registry_wait": 5.5,
+          "feature_compute": 32.3,
+          "payee_risk_read": 0.6,
+          "model_scoring": 6.0,
+          "feature_log_write": 2.8,
+          "action": 4.6,
+          "before": 11.6,
+          "after": 3.7,
+          "between": 10.1
+        }
+      },
+      {
+        "at_second": 53.6,
+        "total_ms": 68.0,
+        "parts_ms": {
+          "registry_wait": 5.7,
+          "feature_compute": 25.6,
+          "payee_risk_read": 0.5,
+          "model_scoring": 6.3,
+          "feature_log_write": 2.9,
+          "action": 3.9,
+          "before": 16.9,
+          "after": 6.1,
+          "between": 8.6
+        }
+      }
+    ]
+  },
+  "pipeline_only": {
+    "seen_by_the_caller": {
+      "step_4": {
+        "requests": 241,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 241
+        },
+        "p50_ms": 34.0,
+        "p99_ms": 72.3,
+        "max_ms": 116.6
+      },
+      "after": {
+        "requests": 241,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 241
+        },
+        "p50_ms": 37.0,
+        "p99_ms": 76.5,
+        "max_ms": 131.8
+      }
+    },
+    "decisions": 518,
+    "usual_total_ms": 35.2,
+    "usual_ms": {
+      "action": 1.3,
+      "after": 2.7,
+      "before": 6.9,
+      "between": 3.8,
+      "feature_compute": 14.4,
+      "feature_log_write": 0.8,
+      "model_scoring": 3.4,
+      "payee_risk_read": 0.3,
+      "registry_wait": 3.3
+    },
+    "slowest_total_ms": 73.4,
+    "slowest_ms": {
+      "action": 2.5,
+      "after": 4.5,
+      "before": 17.7,
+      "between": 9.1,
+      "feature_compute": 28.1,
+      "feature_log_write": 1.4,
+      "model_scoring": 10.9,
+      "payee_risk_read": 0.5,
+      "registry_wait": 6.5
+    },
+    "slowest": [
+      {
+        "at_second": 122.8,
+        "total_ms": 131.1,
+        "parts_ms": {
+          "registry_wait": 12.6,
+          "feature_compute": 60.5,
+          "payee_risk_read": 1.2,
+          "model_scoring": 7.8,
+          "feature_log_write": 1.0,
+          "action": 1.7,
+          "before": 38.8,
+          "after": 3.8,
+          "between": 17.4
+        }
+      },
+      {
+        "at_second": 72.0,
+        "total_ms": 123.9,
+        "parts_ms": {
+          "registry_wait": 17.9,
+          "feature_compute": 54.0,
+          "payee_risk_read": 0.6,
+          "model_scoring": 17.0,
+          "feature_log_write": 2.1,
+          "action": 2.9,
+          "before": 40.7,
+          "after": 3.1,
+          "between": 5.5
+        }
+      },
+      {
+        "at_second": 13.8,
+        "total_ms": 116.2,
+        "parts_ms": {
+          "registry_wait": 7.6,
+          "feature_compute": 30.8,
+          "payee_risk_read": 0.7,
+          "model_scoring": 10.5,
+          "feature_log_write": 5.5,
+          "action": 6.9,
+          "before": 48.8,
+          "after": 8.5,
+          "between": 10.0
+        }
+      },
+      {
+        "at_second": 32.1,
+        "total_ms": 99.4,
+        "parts_ms": {
+          "registry_wait": 6.1,
+          "feature_compute": 36.7,
+          "payee_risk_read": 0.6,
+          "model_scoring": 18.7,
+          "feature_log_write": 1.4,
+          "action": 2.4,
+          "before": 18.0,
+          "after": 4.7,
+          "between": 18.2
+        }
+      },
+      {
+        "at_second": 92.5,
+        "total_ms": 84.5,
+        "parts_ms": {
+          "registry_wait": 3.6,
+          "feature_compute": 25.6,
+          "payee_risk_read": 0.5,
+          "model_scoring": 26.1,
+          "feature_log_write": 0.9,
+          "action": 1.9,
+          "before": 12.3,
+          "after": 4.1,
+          "between": 14.0
+        }
+      },
+      {
+        "at_second": 95.0,
+        "total_ms": 77.4,
+        "parts_ms": {
+          "registry_wait": 4.0,
+          "feature_compute": 32.2,
+          "payee_risk_read": 0.4,
+          "model_scoring": 12.4,
+          "feature_log_write": 0.8,
+          "action": 1.3,
+          "before": 22.0,
+          "after": 5.3,
+          "between": 3.9
+        }
+      },
+      {
+        "at_second": 102.0,
+        "total_ms": 73.8,
+        "parts_ms": {
+          "registry_wait": 12.0,
+          "feature_compute": 33.9,
+          "payee_risk_read": 0.5,
+          "model_scoring": 4.8,
+          "feature_log_write": 2.3,
+          "action": 3.6,
+          "before": 15.5,
+          "after": 3.6,
+          "between": 11.9
+        }
+      },
+      {
+        "at_second": 29.6,
+        "total_ms": 71.8,
+        "parts_ms": {
+          "registry_wait": 8.7,
+          "feature_compute": 26.4,
+          "payee_risk_read": 0.7,
+          "model_scoring": 8.0,
+          "feature_log_write": 1.0,
+          "action": 3.8,
+          "before": 11.9,
+          "after": 3.7,
+          "between": 17.3
+        }
+      },
+      {
+        "at_second": 125.0,
+        "total_ms": 71.3,
+        "parts_ms": {
+          "registry_wait": 4.0,
+          "feature_compute": 27.9,
+          "payee_risk_read": 0.4,
+          "model_scoring": 10.8,
+          "feature_log_write": 0.9,
+          "action": 2.6,
+          "before": 17.3,
+          "after": 2.3,
+          "between": 10.0
+        }
+      },
+      {
+        "at_second": 62.5,
+        "total_ms": 71.0,
+        "parts_ms": {
+          "registry_wait": 5.7,
+          "feature_compute": 21.0,
+          "payee_risk_read": 0.6,
+          "model_scoring": 11.6,
+          "feature_log_write": 0.8,
+          "action": 1.5,
+          "before": 12.1,
+          "after": 10.2,
+          "between": 14.1
+        }
+      }
+    ]
+  },
+  "decisions_alone": {
+    "seen_by_the_caller": {
+      "step_4": {
+        "requests": 240,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 240
+        },
+        "p50_ms": 31.9,
+        "p99_ms": 76.4,
+        "max_ms": 1469.5
+      },
+      "after": {
+        "requests": 241,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 241
+        },
+        "p50_ms": 33.6,
+        "p99_ms": 82.5,
+        "max_ms": 1463.2
+      }
+    },
+    "decisions": 517,
+    "usual_total_ms": 31.1,
+    "usual_ms": {
+      "action": 1.1,
+      "after": 2.7,
+      "before": 5.8,
+      "between": 3.5,
+      "feature_compute": 12.0,
+      "feature_log_write": 0.6,
+      "model_scoring": 3.2,
+      "payee_risk_read": 0.3,
+      "registry_wait": 3.0
+    },
+    "slowest_total_ms": 177.8,
+    "slowest_ms": {
+      "action": 2.7,
+      "after": 65.0,
+      "before": 70.3,
+      "between": 8.2,
+      "feature_compute": 24.3,
+      "feature_log_write": 1.5,
+      "model_scoring": 6.7,
+      "payee_risk_read": 0.6,
+      "registry_wait": 6.4
+    },
+    "slowest": [
+      {
+        "at_second": 35.5,
+        "total_ms": 1469.0,
+        "parts_ms": {
+          "registry_wait": 2.7,
+          "feature_compute": 10.6,
+          "payee_risk_read": 0.2,
+          "model_scoring": 2.9,
+          "feature_log_write": 0.6,
+          "action": 1.2,
+          "before": 6.0,
+          "after": 1444.8,
+          "between": 3.2
+        }
+      },
+      {
+        "at_second": 132.0,
+        "total_ms": 1462.5,
+        "parts_ms": {
+          "registry_wait": 3.2,
+          "feature_compute": 13.0,
+          "payee_risk_read": 0.3,
+          "model_scoring": 3.4,
+          "feature_log_write": 0.9,
+          "action": 1.4,
+          "before": 1436.3,
+          "after": 4.1,
+          "between": 4.0
+        }
+      },
+      {
+        "at_second": 7.7,
+        "total_ms": 129.0,
+        "parts_ms": {
+          "registry_wait": 10.7,
+          "feature_compute": 46.3,
+          "payee_risk_read": 1.6,
+          "model_scoring": 7.4,
+          "feature_log_write": 5.2,
+          "action": 7.8,
+          "before": 50.1,
+          "after": 6.1,
+          "between": 9.8
+        }
+      },
+      {
+        "at_second": 107.7,
+        "total_ms": 89.5,
+        "parts_ms": {
+          "registry_wait": 6.9,
+          "feature_compute": 25.4,
+          "payee_risk_read": 0.7,
+          "model_scoring": 8.9,
+          "feature_log_write": 1.2,
+          "action": 1.8,
+          "before": 18.7,
+          "after": 20.9,
+          "between": 13.2
+        }
+      },
+      {
+        "at_second": 117.0,
+        "total_ms": 83.9,
+        "parts_ms": {
+          "registry_wait": 7.1,
+          "feature_compute": 23.3,
+          "payee_risk_read": 0.8,
+          "model_scoring": 13.3,
+          "feature_log_write": 1.5,
+          "action": 4.9,
+          "before": 10.2,
+          "after": 18.7,
+          "between": 12.7
+        }
+      },
+      {
+        "at_second": 1.4,
+        "total_ms": 79.9,
+        "parts_ms": {
+          "registry_wait": 9.1,
+          "feature_compute": 34.4,
+          "payee_risk_read": 0.3,
+          "model_scoring": 10.1,
+          "feature_log_write": 3.6,
+          "action": 5.1,
+          "before": 20.8,
+          "after": 4.3,
+          "between": 4.8
+        }
+      },
+      {
+        "at_second": 86.8,
+        "total_ms": 79.1,
+        "parts_ms": {
+          "registry_wait": 13.0,
+          "feature_compute": 30.9,
+          "payee_risk_read": 0.6,
+          "model_scoring": 7.4,
+          "feature_log_write": 1.7,
+          "action": 3.0,
+          "before": 22.6,
+          "after": 9.7,
+          "between": 5.0
+        }
+      },
+      {
+        "at_second": 37.9,
+        "total_ms": 77.3,
+        "parts_ms": {
+          "registry_wait": 6.5,
+          "feature_compute": 25.4,
+          "payee_risk_read": 0.6,
+          "model_scoring": 16.0,
+          "feature_log_write": 0.7,
+          "action": 1.3,
+          "before": 24.6,
+          "after": 2.5,
+          "between": 6.9
+        }
+      },
+      {
+        "at_second": 10.0,
+        "total_ms": 73.6,
+        "parts_ms": {
+          "registry_wait": 4.7,
+          "feature_compute": 24.0,
+          "payee_risk_read": 0.6,
+          "model_scoring": 4.2,
+          "feature_log_write": 1.8,
+          "action": 2.9,
+          "before": 11.9,
+          "after": 17.1,
+          "between": 12.8
+        }
+      },
+      {
+        "at_second": 96.0,
+        "total_ms": 71.6,
+        "parts_ms": {
+          "registry_wait": 4.7,
+          "feature_compute": 21.3,
+          "payee_risk_read": 0.4,
+          "model_scoring": 7.6,
+          "feature_log_write": 1.9,
+          "action": 2.7,
+          "before": 12.4,
+          "after": 9.2,
+          "between": 18.1
+        }
+      }
+    ]
+  },
+  "everything_on_again": {
+    "seen_by_the_caller": {
+      "step_4": {
+        "requests": 240,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 240
+        },
+        "p50_ms": 40.7,
+        "p99_ms": 77.5,
+        "max_ms": 124.3
+      },
+      "after": {
+        "requests": 241,
+        "not_sent_in_time": 0,
+        "answers": {
+          "model": 241
+        },
+        "p50_ms": 36.3,
+        "p99_ms": 83.0,
+        "max_ms": 99.1
+      }
+    },
+    "decisions": 517,
+    "usual_total_ms": 37.2,
+    "usual_ms": {
+      "action": 1.4,
+      "after": 2.8,
+      "before": 7.1,
+      "between": 4.0,
+      "feature_compute": 14.8,
+      "feature_log_write": 0.8,
+      "model_scoring": 3.4,
+      "payee_risk_read": 0.3,
+      "registry_wait": 3.4
+    },
+    "slowest_total_ms": 70.2,
+    "slowest_ms": {
+      "action": 2.9,
+      "after": 4.2,
+      "before": 17.3,
+      "between": 10.5,
+      "feature_compute": 26.5,
+      "feature_log_write": 1.7,
+      "model_scoring": 8.2,
+      "payee_risk_read": 0.5,
+      "registry_wait": 6.1
+    },
+    "slowest": [
+      {
+        "at_second": 22.1,
+        "total_ms": 122.0,
+        "parts_ms": {
+          "registry_wait": 11.4,
+          "feature_compute": 57.2,
+          "payee_risk_read": 0.6,
+          "model_scoring": 12.3,
+          "feature_log_write": 1.5,
+          "action": 3.9,
+          "before": 34.1,
+          "after": 4.9,
+          "between": 9.0
+        }
+      },
+      {
+        "at_second": 107.4,
+        "total_ms": 94.8,
+        "parts_ms": {
+          "registry_wait": 5.2,
+          "feature_compute": 42.3,
+          "payee_risk_read": 0.6,
+          "model_scoring": 11.5,
+          "feature_log_write": 1.4,
+          "action": 2.1,
+          "before": 25.1,
+          "after": 4.4,
+          "between": 8.8
+        }
+      },
+      {
+        "at_second": 140.7,
+        "total_ms": 91.8,
+        "parts_ms": {
+          "registry_wait": 6.9,
+          "feature_compute": 36.5,
+          "payee_risk_read": 1.1,
+          "model_scoring": 12.9,
+          "feature_log_write": 0.9,
+          "action": 4.9,
+          "before": 22.2,
+          "after": 3.0,
+          "between": 11.2
+        }
+      },
+      {
+        "at_second": 80.4,
+        "total_ms": 84.4,
+        "parts_ms": {
+          "registry_wait": 9.3,
+          "feature_compute": 41.5,
+          "payee_risk_read": 1.0,
+          "model_scoring": 6.3,
+          "feature_log_write": 1.8,
+          "action": 3.1,
+          "before": 20.0,
+          "after": 3.0,
+          "between": 9.4
+        }
+      },
+      {
+        "at_second": 50.1,
+        "total_ms": 82.8,
+        "parts_ms": {
+          "registry_wait": 6.7,
+          "feature_compute": 30.6,
+          "payee_risk_read": 0.6,
+          "model_scoring": 12.8,
+          "feature_log_write": 0.7,
+          "action": 2.2,
+          "before": 18.5,
+          "after": 3.3,
+          "between": 14.7
+        }
+      },
+      {
+        "at_second": 121.7,
+        "total_ms": 79.3,
+        "parts_ms": {
+          "registry_wait": 7.3,
+          "feature_compute": 26.9,
+          "payee_risk_read": 0.5,
+          "model_scoring": 9.6,
+          "feature_log_write": 1.8,
+          "action": 2.7,
+          "before": 16.2,
+          "after": 7.1,
+          "between": 16.3
+        }
+      },
+      {
+        "at_second": 54.4,
+        "total_ms": 77.0,
+        "parts_ms": {
+          "registry_wait": 6.3,
+          "feature_compute": 22.4,
+          "payee_risk_read": 0.6,
+          "model_scoring": 8.1,
+          "feature_log_write": 1.9,
+          "action": 3.7,
+          "before": 9.6,
+          "after": 4.7,
+          "between": 27.9
+        }
+      },
+      {
+        "at_second": 36.4,
+        "total_ms": 76.9,
+        "parts_ms": {
+          "registry_wait": 4.8,
+          "feature_compute": 20.8,
+          "payee_risk_read": 0.5,
+          "model_scoring": 8.3,
+          "feature_log_write": 3.0,
+          "action": 3.9,
+          "before": 15.6,
+          "after": 15.7,
+          "between": 12.2
+        }
+      },
+      {
+        "at_second": 131.4,
+        "total_ms": 69.3,
+        "parts_ms": {
+          "registry_wait": 9.8,
+          "feature_compute": 31.7,
+          "payee_risk_read": 0.9,
+          "model_scoring": 7.6,
+          "feature_log_write": 1.0,
+          "action": 2.1,
+          "before": 16.0,
+          "after": 3.4,
+          "between": 7.5
+        }
+      },
+      {
+        "at_second": 123.4,
+        "total_ms": 67.8,
+        "parts_ms": {
+          "registry_wait": 8.6,
+          "feature_compute": 21.1,
+          "payee_risk_read": 0.3,
+          "model_scoring": 3.2,
+          "feature_log_write": 3.9,
+          "action": 4.5,
+          "before": 32.0,
+          "after": 2.9,
+          "between": 3.8
+        }
+      }
+    ]
+  }
+}

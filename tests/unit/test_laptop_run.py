@@ -145,7 +145,7 @@ def test_every_file_that_the_load_run_writes_is_pushed() -> None:
     assert laptop_run.UNFINISHED["Level 24 part b"] == unjudged
 
 
-@pytest.mark.parametrize(("changed", "refused"), [("result.json", False), ("code.py", True)])
+@pytest.mark.parametrize(("changed", "refused"), [("result.json", False), ("so_far.json", False), ("code.py", True)])
 def test_leftovers_of_an_earlier_run_do_not_block_but_changed_code_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, refused: bool
 ) -> None:
@@ -153,10 +153,11 @@ def test_leftovers_of_an_earlier_run_do_not_block_but_changed_code_does(
     monkeypatch.setattr(laptop_run, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(laptop_run, "BRANCH", "work")
     monkeypatch.setattr(laptop_run, "COMMANDS", {"only": (["-m", "a"], ["result.json"])})
+    monkeypatch.setattr(laptop_run, "UNFINISHED", {"only": "so_far.json"})
     laptop_run.git("init", "-b", "work")
     laptop_run.git("config", "user.name", laptop_run.OWNER)
     laptop_run.git("config", "user.email", "owner@example.org")
-    for name in ("result.json", "code.py"):
+    for name in ("result.json", "so_far.json", "code.py"):
         (tmp_path / name).write_text("old", encoding="utf-8")
     laptop_run.git("add", ".")
     laptop_run.git("commit", "-m", "first")
@@ -253,3 +254,59 @@ def test_a_search_for_a_cause_only_runs_when_it_is_named(
     monkeypatch.setattr(laptop_run, "push_results", lambda *_: None)
     assert laptop_run.main() == 0
     assert ran == expected
+
+
+def test_a_failed_speed_check_is_searched_for_its_cause_at_once(
+    monkeypatch: pytest.MonkeyPatch, fake_docker: _Docker
+) -> None:
+    """The run still counts as failed: finding a cause is not passing."""
+    ran: list[str] = []
+    pushed: list[list[str]] = []
+
+    def work(_report: list[str], commands: dict[str, Any]) -> list[str]:
+        ran.extend(commands)
+        return [name for name in commands if name != laptop_run.SPEED_CHECK]
+
+    monkeypatch.setattr(laptop_run.sys, "argv", ["laptop_run.py", "--stop-other-projects"])
+    monkeypatch.setattr(laptop_run, "check_repository", lambda: None)
+    monkeypatch.setattr(laptop_run, "git", lambda *_: "")
+    monkeypatch.setattr(laptop_run, "do_the_work", work)
+    monkeypatch.setattr(laptop_run, "push_results", lambda _report, passed: pushed.append(passed))
+    assert laptop_run.main() == 1
+    assert ran == [*laptop_run.COMMANDS, "slow decisions"]
+    assert "slow decisions" in pushed[0] and laptop_run.SPEED_CHECK not in pushed[0]
+
+
+def test_a_command_never_gets_the_keyboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test program that sees a keyboard waits for keys when it is done, and the run would stand still."""
+    given: list[Any] = []
+
+    def run(_command: list[str], **options: Any) -> laptop_run.subprocess.CompletedProcess[str]:
+        given.append(options.get("stdin"))
+        return laptop_run.subprocess.CompletedProcess([], 0, stdout="")
+
+    monkeypatch.setattr(laptop_run.subprocess, "run", run)
+    laptop_run.run_step("a step", ["a", "command"], {}, [])
+    assert given == [laptop_run.subprocess.DEVNULL]
+
+
+def test_a_speed_is_not_measured_on_a_busy_laptop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other commands still run, and the report says why the speed was not measured."""
+    started: list[str] = []
+
+    async def nothing(_report: list[str]) -> None:
+        return None
+
+    def never_calm() -> str:
+        raise TimeoutError("the laptop was not calm for 30 minutes: its processor is 80.0% busy")
+
+    monkeypatch.setattr(laptop_run, "wait_until_calm", never_calm)
+    monkeypatch.setattr(laptop_run, "database_url_on", lambda _host: "")
+    monkeypatch.setattr(laptop_run, "describe_machine", lambda _environment: "")
+    monkeypatch.setattr(laptop_run, "check_services", nothing)
+    monkeypatch.setattr(laptop_run, "compare_model_server_addresses", nothing)
+    monkeypatch.setattr(laptop_run, "run_step", lambda name, *_: started.append(name))
+    report: list[str] = []
+    assert laptop_run.do_the_work(report, laptop_run.COMMANDS) == ["Level 24 part u"]
+    assert started == ["start the services", "Level 24 part u, attempt 1"]
+    assert sum("80.0% busy" in line for line in report) == 2

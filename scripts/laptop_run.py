@@ -11,6 +11,7 @@ Steps
     2. Stop the containers of other projects, because they take memory and processor time from the measurement. They
        are started again at the end, and nothing is deleted. Without the option the run refuses to start beside them.
        "--keep medora" leaves one project on; its containers are then named in the report.
+       Before a speed is measured, wait until the laptop is plugged in and its processor is free.
     3. Start the services and talk to each of them ten times.
     4. Run every command of COMMANDS, one after the other. A command that fails does not stop the others, because they
        take an hour together. When the output shows that a connection to Docker broke, the whole command is run again,
@@ -45,6 +46,7 @@ from aiokafka import AIOKafkaProducer
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from benchmarks.machine_state import fixed_work_ms, keep_awake, wait_until_calm  # noqa: E402
 from core.config import config  # noqa: E402
 from decisions.mule_account_model import account_model_feature_names  # noqa: E402
 from features.day_close import TritonAccountScorer  # noqa: E402
@@ -76,10 +78,14 @@ COMMANDS: dict[str, tuple[list[str], list[str]]] = {
         ["reports/showcase/level_24/part_u/evidence.json"],
     ),
 }
-#: Searches for a cause. They prove nothing, so they only run when --only names them.
+#: The command that judges the speed of single decisions.
+SPEED_CHECK = "Level 24 part b"
+#: Searches for a cause. They prove nothing, so they only run when --only names them or when SPEED_CHECK failed.
 SEARCHES: dict[str, tuple[list[str], list[str]]] = {
     "slow decisions": (["-m", "benchmarks.slow_decisions"], ["reports/loadtest/level_24b_slow_decisions.json"]),
 }
+#: The commands that judge a time. Each of them only starts on a calm laptop (benchmarks/machine_state.py).
+NEEDS_A_CALM_LAPTOP = ("load in three configurations", SPEED_CHECK, "slow decisions")
 SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
 REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24b_laptop_run.txt"
 
@@ -170,9 +176,11 @@ def check_repository() -> None:
     """Refuses to start on another branch, with changed files, or when commits would carry another name."""
     if git("branch", "--show-current") != BRANCH:
         raise RunStopped(f"the branch must be {BRANCH}")
-    # Untracked files, such as .design/, do not matter: only the files named in COMMANDS are ever committed. Those files
+    # Untracked files, such as .design/, do not matter: only the files named above are ever committed. Those files
     # may be changed, because an earlier run that failed later on leaves them behind, and this run writes them again.
-    results = [f":(exclude){file}" for _, files in (COMMANDS | SEARCHES).values() for file in files]
+    # The files of UNFINISHED stay changed after a run that passed, because they are only pushed after a failure.
+    written = [file for _, files in (COMMANDS | SEARCHES).values() for file in files]
+    results = [f":(exclude){file}" for file in [*written, *UNFINISHED.values()]]
     changed = git("status", "--porcelain", "--untracked-files=no", "--", ".", *results)
     if changed:
         raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")
@@ -401,8 +409,11 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
     """Runs one command, keeps its output out of the window, and stops the run with its last lines if it fails."""
     print(f"running: {name} ...", flush=True)
     started = time.monotonic()
+    # stdin=DEVNULL: no command may see the keyboard. With one, the UI's test program (vitest) stays open after them
+    # and waits for keys. On 28 December 2026 it did that here, and the run stood still until someone pressed "q".
     done = subprocess.run(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=environment,
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT,
+        env=environment,
         encoding="utf-8", errors="replace",
     )
     minutes = (time.monotonic() - started) / 60
@@ -412,6 +423,15 @@ def run_step(name: str, command: list[str], environment: dict[str, str], report:
     if done.returncode != 0:
         last_lines = "\n".join(done.stdout.splitlines()[-LINES_OF_A_FAILURE:])
         raise RunStopped(f"{name} failed. Its last lines:\n{last_lines}")
+
+
+def wait_for_a_calm_laptop(report: list[str]) -> None:
+    """Waits, and notes in the report how the laptop was. Raises RunStopped when it did not become calm in time."""
+    try:
+        report.append(wait_until_calm())
+    except TimeoutError as never_calm:
+        raise RunStopped(f"not started, {never_calm}") from never_calm
+    print(report[-1], flush=True)
 
 
 def do_the_work(report: list[str], commands: dict[str, tuple[list[str], list[str]]]) -> list[str]:
@@ -432,10 +452,14 @@ def do_the_work(report: list[str], commands: dict[str, tuple[list[str], list[str
     passed = []
     for name, (arguments, _) in commands.items():
         try:
+            if name in NEEDS_A_CALM_LAPTOP:
+                wait_for_a_calm_laptop(report)
             run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
             passed.append(name)
         except RunStopped as stopped:
             report.append(str(stopped))
+        # Compared with the number before it, this shows whether the laptop became slower meanwhile, for example hot.
+        report.append(f"fixed work after {name}: {fixed_work_ms()} ms")
     return passed
 
 
@@ -481,8 +505,12 @@ def main() -> int:
     report = [f"commit {git('rev-parse', '--short', 'HEAD')} on {platform.platform()}"]
     passed: list[str] = []
     try:
+        keep_awake()
         with other_projects_stopped(given.stop_other_projects, given.keep, report):
             passed = do_the_work(report, commands)
+            # A speed check that failed is searched for its cause at once, so nobody has to start a second run for it.
+            if SPEED_CHECK in commands and SPEED_CHECK not in passed:
+                passed += do_the_work(report, SEARCHES)
     except RunStopped as stopped:
         report.append(f"STOPPED: {stopped}")
     failed = [name for name in commands if name not in passed]
