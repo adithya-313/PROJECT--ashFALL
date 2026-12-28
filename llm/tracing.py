@@ -16,7 +16,7 @@ What is recorded
     the tracing server either.
 
 The sink
-    Any object with "async send(records)". The one for Langfuse is not written yet.
+    Any object with "async send(records)". llm/langfuse_sink.py has the one for Langfuse.
 
 Read next
     llm/grounded_writer.py, which makes the records.

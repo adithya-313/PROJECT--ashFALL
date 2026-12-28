@@ -1,0 +1,67 @@
+# =====================================================================
+# COPILOT EVALUATION: which cases are explained, and how long the soak is
+# =====================================================================
+#
+# What this file is
+#   The settings of the Level 25 evaluation. It explains cases from
+#   SIMULATED engine days and checks every value in the texts.
+#
+# Who reads it
+#   evaluation/run_copilot_evaluation.py and benchmarks/copilot_soak.py.
+#
+# Checked by: python -m core.config_validator config/copilot_evaluation.yaml
+# =====================================================================
+
+explanations_wanted:
+  label: policy
+  value: 200
+  reason: "The number of explanations the level asks for."
+  derived_from: "Level 25 task 7"
+
+cases_per_world:
+  label: policy
+  value: 40
+  reason: "A world ends when it has opened this many cases, so that 200 explanations come from at least five worlds."
+  derived_from: "first choice; explanations_wanted divided by five"
+
+world_seeds:
+  label: policy
+  value: [601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612]
+  reason: "Tried in this order until there are enough explanations. Chosen before any explanation was read, and not selected for their result."
+  derived_from: "first choice; worlds 601 and 602 had 22 and 19 complaints when only the simulation was run"
+
+world_size:
+  label: policy
+  value: {n_people: 120, n_shops: 20, n_days: 51, range_name: "training"}
+  reason: "Large enough for several gangs' worth of complaints, small enough for one laptop."
+  derived_from: "the Level 23 part c world, six times as large"
+
+receiving_mules:
+  label: policy
+  value: 6
+  reason: "Mules that victims pay into directly. The gang is the one of Level 23 part c with six times as many mules, so that complaints name different accounts."
+  derived_from: "showcase/fixtures/level_23/gang_same_day_complaint.yaml"
+
+review_count:
+  label: policy
+  value: 20
+  reason: "How many explanations the owner reads by hand."
+  derived_from: "Level 25 task 7"
+
+review_seed:
+  label: policy
+  value: 25
+  reason: "Fixes the draw of the cases to read and which text is called A."
+  derived_from: "the level's number"
+
+soak_minutes:
+  label: policy
+  value: 10
+  reason: "How long the model is asked without a pause while its memory is watched."
+  derived_from: "Level 25 task 7"
+
+largest_memory_growth_mb:
+  label: policy
+  value: 50
+  reason: "Graphics memory may differ by this much between the second and the last quarter of the soak and still counts as flat. The first quarter is left out, because the server fills its caches then."
+  derived_from: "first choice; vLLM reserves its memory at the start, so real growth would show as far more"
