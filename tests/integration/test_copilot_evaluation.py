@@ -178,23 +178,25 @@ async def test_the_soak_counts_answers_failures_and_memory() -> None:
             raise LlmBadAnswer("cut off")
         return 0.5
 
-    raw = await soak(ask, [{"name": "good"}, {"name": "bad"}], lambda: 4_000.0, 0.4, reading_pause=0.02)
+    raw = await soak(ask, [{"name": "good"}, {"name": "bad"}], lambda: (4_000.0, 36.0), 0.4, reading_pause=0.02)
     assert asked[:4] == ["good", "bad", "good", "bad"]
     assert raw["failures"]["bad_answer"] + len(raw["seconds"]) == len(asked)
-    assert judge(raw, 50)["problems"] == []
+    result = judge(raw, 50)
+    assert result["problems"] == []
+    assert result["energy_wh_per_answer"] == pytest.approx(0.005), "36 watts for half a second"
 
     async def gone(_: dict[str, Any]) -> float:
         raise LlmUnavailable("refused")
 
-    problems = judge(await soak(gone, [{}], lambda: 4_000.0, 0.1, reading_pause=0.02), 50)["problems"]
+    problems = judge(await soak(gone, [{}], lambda: (4_000.0, 36.0), 0.1, reading_pause=0.02), 50)["problems"]
     assert "no question was answered" in problems
 
 
 def test_growing_memory_fails_the_soak_and_a_filling_cache_at_the_start_does_not() -> None:
     def result(memory: list[float]) -> list[str]:
-        return list(judge(
-            {"seconds": [1.0], "memory_mb": memory, "failures": {"bad_answer": 0, "unavailable": 0}}, 50
-        )["problems"])
+        failures = {"bad_answer": 0, "unavailable": 0}
+        raw = {"seconds": [1.0], "memory_mb": memory, "power_watts": [36.0], "failures": failures}
+        return list(judge(raw, 50)["problems"])
 
     assert result([1_000.0, 2_500.0] + [4_000.0] * 6) == []
     assert "grew by" in result([4_000.0 + 20 * number for number in range(40)])[0]

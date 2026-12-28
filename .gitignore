@@ -1,6 +1,7 @@
 # Ignore environment files
 .env
 envs/nationalsim.env
+envs/llm.env
 # Ignore Python artifacts
 __pycache__/
 *.py[cod]
