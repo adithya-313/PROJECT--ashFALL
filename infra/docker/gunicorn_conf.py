@@ -34,8 +34,12 @@ backlog = int(os.environ.get("BACKLOG", "2048"))
 # Workers silent for more than this many seconds are killed and restarted.
 timeout = int(os.environ.get("TIMEOUT", "30"))
 
-# The number of seconds to wait for requests on a Keep-Alive connection.
-keepalive = int(os.environ.get("KEEPALIVE", "2"))
+# How many seconds an idle connection stays open for the caller's next request.
+# It must be longer than the callers keep theirs. With the old 2 seconds the API closed a connection in the very moment
+# a bank used it again, and that request was lost without an answer. httpx, our bank client, keeps an idle
+# connection for 5 seconds, so 75 leaves room for slower callers too.
+# To change this: KEEPALIVE in docker-compose.yml (service api), which wins over .env.
+keepalive = int(os.environ.get("KEEPALIVE", "75"))
 
 # The maximum number of requests a worker will process before restarting.
 max_requests = int(os.environ.get("MAX_REQUESTS", "0"))

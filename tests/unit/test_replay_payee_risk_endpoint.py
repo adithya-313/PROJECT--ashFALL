@@ -22,7 +22,7 @@ def test_payee_risk_triton_http_url_loads_from_config() -> None:
     """Verifies the configured Triton HTTP address is loaded from account_features.yaml."""
     settings = load_account_features_settings()
 
-    assert settings.payee_risk_triton_http_url == "localhost:8003"
+    assert settings.payee_risk_triton_http_url == "127.0.0.1:8003"
 
 
 def test_replay_with_scoring_on_uses_the_configured_address_without_override() -> None:

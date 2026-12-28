@@ -58,6 +58,9 @@ COPY config/legal_actions.yaml config/legal_actions.yaml
 COPY config/case_queue.yaml config/case_queue.yaml
 # The money tracer (Level 23) reads its hold rule and limits from here.
 COPY config/money_tracer.yaml config/money_tracer.yaml
+# The services compare these files with the database when they start and refuse to run when one was not applied
+# (core/schema_check.py). They only read the names; applying them stays the operator's job.
+COPY migrations/ migrations/
 
 
 # PYTHONPATH=/app ensures "from core.config import config" and "api.main:app" resolve.

@@ -1,0 +1,33 @@
+# File: config/burst_capacity.yaml
+# Purpose: What benchmarks/burst_capacity.py tries on the author's laptop (Level 24a, task 1).
+#
+# A burst is a number of payments that ask for a decision in the same moment. Each entry under "settings" is one way
+# to run the API. The first one is how it runs today; every other one changes as little as possible, so that a
+# difference has one cause.
+burst_sizes:
+  value: [8, 16, 32, 64]
+  label: policy
+  reason: "8, 16 and 32 are the sizes of Level 19 (A-077); 64 shows what happens well beyond them."
+repetitions:
+  value: 10
+  label: policy
+  reason: "The lost answers of Level 19 did not appear in every burst, so each size is sent ten times."
+warm_up_decisions:
+  value: 40
+  label: policy
+  reason: "One after the other, before the first burst, so that a start-up cost is not counted as a burst cost."
+rest_seconds:
+  value: 2.5
+  label: policy
+  reason: "Longer than the 2 seconds after which the API used to close idle connections, the moment requests were lost."
+settings:
+  value:
+    # registry_connections: per API process, client_max_connections in config/nationalsim.yaml.
+    today: {WORKER_COUNT: 2, DB_POOL_MIN_SIZE: 2, DB_POOL_MAX_SIZE: 10, registry_connections: 32}
+    database_connections_ready: {WORKER_COUNT: 2, DB_POOL_MIN_SIZE: 10, DB_POOL_MAX_SIZE: 10, registry_connections: 32}
+    more_registry_connections: {WORKER_COUNT: 2, DB_POOL_MIN_SIZE: 10, DB_POOL_MAX_SIZE: 10, registry_connections: 96}
+    fewer_registry_connections: {WORKER_COUNT: 2, DB_POOL_MIN_SIZE: 10, DB_POOL_MAX_SIZE: 10, registry_connections: 12}
+    three_workers: {WORKER_COUNT: 3, DB_POOL_MIN_SIZE: 10, DB_POOL_MAX_SIZE: 10, registry_connections: 32}
+    four_workers: {WORKER_COUNT: 4, DB_POOL_MIN_SIZE: 10, DB_POOL_MAX_SIZE: 10, registry_connections: 32}
+  label: policy
+  reason: "The three limits the level names: registry pool, database pool, worker count."

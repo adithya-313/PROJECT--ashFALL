@@ -63,6 +63,7 @@ Written for Linux and CI. On the owner's laptop, write `py -3.12 -m ...` instead
 | Repo checks | `python -m core.imports_check`, `python -m core.truth_import_check`, `python -m core.folder_check`, `python -m core.issue_register_v2` |
 | Tests for a change | `python -m pytest -q <only the test files that cover the change>` |
 | Start the services | `docker compose --profile serving up -d postgres redis redpanda triton nationalsim` |
+| Prepare the database (the services refuse to start without it) | `python scripts/run_migrations.py` |
 | Showcase of one part | `python -m showcase --level NN --part x` |
 | Whole level, short form | `python -m showcase --level NN --quick` |
 | Handoff of a level | `python -m scripts.write_handoff --level NN` |

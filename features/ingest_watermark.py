@@ -88,6 +88,8 @@ def record_payment_watermark(
     partition: int,
     timestamp: datetime | int | float,
     run_id: str | None = None,
+    *,
+    already_passed_is_normal: bool = False,
 ) -> bool:
     """
     WHAT: Monotonically records the watermark timestamp for a Kafka payments partition and registers
@@ -95,6 +97,10 @@ def record_payment_watermark(
 
     WHY: Tracks real-time Kafka consumer progress per-partition without moving backwards.
     Returns True if stored/unchanged, False if refused because new timestamp is behind existing.
+
+    already_passed_is_normal: with the idle rule (features/idle_partitions.py) the watermark is often a few seconds
+    ahead of the message being applied. That refusal is expected then, so it is neither logged nor counted. The
+    default False keeps reporting it, because without that rule it means messages arrive out of order.
     """
     key = watermark_key_for_payment_partition(partition=partition, run_id=run_id)
     ts = to_watermark_seconds(timestamp)
@@ -102,6 +108,8 @@ def record_payment_watermark(
     if int(res) == 1:
         client.sadd(watermark_key_for_payment_partitions_set(run_id=run_id), partition)
         return True
+    if already_passed_is_normal:
+        return False
 
     stored_raw = client.get(key)
     stored_val = stored_raw.decode("utf-8") if isinstance(stored_raw, bytes) else str(stored_raw)

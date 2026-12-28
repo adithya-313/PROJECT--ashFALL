@@ -20,3 +20,11 @@ scrape_configs:
     metrics_path: "/metrics"
     static_configs:
       - targets: ["outbox-relay:9108"]
+
+  # The live pipeline (scripts/run_live_bank_pipeline.py) runs on the computer itself, not in a container.
+  # host.docker.internal is Docker's name for that computer. The port is LIVE_PIPELINE_METRICS_PORT.
+  # While no pipeline runs, Prometheus shows this target as "down", which is correct.
+  - job_name: "live-pipeline"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["host.docker.internal:9109"]

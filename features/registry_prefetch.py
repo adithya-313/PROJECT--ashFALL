@@ -40,6 +40,7 @@ from nationalsim.bank_client import (
 from nationalsim.keyed_hash import compute_identifier_hash
 
 __all__ = [
+    "RegistryCalls",
     "RegistryGateway",
     "create_registry_gateway",
     "prepare_registry_questions",
@@ -258,6 +259,80 @@ def prepare_registry_questions(
     return arrival_cutoff, questions
 
 
+class RegistryCalls:
+    """
+    WHAT: Sends the registry calls of one API process: at most `max_calls_at_once` together, and never cancels a call
+    that has started.
+
+    WHY: A decision waits only 33 ms for the registry. When that time was over, the call itself used to be cancelled.
+    The library below (httpcore 1.0.9) can then forget that the call's connection is free again. After an overload
+    with hundreds of such calls every connection was lost: the registry was idle and healthy, and still not a single
+    question reached it until the API was restarted. All those payments were decided by the rules.
+
+    So a decision now only stops WAITING. The call goes on in the background, at most for the client's own timeout,
+    and gives its connection back. Its late answer is thrown away.
+
+    Example with 32 places and a registry that hangs:
+        questions 1 to 32 are sent, and after 33 ms their decisions go on without the answers;
+        question 33 waits for a place, gets none within 33 ms, and is never sent. Nothing piles up.
+
+    To change this: `max_calls_at_once` is the size of the connection pool (config/nationalsim.yaml,
+    client_max_connections). More places than connections would bring the lost connections back, because calls would
+    then wait inside the library again.
+    """
+
+    def __init__(self, max_calls_at_once: int) -> None:
+        self._places = asyncio.Semaphore(max_calls_at_once)
+        # Python only keeps a task alive while somebody holds on to it. An abandoned call has nobody but this set.
+        self._under_way: set[asyncio.Task[ScreenResult]] = set()
+
+    def through(self, client: AsyncScreenClient) -> AsyncScreenClient:
+        """The same client, but its questions are sent under the rules of this class."""
+        return _PlacedScreenClient(self, client)
+
+    async def ask(
+        self, client: AsyncScreenClient, identifier_hash: str, identifier_type: str, as_of: datetime | None
+    ) -> ScreenResult:
+        """
+        Waits for a place, sends the question and waits for its answer.
+
+        The caller may cancel this at any time. While it waits for a place, nothing was sent. After that only the
+        waiting ends: `shield` keeps the cancellation away from the call.
+        """
+        await self._places.acquire()
+        call = asyncio.create_task(client.screen(identifier_hash, identifier_type, as_of=as_of))
+        self._under_way.add(call)
+        call.add_done_callback(self._finish)
+        return await asyncio.shield(call)
+
+    def _finish(self, call: "asyncio.Task[ScreenResult]") -> None:
+        """Runs when a call has ended, in whatever way: its place is free for the next question."""
+        self._under_way.discard(call)
+        self._places.release()
+
+    async def aclose(self) -> None:
+        """Ends the calls that are still open and waits until they are gone (once, at shutdown)."""
+        calls = list(self._under_way)
+        for call in calls:
+            call.cancel()
+        # return_exceptions: a call that ends with an error must not keep the process from shutting down.
+        await asyncio.gather(*calls, return_exceptions=True)
+
+
+class _PlacedScreenClient:
+    """A registry client whose calls go through RegistryCalls. See RegistryCalls.through."""
+
+    def __init__(self, calls: RegistryCalls, client: AsyncScreenClient) -> None:
+        self._calls = calls
+        self._client = client
+
+    async def screen(
+        self, identifier_hash: str, identifier_type: str = "account", as_of: datetime | None = None
+    ) -> ScreenResult:
+        """Same question and same answer as the client inside."""
+        return await self._calls.ask(self._client, identifier_hash, identifier_type, as_of)
+
+
 class RegistryGateway:
     """
     WHAT: What the API needs to screen against the registry from its own event loop: the shared connection pool,
@@ -274,16 +349,21 @@ class RegistryGateway:
         client_timeout_seconds: float,
         retry_backoff_seconds: float,
         registry_timeout_seconds: float,
+        max_calls_at_once: int | None = None,
     ) -> None:
+        """`max_calls_at_once` is the size of http_client's pool; None means the size set in the configuration."""
         self.http_client = http_client
         self.base_url = base_url
         self.client_timeout_seconds = client_timeout_seconds
         self.retry_backoff_seconds = retry_backoff_seconds
         self.registry_timeout_seconds = registry_timeout_seconds
+        if max_calls_at_once is None:
+            _, max_calls_at_once, _ = load_registry_pool_settings()
+        self._calls = RegistryCalls(max_calls_at_once)
 
-    def client_for(self, bank_id: str, run_id: str) -> NationalsimBankClient:
-        """A bank client for this decision that sends its requests through the shared pool."""
-        return NationalsimBankClient(
+    def client_for(self, bank_id: str, run_id: str) -> AsyncScreenClient:
+        """A bank client for this decision that sends its requests through the shared pool, see RegistryCalls."""
+        client = NationalsimBankClient(
             self.base_url,
             bank_id=bank_id,
             run_id=run_id,
@@ -291,9 +371,11 @@ class RegistryGateway:
             retry_backoff_seconds=self.retry_backoff_seconds,
             http_client=self.http_client,
         )
+        return self._calls.through(client)
 
     async def aclose(self) -> None:
-        """Close the shared pool (call once, at shutdown)."""
+        """End the calls that are still open, then close the shared pool (call once, at shutdown)."""
+        await self._calls.aclose()
         await self.http_client.aclose()
 
 
@@ -307,6 +389,7 @@ def create_registry_gateway() -> RegistryGateway:
         client_timeout_seconds=client_timeout,
         retry_backoff_seconds=retry_backoff,
         registry_timeout_seconds=load_registry_timeout_seconds(),
+        max_calls_at_once=max_connections,
     )
 
 

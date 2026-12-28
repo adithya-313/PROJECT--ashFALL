@@ -172,6 +172,23 @@
           "title": "Environment",
           "type": "string"
         },
+        "live_scores": {
+          "anyOf": [
+            {
+              "enum": [
+                "writing",
+                "model_down",
+                "missing",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Live Scores"
+        },
         "status": {
           "title": "Status",
           "type": "string"

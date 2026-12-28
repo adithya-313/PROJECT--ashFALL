@@ -25,6 +25,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from api.middleware.logging_middleware import RequestLoggingMiddleware
 from api.middleware.request_id import RequestIDMiddleware
 from api.models.health import HealthResponse
+from api.services.live_scores_watch import watch_live_scores
 from api.v1 import decision_scoring
 from api.v1.bank_router import router as bank_router
 from api.v1.console_case_router import router as console_case_router
@@ -36,7 +37,9 @@ from api.v1.request_auth import BankAuthError
 from core.config import config
 from core.gpu_monitor import poll_gpu_metrics
 from core.logging import configure_logging, get_logger
+from core.schema_check import require_migrated_database
 from core.tracing import setup_tracing
+from features.live_scoring_status import read_live_scores_state
 
 # Initialise logging before the application begins serving requests.
 # Module-level execution ensures logging is ready before any worker startup handlers execute.
@@ -89,6 +92,11 @@ def init_decision_dependencies(app: fastapi.FastAPI) -> None:
         logger.info("Registry connection pool initialized", base_url=app.state.registry_gateway.base_url)
 
 
+def reads_live_scores() -> bool:
+    """True when this API's money tracer uses the live account scores the pipeline should be writing."""
+    return config.money_tracer_enabled and config.live_account_risk_enabled
+
+
 def start_money_tracer(app: fastapi.FastAPI) -> asyncio.Task[None]:
     """
     Starts the money tracer in the background. It reads the account scores from Redis, so the client is created when
@@ -129,6 +137,13 @@ async def lifespan(app: fastapi.FastAPI):
     )
     # Store pool on app.state for dependency injection
     app.state.db_pool = pool
+    # Refuse to serve on a database that lacks tables or columns this code needs, and say what to run.
+    try:
+        async with pool.acquire() as connection:
+            await require_migrated_database(connection)
+    except BaseException:
+        await pool.close()
+        raise
     logger.info("Database pool initialized", min_size=config.db_pool_min_size, max_size=config.db_pool_max_size)
 
     init_decision_dependencies(app)
@@ -143,9 +158,15 @@ async def lifespan(app: fastapi.FastAPI):
     asyncio.create_task(poll_gpu_metrics())
 
     tracer = start_money_tracer(app) if config.money_tracer_enabled else None
+    # Only the tracer reads live scores, so only with both switches on can anything be missing.
+    live_scores_watch = (
+        asyncio.create_task(watch_live_scores(app.state.redis_client)) if reads_live_scores() else None
+    )
 
     yield
 
+    if live_scores_watch is not None:
+        live_scores_watch.cancel()
     if tracer is not None:
         tracer.cancel()
 
@@ -225,16 +246,23 @@ app.add_exception_handler(ApiError, handle_api_error)  # type: ignore[arg-type]
 app.add_exception_handler(BankAuthError, handle_bank_auth_error)  # type: ignore[arg-type]
 
 
-@app.get("/health", response_model=HealthResponse)
-async def health_check() -> HealthResponse:
+@app.get("/health", response_model=HealthResponse, response_model_exclude_none=True)
+async def health_check(request: fastapi.Request) -> HealthResponse:
     """
     Returns a minimal JSON payload confirming the service is alive.
+
+    When this API reads live account scores, live_scores says whether a pipeline writes them ("writing") or not
+    (features/live_scoring_status.py). The answer stays 200 either way: payments are decided without live scores, so
+    a missing pipeline must not make Docker or a load balancer take the API away. Otherwise the field is left out.
 
     Exercises the full HTTP stack (HTTP parser -> router -> response serialiser).
     Logs one structured JSON line per request with request_id attached.
     """
     logger.info("health check requested", endpoint="/health")
-    return HealthResponse(status="ok", environment=config.environment)
+    live_scores = None
+    if reads_live_scores():
+        live_scores = await asyncio.to_thread(read_live_scores_state, request.app.state.redis_client)
+    return HealthResponse(status="ok", environment=config.environment, live_scores=live_scores)
 
 
 # Debug route for verifying the observability pipeline end-to-end.

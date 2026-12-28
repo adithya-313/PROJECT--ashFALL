@@ -12,6 +12,7 @@ Redis sliding-window feature store.
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
@@ -28,6 +29,7 @@ from features.account_records import (
 )
 from features.account_summaries import to_unix_seconds
 from features.account_updater import apply_account_event, apply_payment_side, apply_withdrawal
+from features.idle_partitions import advance_idle_partitions
 from features.ingest_watermark import record_payment_watermark, record_poller_watermark, watermark_after_poll
 
 logger = logging.getLogger(__name__)
@@ -49,9 +51,13 @@ def record_watermark_for_side(
     partition: int,
     record: PaymentSideRecord,
     cfg: AccountFeaturesSettings,
+    *,
+    idle_rule_on: bool = False,
 ) -> bool:
     """
     Advances the payment watermark partition offset in Redis.
+
+    idle_rule_on: True when quiet partitions move on by themselves; a watermark that is already ahead is then normal.
 
     If the payment side record arrived via world ingestion clock, routes the watermark
     to the run-scoped partition key (acctwm:{run_id}:payments:{partition}) and registers the
@@ -61,7 +67,9 @@ def record_watermark_for_side(
     arrival_sec = int(to_unix_seconds(record.arrival_time))
     watermark_ts = arrival_sec - cfg.commit_grace
     run_id = record.run_id if record.arrival_from_ingestion_clock else None
-    return record_payment_watermark(redis_client, partition, watermark_ts, run_id=run_id)
+    return record_payment_watermark(
+        redis_client, partition, watermark_ts, run_id=run_id, already_passed_is_normal=idle_rule_on
+    )
 
 
 async def process_payment_message(
@@ -69,6 +77,8 @@ async def process_payment_message(
     redis_client: Any,
     msg: Any,
     cfg: AccountFeaturesSettings,
+    *,
+    idle_rule_on: bool = False,
 ) -> None:
     """
     WHAT: Ingests a single schema-2 UPI payment event: parses, applies to Redis, commits offset, and records watermark.
@@ -95,7 +105,7 @@ async def process_payment_message(
 
     # Ingestion watermark advances only on applied messages:
     # record.arrival_time is the payload arrival_time (or recorded_at). Never msg.timestamp, never event_time.
-    record_watermark_for_side(redis_client, msg.partition, record, cfg)
+    record_watermark_for_side(redis_client, msg.partition, record, cfg, idle_rule_on=idle_rule_on)
 
 
 async def consume_available(
@@ -103,6 +113,8 @@ async def consume_available(
     redis_client: Any,
     cfg: AccountFeaturesSettings,
     timeout_ms: int = 0,
+    *,
+    idle_rule_on: bool = False,
 ) -> int:
     """
     WHAT: Drains available UPI payment events from the consumer up to timeout_ms, applies each to Redis, and commits.
@@ -125,9 +137,31 @@ async def consume_available(
     applied_count = 0
     for tp in sorted(raw_batches.keys(), key=lambda p: (p.topic, p.partition)):
         for msg in raw_batches[tp]:
-            await process_payment_message(consumer, redis_client, msg, cfg)
+            await process_payment_message(consumer, redis_client, msg, cfg, idle_rule_on=idle_rule_on)
             applied_count += 1
     return applied_count
+
+
+async def _consume_with_idle_rule(
+    consumer: Any, redis_client: Any, cfg: AccountFeaturesSettings, connection: Any, pause_seconds: float
+) -> None:
+    """
+    The consumer loop with the idle rule on: read what is there, apply it, and about once per pause_seconds let quiet
+    partitions move on. Runs until it is cancelled.
+
+    The idle check stands between two reads on purpose. At that point everything Kafka handed out has been applied, so
+    the consumer's position is also the position of what Redis contains.
+    """
+    # monotonic() is a clock that only runs forwards. It measures the pause and never becomes a watermark.
+    next_check = time.monotonic()
+    while True:
+        # Waits for a message at most pause_seconds, so a silent topic still reaches the check below.
+        await consume_available(
+            consumer, redis_client, cfg, timeout_ms=int(pause_seconds * 1000), idle_rule_on=True
+        )
+        if time.monotonic() >= next_check:
+            await advance_idle_partitions(consumer, redis_client, connection, cfg.commit_grace)
+            next_check = time.monotonic() + pause_seconds
 
 
 async def run_payment_updater(
@@ -136,6 +170,9 @@ async def run_payment_updater(
     group_id: str = "account-feature-updater",
     idle_timeout_seconds: float | None = None,
     topic: str = config.kafka_upi_topic,
+    *,
+    idle_rule_connection: Any = None,
+    idle_rule_pause_seconds: float = 1.0,
 ) -> int:
     """
     WHAT: Consumes schema-2 UPI payment events from Kafka, applies each to Redis, and commits offsets.
@@ -153,13 +190,20 @@ Kafka gives no per-account ordering here; state is correct in any order because 
         group_id: Consumer group identifier for Kafka subscription.
         idle_timeout_seconds: Optional timeout float; stops consumption if no new message arrives.
         topic: Destination Kafka topic; defaults to config.kafka_upi_topic ('upi.payments').
+        idle_rule_connection: A Postgres connection that may read the outbox. Giving one switches the idle rule on
+            (features/idle_partitions.py): a quiet partition's watermark moves on without a new message. It then runs
+            until it is cancelled and cannot be combined with idle_timeout_seconds.
+        idle_rule_pause_seconds: How long to wait between two idle checks.
 
     Returns:
         Integer count of successfully processed payment sides.
 
     Raises:
         InvalidAccountEventError / Exception: If any message fails validation or processing.
+        ValueError: If both an idle timeout and the idle rule are asked for.
     """
+    if idle_rule_connection is not None and idle_timeout_seconds is not None:
+        raise ValueError("idle_timeout_seconds ends the consumer, the idle rule keeps it running: choose one")
     cfg = settings if settings is not None else get_default_settings()
 
     consumer = AIOKafkaConsumer(
@@ -173,6 +217,10 @@ Kafka gives no per-account ordering here; state is correct in any order because 
     processed_count = 0
 
     try:
+        if idle_rule_connection is not None:
+            await _consume_with_idle_rule(
+                consumer, redis_client, cfg, idle_rule_connection, idle_rule_pause_seconds
+            )
         while True:
             try:
                 if idle_timeout_seconds is not None:

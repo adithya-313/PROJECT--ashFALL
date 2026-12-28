@@ -1,0 +1,4 @@
+commit f62fa79 on Windows-11-10.0.26300-SP0
+start the services: FAILED with exit code 1 after 0.0 minutes
+STOPPED: start the services failed. Its last lines:
+unable to get image '***:15': error during connect: Get "http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.51/images/***:15/json": open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.

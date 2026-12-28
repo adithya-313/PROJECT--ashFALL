@@ -49,6 +49,7 @@ def test_twenty_decisions_share_one_pool_and_it_is_closed_at_shutdown(monkeypatc
             client_timeout_seconds=2.0,
             retry_backoff_seconds=0.2,
             registry_timeout_seconds=5.0,
+            max_calls_at_once=MAX_CONNECTIONS,
         )
 
         constructed: list[int] = []

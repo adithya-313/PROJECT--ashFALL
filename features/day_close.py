@@ -22,6 +22,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -230,28 +231,40 @@ class TritonAccountScorer:
         self._model_name = model_name
         self._client = http_client.InferenceServerClient(url=url)
         self._call_lock = asyncio.Lock()
+        # One thread of its own, used for every call. The connection belongs to the thread that opened it: used from
+        # another one it fails with "cannot switch to a different thread". asyncio.to_thread takes any free thread.
+        self._thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="account-scorer")
 
     async def score(self, rows: list[list[float]]) -> list[float]:
         """
         WHAT: Sends one batch to Triton and returns the raw P(1) probability of every row.
 
-        WHY: The HTTP client is synchronous, so the blocking call runs in a worker thread; one lock
+        WHY: The HTTP client is synchronous, so the blocking call runs in the scorer's own thread; one lock
         keeps a single client to one in-flight request at a time.
         """
         async with self._call_lock:
-            return await asyncio.to_thread(self._score_blocking, rows)
+            return await asyncio.get_running_loop().run_in_executor(self._thread, self._score_blocking, rows)
 
     def _score_blocking(self, rows: list[list[float]]) -> list[float]:
         """
         WHAT: Builds the binary FP32 input tensor, calls Triton, and reads the probabilities output.
         """
         import tritonclient.http as http_client
+        from geventhttpclient.response import HTTPConnectionClosed  # the network library inside tritonclient
 
         matrix = np.asarray(rows, dtype=np.float32)
         infer_input = http_client.InferInput("input", matrix.shape, "FP32")
         infer_input.set_data_from_numpy(matrix, binary_data=True)
         outputs = [http_client.InferRequestedOutput("probabilities", binary_data=True)]
-        result = self._client.infer(self._model_name, [infer_input], outputs=outputs)
+        try:
+            result = self._client.infer(self._model_name, [infer_input], outputs=outputs)
+        except (HTTPConnectionClosed, ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            # The client keeps one connection open between two calls, and the model server closes it after a quiet
+            # time, for example during the hours before the day close. We only notice when we send the next request.
+            # Asking once more opens a new connection. That is safe because a score is only calculated and changes
+            # nothing on the server. A second failure is a real one and is passed on.
+            logger.info("the model server had closed the idle connection; asking again on a new one")
+            result = self._client.infer(self._model_name, [infer_input], outputs=outputs)
         probabilities = result.as_numpy("probabilities")
         scores = [float(row[1]) for row in probabilities]
         if len(scores) != len(rows):

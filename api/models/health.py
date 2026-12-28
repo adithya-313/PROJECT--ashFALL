@@ -7,10 +7,14 @@ Purpose: Pydantic response model for the GET /health endpoint.
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from features.live_scoring_status import LiveScoresState
+
 
 class HealthResponse(BaseModel):
     status: str
     environment: str
+    # Set only when this API reads live account scores; None is left out of the answer.
+    live_scores: LiveScoresState | None = None
 
     # frozen=True makes every instance read-only after it is created.
     # This prevents accidental mutation of a response object before it is sent.

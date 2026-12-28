@@ -77,7 +77,10 @@ pytest==8.4.2
 # anyio with trio backend — provides the @pytest.mark.anyio decorator used in async tests.
 # The [trio] extra installs the trio event loop which anyio's pytest plugin can use.
 # httpx's ASGITransport requires an async test context.
-anyio[trio]==4.7.0
+# Not older than 4.14.0: httpx, which asks the national registry, guards every connection with an anyio lock. Until
+# 4.13.0 that lock could stay closed for ever after a waiting call was cancelled, and a decision whose registry
+# question ran out of time then never got an answer (tests/unit/test_registry_call_cancellation.py).
+anyio[trio]==4.16.0
 
 # httpx — HTTP client for contract tests. Used with ASGITransport to call the
 # FastAPI ASGI app directly in-process (no server start needed).

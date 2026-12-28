@@ -1,0 +1,370 @@
+# File: scripts/laptop_run.py
+# Purpose: Runs on the author's laptop everything that cannot run elsewhere, and pushes the result (Level 24a).
+"""
+Some results need the laptop: its Docker, its model files, its speed. This script does that work in one go, so nobody
+has to copy commands or error texts by hand:
+
+    py -3.12 scripts/laptop_run.py
+
+Steps
+    1. Check that the branch is right, that no tracked file is changed, and that git commits under the owner's name.
+    2. Start the services and talk to each of them ten times.
+    3. Run every command of COMMANDS, one after the other. The first failure ends the run, with one exception: when
+       the output shows that a connection to Docker broke, the whole command is run again, up to ATTEMPTS times. Every
+       attempt is written into the report. A wrong result is never tried again.
+    4. Commit and push the results. After a failure only the report is pushed, so the cause can be read on GitHub.
+
+The report (REPORT_PATH) holds the answers of step 2, the outcome of every command and the last lines of a failed one.
+Passwords, keys and secrets of the .env files are replaced by "***" first, because the report is pushed.
+
+To use it for another task: change BRANCH, COMMANDS and RESULT_FILES.
+"""
+
+import asyncio
+import os
+import platform
+import subprocess
+import sys
+import time
+from collections import Counter
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import asyncpg
+import httpx
+import redis.asyncio as redis
+from aiokafka import AIOKafkaProducer
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from core.config import config  # noqa: E402
+from decisions.mule_account_model import account_model_feature_names  # noqa: E402
+from features.day_close import TritonAccountScorer  # noqa: E402
+
+BRANCH = "feature/level-24a-live-plant"
+OWNER = "adithya-313"
+COMMANDS = {
+    "Level 23 part c": ["-m", "showcase", "--level", "23", "--part", "c"],
+    "Level 23 part d": ["-m", "showcase", "--level", "23", "--part", "d"],
+    "burst capacity": ["-m", "benchmarks.burst_capacity"],
+}
+RESULT_FILES = [
+    "reports/showcase/level_23/part_c/evidence.json",
+    "reports/showcase/level_23/part_d/evidence.json",
+    "reports/loadtest/level_24a_burst_capacity.json",
+]
+SERVICES = ["postgres", "redis", "redpanda", "triton", "nationalsim"]
+REPORT_PATH = REPO_ROOT / "reports" / "loadtest" / "level_24a_laptop_run.txt"
+
+TRIES = 10
+MODEL_CONNECTIONS = 60
+#: A service that needs longer than this for one small question would spoil every measurement.
+SLOWEST_ACCEPTED_SECONDS = 1.0
+LINES_OF_A_FAILURE = 60
+#: The model server has to load its models first and has no health check in docker-compose.yml.
+START_UP_SECONDS = 180.0
+#: How often a command may be run when Docker's network failed it. On 27 December 2026 new connections from Windows to
+#: Postgres, Redis, Kafka and the model server were each dropped or left without an answer now and then.
+ATTEMPTS = 4
+#: The words with which the libraries we use report a broken connection. An ordinary wrong result has none of them.
+CONNECTION_ERRORS = (
+    "Error: TimeoutError: Timeout reading from socket",
+    "Error: HTTPConnectionClosed",
+    "Error: ConnectionResetError",
+    "Error: ConnectionDoesNotExistError",
+    "Error: KafkaConnectionError",
+    "Error: ConnectionError",
+    "not reachable (TimeoutError)",
+)
+BROKEN_CONNECTION_NAMES = (
+    "ConnectionResetError", "ConnectionDoesNotExistError", "KafkaConnectionError", "HTTPConnectionClosed",
+    "redis.exceptions.TimeoutError", "redis.exceptions.ConnectionError",
+)
+SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN")
+
+Probe = Callable[[str], Awaitable[None]]
+
+
+class RunStopped(Exception):
+    """The run cannot go on. The message says why, in words for the report."""
+
+
+def hide_secrets(text: str, env_files: list[Path]) -> str:
+    """
+    Replaces the passwords, keys and secrets of the given .env files by ***, also inside longer words.
+
+    A value counts as secret when its name contains a word of SECRET_NAMES, or when it is the password inside an
+    address, as in postgresql://user:password@host. Other values, like the user name "postgres", stay readable.
+    """
+    secrets: set[str] = set()
+    for env_file in env_files:
+        if not env_file.is_file():
+            continue
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            name, separator, value = line.partition("=")
+            value = value.strip().strip("\"'")
+            if not separator or not value or name.lstrip().startswith("#"):
+                continue
+            if any(word in name.upper() for word in SECRET_NAMES):
+                secrets.add(value)
+            if "://" in value and urlsplit(value).password:
+                secrets.add(str(urlsplit(value).password))
+    # The longest first, so that a secret which contains a shorter one is hidden completely.
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "***")
+    return text
+
+
+def git(*arguments: str) -> str:
+    """Runs one git command and returns what it printed. A failure stops the run with git's own words."""
+    done = subprocess.run(["git", *arguments], capture_output=True, text=True, cwd=REPO_ROOT)
+    if done.returncode != 0:
+        raise RunStopped(f"git {arguments[0]} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def check_repository() -> None:
+    """Refuses to start on another branch, with changed files, or when commits would carry another name."""
+    if git("branch", "--show-current") != BRANCH:
+        raise RunStopped(f"the branch must be {BRANCH}")
+    # Untracked files, such as .design/, do not matter: only the files named below are ever committed.
+    changed = git("status", "--porcelain", "--untracked-files=no")
+    if changed:
+        raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")
+    if git("config", "user.name") != OWNER:
+        raise RunStopped(f"git must commit as {OWNER}")
+
+
+async def ask_postgres(host: str) -> None:
+    """Logs in and asks one question."""
+    connection = await asyncpg.connect(database_url_on(host), timeout=10)
+    await connection.fetchval("SELECT 1")
+    await connection.close()
+
+
+async def ask_redis(host: str) -> None:
+    """Sends a ping."""
+    client = redis.Redis(host=host, port=6379)
+    await client.ping()
+    await client.aclose()
+
+
+async def ask_triton(host: str) -> None:
+    """Asks the model server whether its models are loaded."""
+    await ask_web(f"http://{host}:8003/v2/health/ready")
+
+
+async def ask_nationalsim(host: str) -> None:
+    """Asks the mock registry whether it is up."""
+    await ask_web(f"http://{host}:8080/health")
+
+
+async def ask_web(url: str) -> None:
+    """Fetches a page and raises an error unless the answer is a success."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        (await client.get(url)).raise_for_status()
+
+
+async def ask_kafka(host: str) -> None:
+    """Connects as a sender, which makes Kafka list its topics."""
+    producer = AIOKafkaProducer(bootstrap_servers=f"{host}:19092")
+    try:
+        await producer.start()
+    finally:
+        await producer.stop()
+
+
+#: Postgres is asked on 127.0.0.1, because "localhost" timed out for it on this laptop on 26 December 2026. The other
+#: services are asked on localhost, the address the showcases use for them.
+PROBES: dict[str, tuple[Probe, str]] = {
+    "postgres": (ask_postgres, "127.0.0.1"),
+    "redis": (ask_redis, "localhost"),
+    "triton": (ask_triton, "127.0.0.1"),
+    "nationalsim": (ask_nationalsim, "localhost"),
+    "kafka": (ask_kafka, "localhost"),
+}
+
+
+def database_url_on(host: str) -> str:
+    """The database address of .env, reached through the given host instead of Docker's name for it."""
+    return config.database_url.replace("@postgres:", f"@{host}:").replace("@localhost:", f"@{host}:")
+
+
+async def probe_service(name: str, probe: Probe, host: str) -> tuple[bool, str]:
+    """Asks one service TRIES times. Returns whether every answer came in time, and a line for the report."""
+    good, slowest, problem = 0, 0.0, ""
+    for _ in range(TRIES):
+        started = time.perf_counter()
+        try:
+            await asyncio.wait_for(probe(host), timeout=10)
+            good += 1
+        except Exception as error:  # noqa: BLE001 - whatever goes wrong is the finding, and it is reported
+            problem = type(error).__name__
+        slowest = max(slowest, time.perf_counter() - started)
+    healthy = good == TRIES and slowest < SLOWEST_ACCEPTED_SECONDS
+    return healthy, f"{name:12} {host:10} {good}/{TRIES} answered, slowest {slowest * 1000:.0f} ms {problem}".rstrip()
+
+
+async def wait_for_first_answer(probe: Probe, host: str, limit_seconds: float = START_UP_SECONDS) -> None:
+    """Returns after the first answer, or when the time is up. The probe that follows then reports the failure."""
+    deadline = time.monotonic() + limit_seconds
+    while time.monotonic() < deadline:
+        try:
+            await asyncio.wait_for(probe(host), timeout=10)
+            return
+        except Exception:  # noqa: BLE001 - a service that is still starting fails in many ways
+            await asyncio.sleep(1)
+
+
+async def compare_model_server_addresses(report: list[str]) -> None:
+    """
+    Scores one row over MODEL_CONNECTIONS new connections per address, to see whether an address drops connections.
+    Only 127.0.0.1, the address the project uses, has to be free of errors. "localhost" is measured for comparison.
+    """
+    row = [0.0] * len(account_model_feature_names())
+    problems_by_host: dict[str, Counter[str]] = {}
+    for host in ("localhost", "127.0.0.1"):
+        problems_by_host[host] = Counter()
+        for _ in range(MODEL_CONNECTIONS):
+            try:
+                await TritonAccountScorer(f"{host}:8003").score([row])
+            except Exception as error:  # noqa: BLE001 - the kind of error is the finding
+                problems_by_host[host][type(error).__name__] += 1
+        failed = sum(problems_by_host[host].values())
+        report.append(f"model server on {host}: {failed} of {MODEL_CONNECTIONS} failed {dict(problems_by_host[host])}")
+        print(report[-1], flush=True)
+    if problems_by_host["127.0.0.1"]:
+        raise RunStopped("the model server drops connections on 127.0.0.1 too")
+
+
+async def check_services(report: list[str]) -> None:
+    """Probes every service and stops the run when one of them is not reliable."""
+    unreliable = []
+    for name, (probe, host) in PROBES.items():
+        await wait_for_first_answer(probe, host)
+        healthy, line = await probe_service(name, probe, host)
+        report.append(line)
+        print(line, flush=True)
+        if not healthy:
+            unreliable.append(name)
+    if unreliable:
+        raise RunStopped(f"not reliable: {', '.join(unreliable)}")
+
+
+def broke_on_a_connection(output: str) -> bool:
+    """
+    True when every failed check of a command failed because of a connection to Docker.
+
+    A showcase prints one line "Error: ..." or "not reachable" per failed check. If one of them is something else, for
+    example "Error: ValueError: no lien was proposed", the result itself is wrong and running again would hide it.
+    A command that is not a showcase, like the burst test, ends with the name of its error in the last line.
+    """
+    reasons = [line for line in output.splitlines() if line.strip().startswith("why:")]
+    if not reasons:
+        written_lines = [line for line in output.splitlines() if line.strip()]
+        return bool(written_lines) and any(name in written_lines[-1].split(":")[0] for name in BROKEN_CONNECTION_NAMES)
+    return all(any(error in line for error in CONNECTION_ERRORS) for line in reasons)
+
+
+def describe_machine(environment: dict[str, str]) -> str:
+    """The free memory of Windows and the memory of every container, because a full computer drops connections too."""
+    commands = [["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}} {{.CPUPerc}}"]]
+    if platform.system() == "Windows":
+        question = "$s = Get-CimInstance Win32_OperatingSystem; "
+        answer = "'free memory: {0:N1} of {1:N1} GB' -f ($s.FreePhysicalMemory/1MB), ($s.TotalVisibleMemorySize/1MB)"
+        commands.insert(0, ["powershell", "-NoProfile", "-Command", question + answer])
+    lines = []
+    for command in commands:
+        done = subprocess.run(command, capture_output=True, env=environment, encoding="utf-8", errors="replace")
+        lines.append((done.stdout or done.stderr).strip())
+    return "\n".join(lines)
+
+
+def run_with_attempts(name: str, command: list[str], environment: dict[str, str], report: list[str]) -> None:
+    """Runs a command again while only Docker's network fails it. Every attempt stays in the report."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            run_step(f"{name}, attempt {attempt}", command, environment, report)
+            return
+        except RunStopped as stopped:
+            report.append(describe_machine(environment))
+            if attempt == ATTEMPTS or not broke_on_a_connection(str(stopped)):
+                raise
+            reasons = [line.strip() for line in str(stopped).splitlines() if line.strip().startswith("why:")]
+            report.extend(reasons)
+            print("a connection to Docker broke, trying again", flush=True)
+
+
+def run_step(name: str, command: list[str], environment: dict[str, str], report: list[str]) -> None:
+    """Runs one command, keeps its output out of the window, and stops the run with its last lines if it fails."""
+    print(f"running: {name} ...", flush=True)
+    started = time.monotonic()
+    done = subprocess.run(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=REPO_ROOT, env=environment,
+        encoding="utf-8", errors="replace",
+    )
+    minutes = (time.monotonic() - started) / 60
+    outcome = "passed" if done.returncode == 0 else f"FAILED with exit code {done.returncode}"
+    report.append(f"{name}: {outcome} after {minutes:.1f} minutes")
+    print(report[-1], flush=True)
+    if done.returncode != 0:
+        last_lines = "\n".join(done.stdout.splitlines()[-LINES_OF_A_FAILURE:])
+        raise RunStopped(f"{name} failed. Its last lines:\n{last_lines}")
+
+
+def do_the_work(report: list[str]) -> None:
+    """Steps 2 and 3 of the description at the top."""
+    environment = {**os.environ, "PYTHONUTF8": "1", "TEST_DATABASE_URL": database_url_on("127.0.0.1")}
+    # --wait returns once every service with a health check reports healthy.
+    run_step(
+        "start the services",
+        ["docker", "compose", "--profile", "serving", "up", "-d", "--build", "--wait", *SERVICES],
+        environment, report,
+    )
+    report.append(describe_machine(environment))
+    asyncio.run(check_services(report))
+    asyncio.run(compare_model_server_addresses(report))
+    for name, arguments in COMMANDS.items():
+        run_with_attempts(name, [sys.executable, "-B", *arguments], environment, report)
+
+
+def push_results(report: list[str], finished: bool) -> None:
+    """Writes the report without secrets, commits it, together with the results if all went well, and pushes."""
+    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    text = hide_secrets("\n".join(report) + "\n", [REPO_ROOT / ".env", REPO_ROOT / "envs" / "nationalsim.env"])
+    REPORT_PATH.write_text(text, encoding="utf-8")
+    git("add", str(REPORT_PATH.relative_to(REPO_ROOT)), *(RESULT_FILES if finished else []))
+    message = (
+        "Record the Level 23 c and d evidence again and the burst capacity"
+        if finished
+        else "Record why the laptop run for Level 24a stopped"
+    )
+    git("commit", "-m", message)
+    git("push", "origin", BRANCH)
+
+
+def main() -> int:
+    """Returns 0 when everything ran and was pushed, otherwise 1."""
+    try:
+        check_repository()
+    except RunStopped as stopped:
+        print(f"STOPPED, nothing was run: {stopped}")
+        return 1
+
+    report = [f"commit {git('rev-parse', '--short', 'HEAD')} on {platform.platform()}"]
+    finished = False
+    try:
+        do_the_work(report)
+        finished = True
+        report.append("FINISHED")
+    except RunStopped as stopped:
+        report.append(f"STOPPED: {stopped}")
+    push_results(report, finished)
+    print("Finished and pushed." if finished else "Stopped. The reason was pushed, nothing else to do here.")
+    return 0 if finished else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

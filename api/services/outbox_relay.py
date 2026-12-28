@@ -39,6 +39,7 @@ from prometheus_client import Counter, start_http_server
 
 from core.config import config
 from core.logging import configure_logging, get_logger
+from core.schema_check import DatabaseNotMigratedError, require_migrated_database
 
 logger = get_logger(__name__)
 
@@ -324,7 +325,9 @@ async def run_relay(stop_event: asyncio.Event) -> None:
         failure: Exception | None = None
         published = 0
         try:
-            conn = conn or await asyncpg.connect(dsn=config.database_url)
+            if conn is None:
+                conn = await asyncpg.connect(dsn=config.database_url)
+                await require_migrated_database(conn)
             producer = producer or await start_producer()
             result = await relay_one_batch(conn, producer, config.relay_batch_size)
             published, failure = result.published, result.error
@@ -333,6 +336,10 @@ async def run_relay(stop_event: asyncio.Event) -> None:
             if published or result.error or result.dead_lettered:
                 logger.info("outbox batch", published=published, still_waiting=result.waiting,
                             failed=result.error is not None, dead_lettered=result.dead_lettered)
+        except DatabaseNotMigratedError:
+            # Waiting does not repair this. Stop with the message that names the command to run.
+            await close_quietly(producer, conn)
+            raise
         except Exception as error:  # noqa: BLE001 - Kafka down, database restarting, etc.: back off and retry
             failure = error
 
