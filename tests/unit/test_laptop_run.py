@@ -145,7 +145,7 @@ def test_every_file_that_the_load_run_writes_is_pushed() -> None:
     assert laptop_run.UNFINISHED["Level 24 part b"] == unjudged
 
 
-@pytest.mark.parametrize(("changed", "refused"), [("result.json", False), ("code.py", True)])
+@pytest.mark.parametrize(("changed", "refused"), [("result.json", False), ("so_far.json", False), ("code.py", True)])
 def test_leftovers_of_an_earlier_run_do_not_block_but_changed_code_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str, refused: bool
 ) -> None:
@@ -153,10 +153,11 @@ def test_leftovers_of_an_earlier_run_do_not_block_but_changed_code_does(
     monkeypatch.setattr(laptop_run, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(laptop_run, "BRANCH", "work")
     monkeypatch.setattr(laptop_run, "COMMANDS", {"only": (["-m", "a"], ["result.json"])})
+    monkeypatch.setattr(laptop_run, "UNFINISHED", {"only": "so_far.json"})
     laptop_run.git("init", "-b", "work")
     laptop_run.git("config", "user.name", laptop_run.OWNER)
     laptop_run.git("config", "user.email", "owner@example.org")
-    for name in ("result.json", "code.py"):
+    for name in ("result.json", "so_far.json", "code.py"):
         (tmp_path / name).write_text("old", encoding="utf-8")
     laptop_run.git("add", ".")
     laptop_run.git("commit", "-m", "first")

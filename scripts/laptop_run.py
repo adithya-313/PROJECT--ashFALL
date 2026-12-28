@@ -176,9 +176,11 @@ def check_repository() -> None:
     """Refuses to start on another branch, with changed files, or when commits would carry another name."""
     if git("branch", "--show-current") != BRANCH:
         raise RunStopped(f"the branch must be {BRANCH}")
-    # Untracked files, such as .design/, do not matter: only the files named in COMMANDS are ever committed. Those files
+    # Untracked files, such as .design/, do not matter: only the files named above are ever committed. Those files
     # may be changed, because an earlier run that failed later on leaves them behind, and this run writes them again.
-    results = [f":(exclude){file}" for _, files in (COMMANDS | SEARCHES).values() for file in files]
+    # The files of UNFINISHED stay changed after a run that passed, because they are only pushed after a failure.
+    written = [file for _, files in (COMMANDS | SEARCHES).values() for file in files]
+    results = [f":(exclude){file}" for file in [*written, *UNFINISHED.values()]]
     changed = git("status", "--porcelain", "--untracked-files=no", "--", ".", *results)
     if changed:
         raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")
