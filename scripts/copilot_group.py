@@ -11,9 +11,13 @@ What "start" does, in this order. It stops at the first thing that is wrong, wit
        running. Then it stops the two jobs, because the measurements that follow use databases of their own.
     6. Writes reports/copilot/preflight.json with the graphics memory before and after.
 
+"download" does step 1 and then only fetches the images and the model. It takes as long as it needs, goes on after a
+broken connection, and can be started again: what has arrived is kept. "start" does it too, in case it was left out.
+
 "stop" stops the group. Nothing is deleted, so the next start needs no download.
 
 Run it with
+    python -m scripts.copilot_group download
     python -m scripts.copilot_group start
     python -m scripts.copilot_group stop
 """
@@ -44,7 +48,7 @@ from llm.settings import load_llm_settings
 from llm.tracing import Tracer
 from scripts.make_llm_env import ENV_PATH, write_once
 
-__all__ = ["GroupProblem", "ask_once", "check_laptop", "main", "read_env_file"]
+__all__ = ["GroupProblem", "ask_once", "check_laptop", "download", "main", "read_env_file"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REPORT_PATH = REPO_ROOT / "reports" / "copilot" / "preflight.json"
@@ -58,8 +62,11 @@ OLDEST_DRIVER = 580
 #: The image is a download of 10.0 GB (Docker Hub, tag v0.35.0, amd64) and takes more once it is unpacked. How much
 #: more is not published, so this is a careful guess with room for the model and for Windows itself.
 FREE_DISK_GB = 40
-#: The first start downloads the image and the model.
+#: Loading the model takes minutes, and building the image of the two jobs downloads their packages.
 START_SECONDS = 5400
+#: A phone's connection breaks now and then. Every try goes on with the parts that are already there.
+DOWNLOAD_TRIES = 10
+DOWNLOAD_PAUSE_SECONDS = 15
 #: Langfuse stores a record a moment after it has accepted it.
 LANGFUSE_SECONDS = 60
 #: A job that cannot start ends within seconds and is started again by Docker, which counts it.
@@ -109,6 +116,40 @@ def read_env_file(path: Path) -> dict[str, str]:
     """The names and values of a file with lines like NAME=value."""
     lines = path.read_text(encoding="utf-8").splitlines()
     return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+
+def download() -> None:
+    """
+    Fetches the images and then the model, without a time limit. Raises GroupProblem when all tries of one failed.
+
+    The model is fetched by a short-lived container of the model server, into the volume the server reads later. That
+    way the server never downloads while Docker already counts the time until it must be healthy.
+    """
+    fetch_model = f"from huggingface_hub import snapshot_download; snapshot_download({load_llm_settings().model!r})"
+    steps = {
+        "the images": [*COMPOSE, "pull", *SERVERS],
+        "the model": [*COMPOSE, "run", "--rm", "--no-deps", "-T", "--entrypoint", "python3", "llm", "-c", fetch_model],
+    }
+    for name, command in steps.items():
+        for attempt in range(1, DOWNLOAD_TRIES + 1):
+            print(f"downloading {name}, try {attempt} of {DOWNLOAD_TRIES}", flush=True)
+            # The output is not caught, so that the window shows how far the download is.
+            if subprocess.run(command, cwd=REPO_ROOT, stdin=subprocess.DEVNULL).returncode == 0:
+                break
+            time.sleep(DOWNLOAD_PAUSE_SECONDS)
+        else:
+            raise GroupProblem(f"{name} could not be downloaded. Start it again: what has arrived is kept")
+
+
+def prepare() -> tuple[dict[str, Any], float]:
+    """Checks the laptop, then downloads. Returns the graphics card as it was before, and the free disk space in GB."""
+    before = read_graphics()
+    free_gb = shutil.disk_usage(REPO_ROOT).free / 1e9
+    print(f"driver {before['driver']}, {before['memory_used_mb']} MB of graphics memory used, {free_gb:.0f} GB free")
+    check_laptop(before, free_gb)
+    write_once()
+    download()
+    return before, free_gb
 
 
 def start_servers() -> None:
@@ -228,11 +269,7 @@ async def start() -> None:
     # Imported here: laptop_run reads the settings of the whole project, which "stop" does not need.
     from scripts.laptop_run import database_url_on
 
-    before = read_graphics()
-    free_gb = shutil.disk_usage(REPO_ROOT).free / 1e9
-    print(f"driver {before['driver']}, {before['memory_used_mb']} MB of graphics memory used, {free_gb:.0f} GB free")
-    check_laptop(before, free_gb)
-    write_once()
+    before, free_gb = prepare()
     values = read_env_file(ENV_PATH)
     start_servers()
     await wait_for_langfuse()
@@ -253,12 +290,16 @@ async def start() -> None:
 def main() -> int:
     """Returns 0 when it worked, otherwise 1 with the reason as the last lines."""
     parser = argparse.ArgumentParser(description="The copilot's Docker group on the laptop")
-    parser.add_argument("action", choices=["start", "stop"])
-    if parser.parse_args().action == "stop":
+    parser.add_argument("action", choices=["download", "start", "stop"])
+    action = parser.parse_args().action
+    if action == "stop":
         run([*COMPOSE, "stop", *SERVERS, *JOBS])
         return 0
     try:
-        asyncio.run(start())
+        if action == "download":
+            prepare()
+        else:
+            asyncio.run(start())
     except GroupProblem as problem:
         print(f"STOPPED: {problem}")
         return 1

@@ -121,6 +121,9 @@ UNFINISHED = {
     "Level 24 part b": "reports/showcase/level_24/laptop_numbers_unjudged.json",
     "slow decisions": "reports/loadtest/level_24b_slow_decisions.json",
 }
+#: Files that an earlier laptop run of another level left changed. They are not ours to push or to throw away, so the
+#: check for changed files passes over them. The run of a later level fills this in.
+LEFTOVERS: tuple[str, ...] = ()
 SECRET_NAMES = ("PASSWORD", "SECRET", "KEY", "TOKEN", "SALT")
 
 Probe = Callable[[str], Awaitable[None]]
@@ -180,7 +183,7 @@ def check_repository() -> None:
     # may be changed, because an earlier run that failed later on leaves them behind, and this run writes them again.
     # The files of UNFINISHED stay changed after a run that passed, because they are only pushed after a failure.
     written = [file for _, files in (COMMANDS | SEARCHES).values() for file in files]
-    results = [f":(exclude){file}" for file in [*written, *UNFINISHED.values()]]
+    results = [f":(exclude){file}" for file in [*written, *UNFINISHED.values(), *LEFTOVERS]]
     changed = git("status", "--porcelain", "--untracked-files=no", "--", ".", *results)
     if changed:
         raise RunStopped(f"tracked files are changed, nothing was started:\n{changed}")

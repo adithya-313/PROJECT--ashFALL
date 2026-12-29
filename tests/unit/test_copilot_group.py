@@ -2,6 +2,7 @@
 # Purpose: The laptop's first start of the copilot refuses before a useless download, and its checks can fail.
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -36,8 +37,10 @@ def test_the_check_of_the_laptop_comes_before_anything_starts(monkeypatch: pytes
     monkeypatch.setattr(copilot_group, "read_graphics", lambda: old)
     monkeypatch.setattr(copilot_group, "write_once", lambda: started.append("secrets"))
     monkeypatch.setattr(copilot_group, "start_servers", lambda: started.append("servers"))
-    monkeypatch.setattr("sys.argv", ["copilot_group", "start"])
-    assert copilot_group.main() == 1
+    monkeypatch.setattr(copilot_group, "download", lambda: started.append("download"))
+    for action in ("download", "start"):
+        monkeypatch.setattr("sys.argv", ["copilot_group", action])
+        assert copilot_group.main() == 1
     assert started == []
 
 
@@ -119,7 +122,8 @@ def test_the_laptop_run_pushes_every_file_the_showcase_reads(monkeypatch: pytest
     read = {part.split('"')[0] for part in source.split('read_report("')[1:]}
     assert len(read) >= 6
     assert {f"reports/copilot/{name}" for name in read} <= pushed
-    for name in ("BRANCH", "COMMANDS", "UNFINISHED", "SEARCHES", "SPEED_CHECK", "NEEDS_A_CALM_LAPTOP", "REPORT_PATH"):
+    for name in ("BRANCH", "COMMANDS", "UNFINISHED", "SEARCHES", "SPEED_CHECK", "NEEDS_A_CALM_LAPTOP", "REPORT_PATH",
+                 "LEFTOVERS"):
         monkeypatch.setattr(laptop_run, name, getattr(laptop_run, name))
     laptop_run_level25.set_up()
     assert set(laptop_run.NEEDS_A_CALM_LAPTOP) <= set(laptop_run.COMMANDS)
@@ -142,3 +146,52 @@ def test_the_secrets_of_langfuse_never_reach_the_pushed_report(tmp_path: Path, m
 
 def test_the_group_serves_the_model_that_is_asked_for() -> None:
     assert load_llm_settings().model in copilot_group.REPO_ROOT.joinpath("docker-compose.llm.yml").read_text("utf-8")
+
+
+def test_a_download_goes_on_after_a_broken_connection_and_ends_when_it_never_works(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcomes = [1, 1, 0, 0]  # The images arrive with the third try, the model with the first.
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, outcomes.pop(0) if outcomes else 1)
+
+    monkeypatch.setattr(copilot_group.subprocess, "run", run)
+    monkeypatch.setattr(copilot_group, "DOWNLOAD_PAUSE_SECONDS", 0)
+    copilot_group.download()
+    assert [("pull" in command) for command in commands] == [True, True, True, False]
+    assert load_llm_settings().model in commands[-1][-1]
+    with pytest.raises(GroupProblem, match="what has arrived is kept"):
+        copilot_group.download()
+
+
+def test_the_leftovers_of_level_24_do_not_stop_the_run_but_another_change_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real repository, because git itself decides which paths the check passes over."""
+    def git(*arguments: str) -> None:
+        subprocess.run(["git", *arguments], cwd=tmp_path, check=True, capture_output=True)
+
+    files = [*laptop_run_level25.LEFTOVERS, "core.py"]
+    assert len(files) == 4
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("old", encoding="utf-8")
+    git("init", "-q", "-b", laptop_run_level25.BRANCH)
+    git("config", "user.name", laptop_run.OWNER)
+    git("config", "user.email", "owner@example.com")
+    git("add", ".")
+    git("commit", "-q", "-m", "start")
+    for name in ("REPO_ROOT", "BRANCH", "COMMANDS", "UNFINISHED", "SEARCHES", "SPEED_CHECK", "NEEDS_A_CALM_LAPTOP",
+                 "REPORT_PATH", "LEFTOVERS"):
+        monkeypatch.setattr(laptop_run, name, getattr(laptop_run, name))
+    laptop_run_level25.set_up()
+    monkeypatch.setattr(laptop_run, "REPO_ROOT", tmp_path)
+    for name in laptop_run_level25.LEFTOVERS:
+        (tmp_path / name).write_text("left by Level 24", encoding="utf-8")
+    laptop_run.check_repository()
+    (tmp_path / "core.py").write_text("new", encoding="utf-8")
+    with pytest.raises(laptop_run.RunStopped, match="core.py"):
+        laptop_run.check_repository()

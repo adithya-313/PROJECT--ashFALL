@@ -5,13 +5,15 @@ It is the laptop run of Level 24 (scripts/laptop_run.py, which describes the ste
 
     py -3.12 -m scripts.laptop_run_level25 --stop-other-projects
 
-The first run downloads about 12 GB: the image of the model server and the model. Nothing is deleted.
+The first run downloads about 12 GB: the image of the model server and the model. On a slow connection do that before,
+as often as needed: py -3.12 -m scripts.copilot_group download. Nothing is deleted.
 """
 
 from __future__ import annotations
 
 from scripts import laptop_run
 
+BRANCH = "feature/level-25-stack-and-showcase"
 REPORTS = "reports/copilot"
 
 COMMANDS: dict[str, tuple[list[str], list[str]]] = {
@@ -37,12 +39,16 @@ UNFINISHED = {
     "decisions beside a busy copilot": f"{REPORTS}/busy_decisions.json",
 }
 
+#: The laptop run of Level 24 leaves some of these changed, also after it passed.
+LEFTOVERS = tuple(laptop_run.UNFINISHED.values())
+
 
 def set_up() -> None:
     """Gives laptop_run the work of this level."""
-    laptop_run.BRANCH = "feature/level-25-stack-and-showcase"
+    laptop_run.BRANCH = BRANCH
     laptop_run.COMMANDS = COMMANDS
     laptop_run.UNFINISHED = UNFINISHED
+    laptop_run.LEFTOVERS = LEFTOVERS
     laptop_run.SEARCHES = {}
     laptop_run.SPEED_CHECK = "decisions beside a busy copilot"
     laptop_run.NEEDS_A_CALM_LAPTOP = ("ten minutes without a pause", "decisions beside a busy copilot")
