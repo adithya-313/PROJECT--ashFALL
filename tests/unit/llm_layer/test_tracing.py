@@ -12,7 +12,7 @@ import pytest
 
 from llm.grounded_writer import Prompt, write_grounded
 from llm.tracing import CallRecord, Tracer
-from tests.unit.llm_layer.support import SETTINGS, client_that, database, make_sheet, reply
+from tests.unit.llm_layer.support import ANSWER, SETTINGS, client_that, database, make_sheet, reply
 
 pytestmark = pytest.mark.anyio
 
@@ -111,7 +111,7 @@ async def test_starting_twice_is_refused_and_stopping_twice_is_harmless() -> Non
 async def test_explanations_go_on_while_tracing_is_down(mood: str) -> None:
     tracer = Tracer(Sink(mood), SETTINGS)
     tracer.start()
-    client = client_that(lambda _: httpx.Response(200, json=reply(["scored {score}."])))
+    client = client_that(lambda _: httpx.Response(200, json=reply(ANSWER)))
     for _ in range(20):
         result = await asyncio.wait_for(
             write_grounded(

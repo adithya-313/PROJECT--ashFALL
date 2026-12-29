@@ -73,3 +73,12 @@ actions:
   suspend_digital_services: "a stop of the account's digital services"
   temporary_debit_hold_rbi_draft: "a temporary stop of outgoing payments"
   full_account_freeze: "a full freeze of the account"
+
+# The words the model may put around the facts, for each sentence of the explanation. Only neutral words: with
+# "suspicious" or "often" on a list, the model could state something nobody has recorded. Words that only make sense
+# together are one entry: with a single "a" the model wrote "which is a the score made when the day was closed".
+# Numbers written as words are refused when the file is read (llm/facts.py, Topic).
+connecting_words:
+  score: ["a score of", account, and, for, from, given, has, is, it, made, scored, the, this, was, which]
+  reasons: [and, are, because, first, for, is, main, reason, reasons, second, strongest, that, the, third, "this score"]
+  action: [account, "as a result", chose, for, "in response", so, system, the, then, therefore, this]

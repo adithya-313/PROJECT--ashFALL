@@ -1447,3 +1447,16 @@ Amendment (Level 19f, COMMIT B): feature status routing updated — a feature ro
 | Why | (a) is the scope Level 25 task 6 gives. (b) and (c) follow from how account scores are made and stored. (d) and (e) come from the laptop. |
 | Disclosure | (c) A payment that arrived late can make the reasons of a live score unverifiable; the evaluation counts how often. (d) Langfuse has no part in an explanation: check 25-5 stops it. |
 | Results exist? | None of the real language model when this was written. |
+
+## A-084
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-12-30 |
+| Issue IDs | None |
+| Issue IDs v2 | 20-1 |
+| Files | `llm/facts.py`, `llm/structured_output.py`, `llm/prompts/analyst_copilot_v2.txt`, `config/fact_words.yaml`, `evaluation/copilot_cases.py`, `config/copilot_evaluation.yaml` |
+| What changed | (a) The model no longer sees any value, only what each fact means. (b) An explanation has one sentence per topic (score, reasons, action). Each holds its facts once and in order, and only words from a short neutral list may stand between them. (c) Besides the cases that complaints open, the evaluation has the engine's own chooser judge the two highest-scored accounts of each bank at 00:00 and 15:00 of every simulated day. (d) The evaluation stops after its first world when none of its texts may be shown, and the first start stops when a text does not pass its check. |
+| Why | The first run on the laptop (29 December 2026, prompt v1) was stopped. 0 of 11 texts passed: the model tried to copy the values it saw, the form allows no digits, and it wrote nonsense there. When it was tried again with free words and without values, it stated things nobody had recorded ("flagged multiple times"), which no check of values can find. Two worlds took 108 minutes each and opened 11 cases. |
+| Disclosure | (a) and (b) leave the model little to decide: cases with the same kinds of facts get the same connecting words. That every fact is mentioned is now a property of the form and not a merit of the model. Whether the model is worth more than the fixed text is decided by the owner's reading only, and a draw or a loss is reported as such. (c) Cases of the daily review have no money trace, and their text says so. The prompt and the word lists were made with the real model on made-up lists of facts, not on the cases of the evaluation. |
+| Results exist? | Yes, those of the stopped run named above. No text of prompt v2 from the evaluation existed when this was written. |

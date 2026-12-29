@@ -148,6 +148,8 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "stored values, reads each one a second time and compares. A text with one wrong value is never shown.",
         "The explanation belongs to the decision and is stored once. Newer scores stand apart as 'since then'.",
         "Reasons are only given when they can be proven (A-083 c). Otherwise the text says so.",
+        "The model sees no values and may only use the words of config/fact_words.yaml (A-084). A new sentence needs "
+        "an entry in SENTENCES of decisions/copilot_facts.py and its words there.",
         "Level 27 reuses llm/: write_grounded in llm/grounded_writer.py is the way in. It needs a prompt, a list of "
         "facts and a function that reads a value again.",
         "Laptop results: py -3.12 -m scripts.laptop_run_level25 --stop-other-projects writes reports/copilot/. The "

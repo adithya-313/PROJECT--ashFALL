@@ -32,13 +32,7 @@ max_answer_tokens:
   label: policy
   value: 400
   reason: "The longest answer the model may write, in tokens (pieces of words). An answer that is cut off here is refused, never shown."
-  derived_from: "first choice: max_sentences sentences of up to about 60 tokens fit"
-
-max_sentences:
-  label: policy
-  value: 6
-  reason: "A reviewer has to be able to read the explanation at a glance."
-  derived_from: "first choice, to be reviewed with the 20 explanations read by hand"
+  derived_from: "the longest of the texts tried with the real model on 29 December 2026 had 73 tokens; a clear margin"
 
 trace_queue_size:
   label: policy

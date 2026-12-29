@@ -4,11 +4,14 @@
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
+from evaluation import run_copilot_evaluation
+from evaluation.copilot_scoring import Checked
 from evaluation.run_copilot_evaluation import require_model
 from llm.settings import load_llm_settings
 from scripts import copilot_group, laptop_run, laptop_run_level25
@@ -56,7 +59,7 @@ def server(text: str) -> httpx.AsyncClient:
     def answer(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={
             "model": "m", "usage": {"prompt_tokens": 1, "completion_tokens": 1},
-            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"sentences": [text]})}}],
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"score": text})}}],
         })
     return httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://llm")
 
@@ -68,7 +71,7 @@ async def test_one_question_counts_what_langfuse_took(status: int, sent: int, lo
         transport=httpx.MockTransport(lambda _request: httpx.Response(status, json={"errors": []})),
         base_url="http://log",
     )
-    result = await ask_once(server("the account was scored {score}."), log, KEYS, "a subject")
+    result = await ask_once(server("the account scored {score}."), log, KEYS, "a subject")
     assert result["passed_its_check"] is True
     assert (result["records_sent"], result["records_lost"]) == (sent, lost)
 
@@ -195,3 +198,52 @@ def test_the_leftovers_of_level_24_do_not_stop_the_run_but_another_change_does(
     (tmp_path / "core.py").write_text("new", encoding="utf-8")
     with pytest.raises(laptop_run.RunStopped, match="core.py"):
         laptop_run.check_repository()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("passed", "problem"), [(True, None), (False, "does not pass the check")])
+async def test_a_model_that_answers_nonsense_stops_the_first_start(
+    monkeypatch: pytest.MonkeyPatch, passed: bool, problem: str | None
+) -> None:
+    """On 29 December 2026 both questions came back as nonsense, and the run went on for hours."""
+    async def ask(_llm: Any, _log: Any, _keys: Any, subject: str) -> dict[str, Any]:
+        lost = int("without" in subject)
+        return {"passed_its_check": passed, "records_sent": 1 - lost, "records_lost": lost}
+
+    async def found(*_: Any) -> None:
+        """The call is in the log."""
+
+    monkeypatch.setattr(copilot_group, "ask_once", ask)
+    monkeypatch.setattr(copilot_group, "find_in_langfuse", found)
+    monkeypatch.setattr(copilot_group, "run", lambda *_, **__: "")
+    if problem is None:
+        assert set(await copilot_group.try_the_servers(KEYS)) == {"with_langfuse", "langfuse_stopped"}
+        return
+    with pytest.raises(GroupProblem, match=problem):
+        await copilot_group.try_the_servers(KEYS)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("status", "worlds"), [("not_grounded", 1), ("grounded", 5)])
+async def test_the_evaluation_stops_after_one_world_when_no_text_may_be_shown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str, worlds: int
+) -> None:
+    played: list[int] = []
+
+    async def world(seed: int, *_: Any) -> SimpleNamespace:
+        played.append(seed)
+        check = Checked(seed, status, "live", True, "case_reasons", 5, (), (), 2.0, 200, 40)
+        text = {"case_id": f"{seed}", "status": status, "copilot": "a", "template": "b", "cautions": ""}
+        return SimpleNamespace(checks=[check] * 40, texts=[text] * 40, requests=[], reasons={})
+
+    async def right_model(*_: Any) -> None:
+        """The server has the model."""
+
+    monkeypatch.setattr(run_copilot_evaluation, "explain_world", world)
+    monkeypatch.setattr(run_copilot_evaluation, "require_model", right_model)
+    for name in ("running_services", "require_services", "load_account_calibrator", "load_explainer", "get_gpu_stats"):
+        monkeypatch.setattr(run_copilot_evaluation, name, lambda *_: None)
+    monkeypatch.setattr(run_copilot_evaluation, "REPORT_DIR", tmp_path)
+    await run_copilot_evaluation.evaluate("http://llm")
+    assert len(played) == worlds
+    assert len(json.loads((tmp_path / "evaluation.json").read_text(encoding="utf-8"))["checks"]) == 40 * worlds

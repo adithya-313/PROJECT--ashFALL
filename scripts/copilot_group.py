@@ -39,8 +39,9 @@ from typing import Any
 
 import httpx
 
+from decisions.case_copilot_worker import PROMPT_NAME, PROMPT_VERSION
 from llm.client import LlmClient
-from llm.facts import Fact, FactSheet, FactSource
+from llm.facts import Fact, FactSheet, FactSource, Topic
 from llm.grounded_writer import write_grounded
 from llm.langfuse_sink import LangfuseSink
 from llm.prompts import load_prompt
@@ -191,8 +192,9 @@ async def ask_once(
     """
     settings = load_llm_settings()
     source = FactSource("made_up", "1", "score")
-    fact = Fact("score", "probability", 0.923, "how likely it is that the account is a mule account", source)
-    sheet = FactSheet((fact,), required=frozenset({"score"}))
+    fact = Fact("score", "probability", 0.923, "the chance that the account is a mule account", source)
+    topic = Topic("score", ("score",), ("a score of", "account", "given", "has", "scored", "the", "was"))
+    sheet = FactSheet((fact,), frozenset({"score"}), (topic,))
 
     async def stored(_source: FactSource) -> Any:
         """The made-up record behind the fact."""
@@ -203,8 +205,8 @@ async def ask_once(
     started = time.perf_counter()
     try:
         text = await write_grounded(
-            LlmClient(llm, settings), settings, load_prompt("analyst_copilot", 1), sheet, stored, subject=subject,
-            tracer=tracer,
+            LlmClient(llm, settings), settings, load_prompt(PROMPT_NAME, PROMPT_VERSION), sheet, stored,
+            subject=subject, tracer=tracer,
         )
     finally:
         await tracer.stop()
@@ -240,6 +242,8 @@ async def try_the_servers(keys: tuple[str, str]) -> dict[str, Any]:
             without_log = await ask_once(llm, langfuse, keys, "preflight without Langfuse")
         finally:
             await asyncio.to_thread(run, [*COMPOSE, "start", "langfuse"])
+    if not (with_log["passed_its_check"] and without_log["passed_its_check"]):
+        raise GroupProblem(f"the model answers, but its text does not pass the check: {with_log}, then {without_log}")
     if (with_log["records_sent"], without_log["records_lost"]) != (1, 1):
         raise GroupProblem(f"the records were not counted right: {with_log}, then {without_log}")
     return {"with_langfuse": with_log, "langfuse_stopped": without_log}

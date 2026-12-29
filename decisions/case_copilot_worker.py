@@ -44,7 +44,7 @@ __all__ = ["explain_all_banks", "main"]
 logger = structlog.get_logger(__name__)
 
 #: The instruction the model gets. Raise the version together with a new file in llm/prompts/.
-PROMPT_NAME, PROMPT_VERSION = "analyst_copilot", 1
+PROMPT_NAME, PROMPT_VERSION = "analyst_copilot", 2
 
 #: How long to wait before looking for new cases again, and before trying a server again that did not answer.
 PAUSE_SECONDS = 5.0

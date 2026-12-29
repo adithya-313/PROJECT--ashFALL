@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from core.config_validator import validate_file
-from llm.facts import Fact, FactSheet, write_value
+from llm.facts import Fact, FactSheet, Topic, write_value
 from llm.settings import LLM_CONFIG_PATH, load_llm_settings
 from tests.unit.llm_layer.support import HOSTILE_NAME, make_sheet, source
 
@@ -76,25 +76,50 @@ def test_a_sheet_refuses_no_facts_a_repeated_name_and_an_unknown_required_fact()
         FactSheet((fact,), frozenset({"score"}))
 
 
-def test_the_model_sees_numbers_but_never_a_stored_name() -> None:
-    described = make_sheet().describe_for_model()
-    assert "{score}: the score. Value: 92.3%. Must be used." in described
-    assert "{account}: the account. Its value is hidden." in described
+def test_the_model_is_told_what_a_fact_means_but_never_its_value() -> None:
+    sheet = make_sheet()
+    described = sheet.describe_for_model()
+    assert described.startswith(
+        'Sentence "risk", with these facts in this order:\n{score}: the score\n{score_time}: the score_time\n'
+    )
     assert HOSTILE_NAME not in described
+    # With a value in sight the real model tried to copy it and wrote nonsense, because no digit is allowed.
+    assert not any(sign.isdigit() for sign in described)
+    assert all(fact.shown not in described for fact in sheet.facts)
+
+
+@pytest.mark.parametrize(
+    ("topics", "problem"),
+    [
+        ((Topic("a", ("payers",), ("the",)),), "every fact once"),
+        ((Topic("a", ("payers", "score", "payers"), ("the",)),), "every fact once"),
+        ((Topic("a", ("payers",), ("the",)), Topic("a", ("score",), ("the",))), "topic name is used twice"),
+    ],
+)
+def test_topics_that_do_not_hold_every_fact_once_are_refused(topics: tuple[Topic, ...], problem: str) -> None:
+    facts = tuple(Fact(name, "count", 1, name, source(name)) for name in ("payers", "score"))
+    with pytest.raises(ValueError, match=problem):
+        FactSheet(facts, topics=topics)
+
+
+@pytest.mark.parametrize("word", ["two", "a dozen of", "The", "18", "a|b", "", "a  b", "it."])
+def test_a_word_that_states_a_number_or_breaks_the_form_is_refused(word: str) -> None:
+    with pytest.raises(ValueError, match="cannot be used"):
+        Topic("risk", ("score",), ("the", word))
 
 
 def test_the_settings_file_is_valid_and_can_be_loaded() -> None:
     assert validate_file(LLM_CONFIG_PATH) == []
-    assert load_llm_settings().max_sentences >= 1
+    assert load_llm_settings().max_answer_tokens >= 1
 
 
 @pytest.mark.parametrize("bad", [0, True, "6", None])
 def test_an_unusable_setting_is_named(tmp_path: Path, bad: Any) -> None:
     data = yaml.safe_load(LLM_CONFIG_PATH.read_text(encoding="utf-8"))
-    data["max_sentences"]["value"] = bad
+    data["max_answer_tokens"]["value"] = bad
     path = tmp_path / "llm.yaml"
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    with pytest.raises(ValueError, match="max_sentences"):
+    with pytest.raises(ValueError, match="max_answer_tokens"):
         load_llm_settings(path)
 
 

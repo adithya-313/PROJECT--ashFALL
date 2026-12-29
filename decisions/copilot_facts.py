@@ -33,7 +33,7 @@ import asyncpg
 from core.config_validator import load_yaml
 from decisions.action_cases import SKIP_NO_PRIOR_DAY_SCORE
 from decisions.trace_store import BankSession
-from llm.facts import Fact, FactSheet, FactSource
+from llm.facts import Fact, FactSheet, FactSource, Topic
 from llm.grounding import StoredValueMissing
 
 __all__ = ["CaseSheets", "StoredValues", "read_case_sheets"]
@@ -42,6 +42,21 @@ FACT_WORDS_PATH: Path = Path(__file__).resolve().parent.parent / "config" / "fac
 
 #: The names the reasons get in the text, the strongest first. As many as config/case_reasons.yaml can store.
 REASON_NAMES = ("reason_a", "reason_b", "reason_c")
+
+#: What the model is told about each reason. Its words cannot be shown to it, because they can hold numbers.
+REASON_MEANINGS = {
+    "reason_a": "the strongest reason, written as a full clause",
+    "reason_b": "the second reason, written as a full clause",
+    "reason_c": "the third reason, written as a full clause",
+}
+
+#: The sentences of an explanation in order, and the facts each may hold. A fact a case does not have is left out.
+#: The words for each are in config/fact_words.yaml, under connecting_words.
+SENTENCES: dict[str, tuple[str, ...]] = {
+    "score": ("score", "score_origin", "score_time"),
+    "reasons": REASON_NAMES,
+    "action": ("action",),
+}
 
 SCORE_ORIGINS: dict[Any, str] = {
     "live": "a live score made during the day",
@@ -163,8 +178,8 @@ def _reason_fact(name: str, feature: str, value: Any, case_id: int, words: Mappi
     kind, subject = words[feature]["kind"], words[feature]["words"]
     source = FactSource("case_reasons", str(case_id), feature)
     if value is None:
-        return Fact(name, kind, None, "a reason for the score", source, words={None: f"{subject} was not known"})
-    return Fact(name, kind, value, "a reason for the score", source, phrase=f"{subject} was {{value}}")
+        return Fact(name, kind, None, REASON_MEANINGS[name], source, words={None: f"{subject} was not known"})
+    return Fact(name, kind, value, REASON_MEANINGS[name], source, phrase=f"{subject} was {{value}}")
 
 
 def _facts_for_model(case: asyncpg.Record, words: Mapping[str, Any]) -> FactSheet:
@@ -173,11 +188,12 @@ def _facts_for_model(case: asyncpg.Record, words: Mapping[str, Any]) -> FactShee
     facts = [
         Fact("score", "probability", case["mule_probability"], "the chance that the account is a mule account",
              FactSource("decisions", decision, "mule_probability")),
-        Fact("action", "text", case["chosen_action"], "what the system chose to do",
+        Fact("action", "text", case["chosen_action"], "what the system chose, written like: a hold",
              FactSource("decisions", decision, "chosen_action"), words=words["actions"]),
     ]
     if case["risk_source"] is not None:
-        facts.append(Fact("score_origin", "text", case["risk_source"], "which kind of score it was",
+        facts.append(Fact("score_origin", "text", case["risk_source"],
+                          "which kind of score it was, written like: a kind of score",
                           FactSource("decisions", decision, "risk_source"), words=SCORE_ORIGINS))
         facts.append(Fact("score_time", "time", case["risk_scored_at"], "the moment the score was made for",
                           FactSource("decisions", decision, "risk_scored_at")))
@@ -186,9 +202,12 @@ def _facts_for_model(case: asyncpg.Record, words: Mapping[str, Any]) -> FactShee
     for name, reason in zip(REASON_NAMES, reasons):
         feature = reason["feature"]
         facts.append(_reason_fact(name, feature, stored_facts[feature], case["case_id"], words["facts"]))
-    # The score with its origin and time must be named, and so must the strongest reason and the action.
-    must = {"score", "action", "score_origin", "score_time", REASON_NAMES[0]}
-    return FactSheet(tuple(facts), frozenset(must & {fact.name for fact in facts}))
+    names = {fact.name for fact in facts}
+    topics = [
+        Topic(topic, tuple(name for name in may_hold if name in names), tuple(words["connecting_words"][topic]))
+        for topic, may_hold in SENTENCES.items() if names & set(may_hold)
+    ]
+    return FactSheet(tuple(facts), frozenset(names), tuple(topics))
 
 
 def _cautions(

@@ -31,6 +31,7 @@ import httpx
 import orjson
 
 from decisions.case_copilot import Copilot, explain_new_cases
+from decisions.case_copilot_worker import PROMPT_NAME, PROMPT_VERSION
 from decisions.trace_store import bank_session
 from features.live_risk_store import write_live_risk
 from features.payee_risk_store import AccountRisk
@@ -190,7 +191,7 @@ async def full_u3(workspace: Any) -> CheckOutcome:
     async with settled_banks(workspace, verified=True) as banks:
         # Port 9 is reserved for throwing data away; nothing listens there.
         async with httpx.AsyncClient(base_url="http://127.0.0.1:9") as nowhere:
-            copilot = Copilot(LlmClient(nowhere, settings), settings, load_prompt("analyst_copilot", 1))
+            copilot = Copilot(LlmClient(nowhere, settings), settings, load_prompt(PROMPT_NAME, PROMPT_VERSION))
             try:
                 await explain_new_cases(bank_session(banks.pool, BANK), BANK, copilot)
             except LlmUnavailable:

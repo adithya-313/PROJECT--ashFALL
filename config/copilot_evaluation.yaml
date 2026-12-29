@@ -42,6 +42,18 @@ receiving_mules:
   reason: "Mules that victims pay into directly. The gang is the one of Level 23 part c with six times as many mules, so that complaints name different accounts."
   derived_from: "showcase/fixtures/level_23/gang_same_day_complaint.yaml"
 
+review_hours:
+  label: policy
+  value: [0, 15]
+  reason: "The hours of the simulated day at which the accounts with the highest scores are judged. After midnight most scores come from the day close, in the afternoon from the day's own payments, so both kinds of cases appear."
+  derived_from: "first choice; worlds 601 to 603 each gave 40 cases within 7 days, about a quarter of them on live scores (30 December 2026)"
+
+review_accounts_per_bank:
+  label: policy
+  value: 2
+  reason: "How many accounts of each bank are judged at each look. With all accounts judged, nearly every case was about an account with a chance of 0.1%, which no bank would look at."
+  derived_from: "first choice, from the same three worlds"
+
 review_count:
   label: policy
   value: 20

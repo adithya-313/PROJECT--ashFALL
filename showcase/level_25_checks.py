@@ -13,6 +13,7 @@ The played model
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -28,6 +29,7 @@ from benchmarks.decision_latency import load_latency_budget
 from benchmarks.load_run import load_plan
 from core.config_validator import load_yaml
 from decisions.case_copilot import Copilot, explain_new_cases
+from decisions.case_copilot_worker import PROMPT_NAME, PROMPT_VERSION
 from decisions.trace_store import bank_session
 from evaluation.copilot_scoring import Checked, summarize
 from evaluation.copilot_template import count_votes
@@ -134,11 +136,23 @@ async def check_soak(workspace: Any) -> CheckOutcome:
 # ---------------------------------------------------------------------------------------------------------------------
 
 
+def played_answer(request: httpx.Request) -> dict[str, str]:
+    """
+    The answer of a model that follows the form it was sent: for each sentence the first word of its list, the facts in
+    order, and a full stop. Example: "account {action}."
+    """
+    form = json.loads(request.content)["response_format"]["json_schema"]["schema"]["properties"]
+    answer = {}
+    for topic, rule in form.items():
+        word = rule["pattern"].removeprefix("^((").split("|")[0]
+        places = re.findall(r"\\\{([a-z_]+)\\\}", rule["pattern"])
+        answer[topic] = f"{word} {' '.join(f'{{{name}}}' for name in places)}."
+    return answer
+
+
 def dutiful_model(request: httpx.Request) -> httpx.Response:
-    """Answers like an LLM server whose model uses every required fact once."""
-    offered = json.loads(request.content)["messages"][1]["content"]
-    must = [line.split("}")[0][1:] for line in offered.splitlines() if line.endswith("Must be used.")]
-    text = json.dumps({"sentences": [f"the record says {{{name}}}." for name in must]})
+    """Answers like an LLM server whose model follows the form."""
+    text = json.dumps(played_answer(request))
     return httpx.Response(200, json={
         "model": "played", "usage": {"prompt_tokens": 1, "completion_tokens": 1},
         "choices": [{"finish_reason": "stop", "message": {"content": text}}],
@@ -149,7 +163,7 @@ def played_copilot() -> Copilot:
     """The copilot with its real prompt and settings and the played model."""
     http = httpx.AsyncClient(transport=httpx.MockTransport(dutiful_model), base_url="http://llm")
     settings = load_llm_settings()
-    return Copilot(LlmClient(http, settings), settings, load_prompt("analyst_copilot", 1))
+    return Copilot(LlmClient(http, settings), settings, load_prompt(PROMPT_NAME, PROMPT_VERSION))
 
 
 @asynccontextmanager
