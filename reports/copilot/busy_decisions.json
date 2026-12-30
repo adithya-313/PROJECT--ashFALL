@@ -1,0 +1,65 @@
+{
+ "simulated": true,
+ "written_at": "2026-12-30T08:12:20.828607+00:00",
+ "machine": "SINNER",
+ "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
+ "budget_ms": 100.0,
+ "problems": [
+  "at 4 per second: p99 is 384.8 ms, the budget is 100.0 ms",
+  "at 8 per second: p99 is 110.7 ms, the budget is 100.0 ms"
+ ],
+ "raw": {
+  "idle": {
+   "4": {
+    "requests": 121,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 121
+    },
+    "p50_ms": 37.5,
+    "p99_ms": 104.4,
+    "max_ms": 671.0
+   },
+   "8": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 33.7,
+    "p99_ms": 74.6,
+    "max_ms": 124.9
+   }
+  },
+  "busy": {
+   "4": {
+    "requests": 121,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 121
+    },
+    "p50_ms": 49.8,
+    "p99_ms": 384.8,
+    "max_ms": 744.9
+   },
+   "8": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240,
+     "rules_timeout": 1
+    },
+    "p50_ms": 45.7,
+    "p99_ms": 110.7,
+    "max_ms": 519.2
+   }
+  },
+  "model": {
+   "answers": 228,
+   "bad_answers": 0,
+   "unavailable": 0,
+   "busy_seconds": 120.61000000000058,
+   "seconds": 121.35999999999876
+  }
+ }
+}
