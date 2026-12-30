@@ -1,0 +1,461 @@
+{
+  "recorded_at": "2026-12-28T19:42:34+00:00",
+  "recorded_on": "Windows-11-10.0.26300-SP0",
+  "simulated": true,
+  "checks": {
+    "24u-1": {
+      "status": "PASS",
+      "key_number": "42 numbers equal the report, 3 saved charts open, 0 controls",
+      "numbers": {
+        "load": [
+          {
+            "name": "Decisions alone",
+            "peak": "16/s",
+            "steps": [
+              {
+                "held": true,
+                "p99": "71.6 ms",
+                "p50": "half under 31.5 ms",
+                "text": "71.6 mshalf under 31.5 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "68.6 ms",
+                "p50": "half under 29.9 ms",
+                "text": "68.6 mshalf under 29.9 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "75.0 ms",
+                "p50": "half under 30.7 ms",
+                "text": "75.0 mshalf under 30.7 msheld, 100% by the model"
+              },
+              {
+                "held": false,
+                "p99": "149.8 ms",
+                "p50": "half under 42.8 ms",
+                "text": "149.8 mshalf under 42.8 msnot held: p99 is 149.8 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "955.3 ms",
+                "p50": "half under 150.1 ms",
+                "text": "955.3 mshalf under 150.1 msnot held: the model decided 73.65% of the payments, 99.00% are needed; p99 is 955.3 ms, the budget is 100.0 ms"
+              }
+            ]
+          },
+          {
+            "name": "Plus pipeline and day close",
+            "peak": "8/s",
+            "steps": [
+              {
+                "held": true,
+                "p99": "67.0 ms",
+                "p50": "half under 35.1 ms",
+                "text": "67.0 mshalf under 35.1 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "78.9 ms",
+                "p50": "half under 33.4 ms",
+                "text": "78.9 mshalf under 33.4 msheld, 100% by the model"
+              },
+              {
+                "held": false,
+                "p99": "151.6 ms",
+                "p50": "half under 32.3 ms",
+                "text": "151.6 mshalf under 32.3 msnot held: p99 is 151.6 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "171.3 ms",
+                "p50": "half under 50.0 ms",
+                "text": "171.3 mshalf under 50.0 msnot held: p99 is 171.3 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "1544.8 ms",
+                "p50": "half under 177.3 ms",
+                "text": "1544.8 mshalf under 177.3 msnot held: 1 requests got no answer; the model decided 70.53% of the payments, 99.00% are needed; p99 is 1544.8 ms, the budget is 100.0 ms"
+              }
+            ]
+          },
+          {
+            "name": "Everything: plus tracer and live scoring",
+            "peak": "8/s",
+            "steps": [
+              {
+                "held": true,
+                "p99": "90.8 ms",
+                "p50": "half under 36.7 ms",
+                "text": "90.8 mshalf under 36.7 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "74.1 ms",
+                "p50": "half under 37.0 ms",
+                "text": "74.1 mshalf under 37.0 msheld, 100% by the model"
+              },
+              {
+                "held": false,
+                "p99": "104.3 ms",
+                "p50": "half under 34.5 ms",
+                "text": "104.3 mshalf under 34.5 msnot held: p99 is 104.3 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "198.9 ms",
+                "p50": "half under 53.7 ms",
+                "text": "198.9 mshalf under 53.7 msnot held: p99 is 198.9 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "924.3 ms",
+                "p50": "half under 218.9 ms",
+                "text": "924.3 mshalf under 218.9 msnot held: 1 requests got no answer; the model decided 57.24% of the payments, 99.00% are needed; p99 is 924.3 ms, the budget is 100.0 ms"
+              }
+            ]
+          }
+        ],
+        "overload": [
+          [
+            "Decisions alone",
+            "",
+            "0",
+            "2,034",
+            "40",
+            "100%"
+          ],
+          [
+            "Plus pipeline and day close",
+            "",
+            "0",
+            "1,863",
+            "77",
+            "100%"
+          ],
+          [
+            "Everything: plus tracer and live scoring",
+            "",
+            "0",
+            "1,870",
+            "74",
+            "100%"
+          ]
+        ],
+        "lag": [
+          [
+            "Rows waiting for the pollers",
+            "0",
+            "1"
+          ],
+          [
+            "Age of the facts a decision may use",
+            "484.0 s",
+            "18.8 s"
+          ],
+          [
+            "Accounts waiting for a live score",
+            "—",
+            "401"
+          ],
+          [
+            "From an event to the score that includes it",
+            "—",
+            "29.5 s"
+          ]
+        ],
+        "inProcess": "Without HTTPPayments per second, one after the other. A pace, not a waiting time.Over HTTP, as a bank sends them14.5Called directly, as a replay does24.5The same without row-level security26.9Keeping the banks apart inside the database costs 3.6 ms per payment.",
+        "pictures": [
+          {
+            "status": 200,
+            "type": "image/svg+xml"
+          },
+          {
+            "status": 200,
+            "type": "image/svg+xml"
+          },
+          {
+            "status": 200,
+            "type": "image/svg+xml"
+          }
+        ],
+        "buttons": 0
+      }
+    },
+    "24u-2": {
+      "status": "PASS",
+      "key_number": "5 stored scores shown: 2 day close, 3 live",
+      "numbers": {
+        "state": "scored",
+        "rows": [
+          [
+            "11 Sept 2026, 16:30 IST",
+            "Live",
+            "4",
+            "0.9127"
+          ],
+          [
+            "11 Sept 2026, 15:30 IST",
+            "Live",
+            "3",
+            "0.7056"
+          ],
+          [
+            "11 Sept 2026, 14:30 IST",
+            "Live",
+            "1",
+            "0.3121"
+          ],
+          [
+            "11 Sept 2026, 05:30 IST",
+            "Day close",
+            "1",
+            "0.0975"
+          ],
+          [
+            "10 Sept 2026, 05:30 IST",
+            "Day close",
+            "0",
+            "0.0412"
+          ]
+        ],
+        "words": "Risk of the account itself after a closed day liveHow much the account looks like a money mule's. This is not the risk of a payment, and the number is the model's raw score, not a probability.10Looked atSourceRules firedRaw score11 Sept 2026, 16:30 IST Live40.912711 Sept 2026, 15:30 IST Live30.705611 Sept 2026, 14:30 IST Live10.312111 Sept 2026, 05:30 IST Day close10.097510 Sept 2026, 05:30 IST Day close00.0412",
+        "headings": [
+          "Risk of each payment",
+          "Risk of the account itself",
+          "Recent payments",
+          "Reports about this account"
+        ]
+      }
+    },
+    "24u-3": {
+      "status": "PASS",
+      "key_number": "412.5 ms not held, no peak, 250 requests lost, 0.5% by the model afterwards",
+      "numbers": {
+        "load": [
+          {
+            "name": "Decisions alone",
+            "peak": "none",
+            "steps": [
+              {
+                "held": false,
+                "p99": "412.5 ms",
+                "p50": "half under 31.5 ms",
+                "text": "412.5 mshalf under 31.5 msnot held: p99 is 412.5 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": true,
+                "p99": "68.6 ms",
+                "p50": "half under 29.9 ms",
+                "text": "68.6 mshalf under 29.9 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "75.0 ms",
+                "p50": "half under 30.7 ms",
+                "text": "75.0 mshalf under 30.7 msheld, 100% by the model"
+              },
+              {
+                "held": false,
+                "p99": "149.8 ms",
+                "p50": "half under 42.8 ms",
+                "text": "149.8 mshalf under 42.8 msnot held: p99 is 149.8 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "955.3 ms",
+                "p50": "half under 150.1 ms",
+                "text": "955.3 mshalf under 150.1 msnot held: the model decided 73.65% of the payments, 99.00% are needed; p99 is 955.3 ms, the budget is 100.0 ms"
+              }
+            ]
+          },
+          {
+            "name": "Plus pipeline and day close",
+            "peak": "8/s",
+            "steps": [
+              {
+                "held": true,
+                "p99": "67.0 ms",
+                "p50": "half under 35.1 ms",
+                "text": "67.0 mshalf under 35.1 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "78.9 ms",
+                "p50": "half under 33.4 ms",
+                "text": "78.9 mshalf under 33.4 msheld, 100% by the model"
+              },
+              {
+                "held": false,
+                "p99": "151.6 ms",
+                "p50": "half under 32.3 ms",
+                "text": "151.6 mshalf under 32.3 msnot held: p99 is 151.6 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "171.3 ms",
+                "p50": "half under 50.0 ms",
+                "text": "171.3 mshalf under 50.0 msnot held: p99 is 171.3 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "1544.8 ms",
+                "p50": "half under 177.3 ms",
+                "text": "1544.8 mshalf under 177.3 msnot held: 1 requests got no answer; the model decided 70.53% of the payments, 99.00% are needed; p99 is 1544.8 ms, the budget is 100.0 ms"
+              }
+            ]
+          },
+          {
+            "name": "Everything: plus tracer and live scoring",
+            "peak": "8/s",
+            "steps": [
+              {
+                "held": true,
+                "p99": "90.8 ms",
+                "p50": "half under 36.7 ms",
+                "text": "90.8 mshalf under 36.7 msheld, 100% by the model"
+              },
+              {
+                "held": true,
+                "p99": "74.1 ms",
+                "p50": "half under 37.0 ms",
+                "text": "74.1 mshalf under 37.0 msheld, 100% by the model"
+              },
+              {
+                "held": false,
+                "p99": "104.3 ms",
+                "p50": "half under 34.5 ms",
+                "text": "104.3 mshalf under 34.5 msnot held: p99 is 104.3 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "198.9 ms",
+                "p50": "half under 53.7 ms",
+                "text": "198.9 mshalf under 53.7 msnot held: p99 is 198.9 ms, the budget is 100.0 ms"
+              },
+              {
+                "held": false,
+                "p99": "924.3 ms",
+                "p50": "half under 218.9 ms",
+                "text": "924.3 mshalf under 218.9 msnot held: 1 requests got no answer; the model decided 57.24% of the payments, 99.00% are needed; p99 is 924.3 ms, the budget is 100.0 ms"
+              }
+            ]
+          }
+        ],
+        "overload": [
+          [
+            "Decisions alone",
+            "",
+            "100",
+            "650",
+            "250",
+            "0.5%"
+          ],
+          [
+            "Plus pipeline and day close",
+            "",
+            "0",
+            "1,863",
+            "77",
+            "100%"
+          ],
+          [
+            "Everything: plus tracer and live scoring",
+            "",
+            "0",
+            "1,870",
+            "74",
+            "100%"
+          ]
+        ],
+        "lag": [
+          [
+            "Rows waiting for the pollers",
+            "0",
+            "1"
+          ],
+          [
+            "Age of the facts a decision may use",
+            "484.0 s",
+            "18.8 s"
+          ],
+          [
+            "Accounts waiting for a live score",
+            "—",
+            "401"
+          ],
+          [
+            "From an event to the score that includes it",
+            "—",
+            "29.5 s"
+          ]
+        ],
+        "inProcess": "Without HTTPPayments per second, one after the other. A pace, not a waiting time.Over HTTP, as a bank sends them14.5Called directly, as a replay does24.5The same without row-level security26.9Keeping the banks apart inside the database costs 3.6 ms per payment."
+      }
+    },
+    "24u-4": {
+      "status": "PASS",
+      "key_number": "no report and no score are said in words, 0 numbers",
+      "numbers": {
+        "tables": 0,
+        "state": "none",
+        "rows": 0,
+        "words": "Risk of the account itself after a closed day liveHow much the account looks like a money mule's. This is not the risk of a payment, and the number is the model's raw score, not a probability.This account has no stored score. An account is scored when a day closes, or some seconds after something happened to it."
+      }
+    },
+    "24u-5": {
+      "status": "PASS",
+      "key_number": "scores unavailable, 1 payment still shown",
+      "numbers": {
+        "state": "unavailable",
+        "rows": 0,
+        "payments": 1
+      }
+    },
+    "24u-6": {
+      "status": "PASS",
+      "key_number": "2 pages say the data is unavailable",
+      "numbers": {
+        "screens": 2
+      }
+    },
+    "24u-7": {
+      "status": "PASS",
+      "key_number": "4 gates passed, 7 screenshots saved",
+      "numbers": {
+        "gates": [
+          "run lint",
+          "run typecheck",
+          "run test",
+          "run types:check"
+        ],
+        "screenshots": 7
+      }
+    }
+  },
+  "screenshots_sha256": {
+    "account-risk.png": "9158503a7f88b7c404e8b00f0ae1e8576dccb431fdad75347431dbd676504607",
+    "account-store-down.png": "79a210d3c9c1eecf3c4c6bd9d1fe07ca55c8ef711c383bbe1eb2b4cd47417dfd",
+    "account-unscored.png": "86ad77bde068f24b01d2c9f479a46a47fb7397b8ba3af3968ee8732e10bc2cb8",
+    "api-stopped.png": "ef7c7f731d25940be36dfccd0dae422d3a0f228a296cd124b91f2920b7d7decf",
+    "ops-bad-report.png": "7ffde1d543c52b7a48830c9dd1e235e4bca20a105cf972f5d4e0d9721ae9039d",
+    "ops-no-report.png": "e33508e1f43f4e955025fda3fd5b5b4374771b495a0364602c120beb40e3f998",
+    "ops.png": "58cb6aae417bcd8daa13f19ceb94e6e41af75f9fa4625a037e682f1c288047cb"
+  },
+  "inputs_sha256": {
+    "showcase/level_24_u.py": "28ae5d789af5d0c1735abc7485526ee940083cb595a1978b3d9a2a01c96b073a",
+    "ui/e2e/showcase-u24.spec.ts": "40b3712fb773578632843e7e9759dbeedd2b9d8e881b51db101b81fc6c4c69f9",
+    "ui/src/api/engine/ops.ts": "21d630f36b82957ab5b64c9573fcaf20eb615233da024940371faabfaa425486",
+    "ui/src/lib/ops.ts": "aab4d2ed30a6a0b8e03b5aa28ed97a2712f2cf8a07a47b6c779ebb9f1de33160",
+    "ui/src/ops/LoadLadder.tsx": "1f0edc63edcc1ec3c060a9d240f942fd0fa45efdcd491d0f61ecb56b665aa888",
+    "ui/src/ops/OverloadTable.tsx": "23a04397be82eb72a6b9472f326a7fc8bca47df84ceaaa38beac8ea8cd7cf09e",
+    "ui/src/pages/OpsPage.tsx": "a4242a5c586a9c1019b039c62edb808e1df1df8871804103f3aff3f38ff0fa5c",
+    "ui/src/account/AccountRiskSection.tsx": "82f7d26f6ae27681e575f882cf98432d38e9c7034a0ca176e17b6d8e297fe6f4",
+    "api/v1/console_ops.py": "3a08b5d020dd1d19ece5e0cefffba2ff2420d80bd427d2d4e2e6301932dd2a42",
+    "api/v1/console_ops_router.py": "c8335ae878c0edf48047c125f37e7a45bc5c4de7642743c7802631b970ef612d",
+    "api/v1/console_account_risk.py": "b96d97a224f0fa057aec7888a067e2262194c7f970da3136e91967254d719d90",
+    "features/account_risk_history.py": "322d3e6be6337b7a0338a4b2942226f079a632d5296662784cbf19752a63d94f",
+    "reports/loadtest/level_24b_load.json": "8a54e284be572e25bd75e54f7e260386d7d873448e72ab402f0e35841a6ac8bf"
+  }
+}

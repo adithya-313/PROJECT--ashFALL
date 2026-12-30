@@ -5,7 +5,8 @@ What this file does
     1. Simulates a world (SIMULATED people, payments and gangs) and runs it through the real engine.
     2. Lets the copilot explain the cases that were opened, with the real language model.
     3. Checks every value of every text a second time (evaluation/copilot_scoring.py).
-    4. Goes on with the next world until there are enough explanations, and writes the files below.
+    4. Goes on with the next world until there are enough explanations, and writes the files below. It stops after the
+       first world when none of its texts may be shown.
 
 What it writes, in reports/copilot/
     evaluation.json   the numbers, with the model, the prompt and the machine they belong to
@@ -42,7 +43,7 @@ from decisions.case_copilot import Copilot
 from decisions.case_copilot_worker import PROMPT_NAME, PROMPT_VERSION
 from decisions.case_reasons import AccountExplainer, load_case_reasons_config, load_explainer
 from decisions.trace_worker import ACCOUNT_CALIBRATOR_PATH, ACCOUNT_CARD_PATH
-from evaluation.copilot_cases import CaseCollector
+from evaluation.copilot_cases import CaseCollector, DailyReview
 from evaluation.copilot_scoring import Checked, summarize
 from evaluation.copilot_template import count_votes, review_sheet
 from features.account_keys import get_default_settings
@@ -112,7 +113,8 @@ async def explain_world(seed: int, settings: dict[str, Any], explainer: AccountE
                         cases: int) -> CaseCollector:
     """Runs one world through the engine until `cases` cases are explained, or to its end."""
     recorded, feed = record_world(seed, settings)
-    collector = CaseCollector(sorted(load_bank_modes()), explainer, copilot, cases)
+    review = DailyReview(settings["review_hours"], settings["review_accounts_per_bank"])
+    collector = CaseCollector(sorted(load_bank_modes()), explainer, copilot, cases, review)
     await run_engine_day(
         recorded, feed, database_url=get_showcase_database_url(), base_redis_url=host_side_redis_url(),
         redis_client_factory=host_redis_factory, inspect=collector.look, before_drop_hook=collector.finish,
@@ -120,6 +122,18 @@ async def explain_world(seed: int, settings: dict[str, Any], explainer: AccountE
         options=EngineDayOptions(day_close_scores=True, live_scores=True, trace_complaints=True),
     )
     return collector
+
+
+async def require_model(http: httpx.AsyncClient, model: str) -> None:
+    """Raises RuntimeError unless the server answers and has this model. A world takes minutes, so this comes first."""
+    try:
+        answer = await http.get("/v1/models", timeout=10)
+        answer.raise_for_status()
+    except httpx.HTTPError as error:
+        raise RuntimeError(f"the LLM server at {http.base_url} does not answer: {type(error).__name__}") from error
+    served = [entry["id"] for entry in answer.json()["data"]]
+    if model not in served:
+        raise RuntimeError(f"the LLM server has {served}, not {model}")
 
 
 def write_json(name: str, content: Any) -> None:
@@ -145,6 +159,7 @@ async def evaluate(llm_url: str) -> bool:
     wanted = settings["explanations_wanted"]
     summary: dict[str, Any] = {}
     async with httpx.AsyncClient(base_url=llm_url) as http:
+        await require_model(http, llm_settings.model)
         copilot = Copilot(LlmClient(http, llm_settings), llm_settings, prompt)
         for seed in settings["world_seeds"]:
             if len(checks) >= wanted:
@@ -164,6 +179,9 @@ async def evaluate(llm_url: str) -> bool:
             })
             write_json("texts.json", texts)
             write_json("requests.json", requests)
+            if not any(text["status"] == "grounded" for text in texts):
+                # A world takes many minutes. When no text of the first one may be shown, the others would not help.
+                break
 
     page, key = review_sheet(
         [text for text in texts if text["status"] == "grounded"], settings["review_count"], settings["review_seed"]

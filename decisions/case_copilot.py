@@ -22,6 +22,7 @@ Read next
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -43,12 +44,16 @@ CASES_PER_ROUND = 100
 
 @dataclass(frozen=True)
 class Copilot:
-    """What every explanation needs: the model, its limits, the instruction, and where calls are recorded."""
+    """
+    What every explanation needs: the model, its limits, the instruction, and where calls are recorded.
+    rest_seconds is the pause after every explanation (config/llm.yaml). The evaluation works without one.
+    """
 
     client: LlmClient
     settings: LlmSettings
     prompt: Prompt
     tracer: Tracer | None = None
+    rest_seconds: float = 0
 
 
 def _pieces_json(sentences: Sequence[Sequence[Piece]]) -> str:
@@ -173,4 +178,6 @@ async def explain_new_cases(session: BankSession, bank_id: str, copilot: Copilot
     for row in rows:
         status = await explain_case(session, bank_id, row["case_id"], copilot)
         counts[status] = counts.get(status, 0) + 1
+        # The rest comes after every explanation, also the last one, so the next bank cannot follow at once.
+        await asyncio.sleep(copilot.rest_seconds)
     return counts

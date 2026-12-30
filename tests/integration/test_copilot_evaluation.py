@@ -12,10 +12,13 @@ import pytest
 
 from benchmarks.copilot_soak import judge, soak
 from core.config_validator import validate_file
-from evaluation.copilot_cases import CaseCollector
+from evaluation import copilot_cases
+from evaluation.copilot_cases import CaseCollector, DailyReview
 from evaluation.copilot_scoring import Checked, check_explanation, find_invented, read_back, read_truth, summarize
 from evaluation.copilot_template import count_votes, review_sheet
 from evaluation.run_copilot_evaluation import CONFIG_PATH, load_settings, record_world
+from features.live_risk_store import write_live_risk
+from features.payee_risk_store import AccountRisk
 from llm.client import LlmBadAnswer, LlmUnavailable
 from llm.facts import write_value
 from replay.engine_day import EngineStep
@@ -178,23 +181,25 @@ async def test_the_soak_counts_answers_failures_and_memory() -> None:
             raise LlmBadAnswer("cut off")
         return 0.5
 
-    raw = await soak(ask, [{"name": "good"}, {"name": "bad"}], lambda: 4_000.0, 0.4, reading_pause=0.02)
+    raw = await soak(ask, [{"name": "good"}, {"name": "bad"}], lambda: (4_000.0, 36.0), 0.4, reading_pause=0.02)
     assert asked[:4] == ["good", "bad", "good", "bad"]
     assert raw["failures"]["bad_answer"] + len(raw["seconds"]) == len(asked)
-    assert judge(raw, 50)["problems"] == []
+    result = judge(raw, 50)
+    assert result["problems"] == []
+    assert result["energy_wh_per_answer"] == pytest.approx(0.005), "36 watts for half a second"
 
     async def gone(_: dict[str, Any]) -> float:
         raise LlmUnavailable("refused")
 
-    problems = judge(await soak(gone, [{}], lambda: 4_000.0, 0.1, reading_pause=0.02), 50)["problems"]
+    problems = judge(await soak(gone, [{}], lambda: (4_000.0, 36.0), 0.1, reading_pause=0.02), 50)["problems"]
     assert "no question was answered" in problems
 
 
 def test_growing_memory_fails_the_soak_and_a_filling_cache_at_the_start_does_not() -> None:
     def result(memory: list[float]) -> list[str]:
-        return list(judge(
-            {"seconds": [1.0], "memory_mb": memory, "failures": {"bad_answer": 0, "unavailable": 0}}, 50
-        )["problems"])
+        failures = {"bad_answer": 0, "unavailable": 0}
+        raw = {"seconds": [1.0], "memory_mb": memory, "power_watts": [36.0], "failures": failures}
+        return list(judge(raw, 50)["problems"])
 
     assert result([1_000.0, 2_500.0] + [4_000.0] * 6) == []
     assert "grew by" in result([4_000.0 + 20 * number for number in range(40)])[0]
@@ -208,3 +213,34 @@ async def test_the_worlds_of_the_config_have_complaints_about_several_accounts()
     complaints = [complaint for bank in feed.complaints_by_bank.values() for complaint in bank]
     assert len(complaints) >= 10
     assert len({complaint.reported_account for complaint in complaints}) >= 3
+
+
+async def test_the_daily_review_judges_the_highest_scores_once_per_score_and_hour(
+    banks: Banks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine's own chooser opens the cases, and what it decides is explained with the missing trace named."""
+    await cases_with_reasons(banks)
+    before = {row["id"] for row in await banks.rows("SELECT id FROM analyst_cases")}
+    # 10:00 in India is START. The look of 9 o'clock is due, the one of 15 o'clock is not.
+    start = START + timedelta(days=1)
+    # The real calibrator is a model file that CI does not have. The desk of the test banks has a made-up one.
+    monkeypatch.setattr(copilot_cases, "build_trace_desk", lambda *_, **__: banks.desk)
+    review = DailyReview([9, 15], accounts_per_bank=1)
+
+    async def look(after: timedelta) -> list[dict[str, Any]]:
+        await review.look(EngineStep(start + after, RUN, banks.pool, banks.redis), ["bank_1"])
+        return [dict(row) for row in await banks.rows(
+            "SELECT c.id, d.account_id, d.mule_probability, d.case_id FROM analyst_cases c "
+            "JOIN decisions d ON d.id = c.decision_id ORDER BY c.id"
+        ) if row["id"] not in before]
+
+    for name, score in (("mule-1", 0.99), ("mule-2", 0.5)):
+        risk = AccountRisk(start - timedelta(hours=1), score, 0)
+        write_live_risk(banks.redis, RUN, "bank_1", name, risk, kept_scores=5)
+    [first] = await look(timedelta())
+    assert (first["account_id"], first["case_id"].split(":")[0]) == ("mule-1", "acct")
+    assert await look(timedelta(hours=4)) == [first], "the next hour has not come"
+    assert await look(timedelta(hours=6)) == [first], "the score is the one that was judged already"
+    risk = AccountRisk(start + timedelta(hours=20), 0.98, 0)
+    write_live_risk(banks.redis, RUN, "bank_1", "mule-1", risk, kept_scores=5)
+    assert len(await look(timedelta(hours=24))) == 2, "a new score on a new day"

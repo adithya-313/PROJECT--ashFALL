@@ -1,0 +1,134 @@
+# File: docker-compose.llm.yml
+# Purpose: The language model, its call log and the two jobs of the analyst copilot (Level 25), as a group of their own.
+#
+# Why this is a file of its own
+#   The normal stack (docker-compose.yml) must start and measure exactly as before. Nothing here starts unless this
+#   file is named and its profile is asked for.
+#
+# Before the first start: python -m scripts.make_llm_env          (writes envs/llm.env with random secrets)
+# Start:                  docker compose -f docker-compose.yml -f docker-compose.llm.yml --profile llm up -d
+# Stop only this group:   docker compose -f docker-compose.yml -f docker-compose.llm.yml stop llm langfuse langfuse-db case-reasons case-copilot
+#
+# Every port is only open on this machine (127.0.0.1). For Langfuse 2 that is a must: it gets no security updates.
+
+services:
+  # The language model. vLLM speaks the OpenAI-compatible protocol that llm/client.py uses.
+  llm:
+    image: vllm/vllm-openai:v0.35.0
+    profiles: ["llm"]
+    command:
+      # The same name as model.value in config/llm.yaml; the server refuses a request for another model.
+      - --model
+      - Qwen/Qwen2.5-1.5B-Instruct-AWQ
+      # Facts, instruction and answer together. A longer request is refused instead of using more memory.
+      - --max-model-len
+      - "2048"
+      # vLLM takes this share of the graphics memory at the start and keeps it. Half of the laptop's 6 GB leaves room
+      # for the screen. First choice, to be checked in the preflight on the laptop.
+      - --gpu-memory-utilization
+      - "0.5"
+      # One reviewer's explanations are written one after the other; more at once would only need more memory.
+      - --max-num-seqs
+      - "4"
+    # Payments come first. The decision models run on the processor too, so when it is fully used, this container gets
+    # one share for every eight of any other container (Docker's normal weight is 1024). It costs nothing while the
+    # processor has time left.
+    cpu_shares: 128
+    # PyTorch passes data between its processes through shared memory; Docker's normal 64 MB are too little.
+    ipc: host
+    ports:
+      - "127.0.0.1:8004:8000"
+    volumes:
+      # Keeps the downloaded model, so that a restart does not download it again.
+      - llm_models:/root/.cache/huggingface
+    deploy:
+      resources:
+        limits:
+          # At most two of the laptop's processor threads. A safeguard: on 30 December 2026 the usual decision beside
+          # the busy model took as long with this and the lower weight (about 50 ms) as without them (about 53 ms).
+          cpus: "2"
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # The first start downloads the model.
+      start_period: 600s
+
+  # A database only for the call log. The decisions' database never sees it.
+  langfuse-db:
+    image: postgres:15
+    profiles: ["llm"]
+    env_file: [envs/llm.env]
+    volumes:
+      - langfuse_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langfuse -d langfuse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  langfuse:
+    image: langfuse/langfuse:2
+    profiles: ["llm"]
+    env_file: [envs/llm.env]
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      langfuse-db:
+        condition: service_healthy
+
+  # Works out why an account got its score, after a case was opened (decisions/case_reason_worker.py).
+  case-reasons:
+    profiles: ["llm"]
+    build: &app_image
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Adds xgboost, which explains the score.
+        INSTALL_CONSOLE: "true"
+    command: ["python", "-m", "decisions.case_reason_worker"]
+    env_file: [.env]
+    volumes:
+      - ./config/case_reasons.yaml:/app/config/case_reasons.yaml:ro
+      - ./config/mule_model.yaml:/app/config/mule_model.yaml:ro
+      - ./config/anomaly_detector.yaml:/app/config/anomaly_detector.yaml:ro
+      - ./config/feature_reason_codes.yaml:/app/config/feature_reason_codes.yaml:ro
+      - ./models/mule_account:/app/models/mule_account:ro
+      - ./reports/level_18/model_cards:/app/reports/level_18/model_cards:ro
+      - ./runs/full/level18b/onnx:/app/runs/full/level18b/onnx:ro
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Has the model explain the cases (decisions/case_copilot_worker.py). It does not wait for Langfuse: a missing call
+  # log must not stop an explanation.
+  case-copilot:
+    profiles: ["llm"]
+    build: *app_image
+    command: ["python", "-m", "decisions.case_copilot_worker"]
+    # envs/llm.env brings the two Langfuse keys. It stands first, so that .env wins for a name both files have.
+    env_file: [envs/llm.env, .env]
+    environment:
+      LLM_URL: http://llm:8000
+      LANGFUSE_URL: http://langfuse:3000
+    volumes:
+      - ./llm:/app/llm:ro
+      - ./config/llm.yaml:/app/config/llm.yaml:ro
+      - ./config/fact_words.yaml:/app/config/fact_words.yaml:ro
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  llm_models:
+  langfuse_data:

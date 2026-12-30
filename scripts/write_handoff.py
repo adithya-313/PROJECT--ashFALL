@@ -19,12 +19,14 @@ LEVEL_TITLES: dict[int, str] = {
     21: "the action chooser",
     22: "analyst queue, shadow log, simulated analyst and case API",
     23: "the money tracer",
+    25: "the analyst copilot and the shared LLM layer",
 }
 #: The commit each level's config keys are compared with. Levels not named here keep the Level 19 base.
 DEFAULT_BASE_REF = "origin/level-19"
 LEVEL_BASE_REFS: dict[int, str] = {
     22: "3e7b8ae9c4d3a70ba7da345dd8674f600cef5794",
     23: "0cc05d4eb679a8a881ddf7734ab1b31e7b1cd75c",
+    25: "4ef57e4175744ca1f80687812df6b741d3e87f18",
 }
 #: The commit a finished level ended with, so later keys are not listed as its own. Others are compared with HEAD.
 LEVEL_END_REFS: dict[int, str] = {
@@ -135,6 +137,26 @@ LEVEL_NOTES: dict[int, tuple[str, ...]] = {
         "The part 23u evidence (reports/showcase/level_23/part_u/evidence.json) needs Postgres, Node and a browser for "
         "its full run, but no Docker.",
         "asyncpg is 0.32.0. Up to 0.31.0 a connection ended by Postgres could keep its pool place for ever.",
+    ),
+    25: (
+        "Everything here is off until it is started: docker-compose.llm.yml is a file and a profile of its own, and "
+        "the normal stack does not know it. Before the first start: python -m scripts.make_llm_env.",
+        "Two jobs, both off the decision path. decisions/case_reason_worker.py stores why an account got its score. "
+        "decisions/case_copilot_worker.py then has the model write the text. Both take their work from the database, "
+        "so a restart goes on where it stopped.",
+        "The model cannot write a number or a name. It writes words and places such as {score}; our code fills in the "
+        "stored values, reads each one a second time and compares. A text with one wrong value is never shown.",
+        "The explanation belongs to the decision and is stored once. Newer scores stand apart as 'since then'.",
+        "Reasons are only given when they can be proven (A-083 c). Otherwise the text says so.",
+        "The model sees no values and may only use the words of config/fact_words.yaml (A-084). A new sentence needs "
+        "an entry in SENTENCES of decisions/copilot_facts.py and its words there.",
+        "Level 27 reuses llm/: write_grounded in llm/grounded_writer.py is the way in. It needs a prompt, a list of "
+        "facts and a function that reads a value again.",
+        "Laptop results: py -3.12 -m scripts.laptop_run_level25 --stop-other-projects writes reports/copilot/. The "
+        "owner then fills in reports/copilot/review.md.",
+        "Langfuse 2 gets no security updates. Its port must stay on 127.0.0.1.",
+        "The part 25u and 22u evidence names the machine it was recorded on. It needs Postgres, Node and a browser, "
+        "and holds no times.",
     ),
 }
 LEVEL_COMMANDS: dict[int, tuple[str, ...]] = {

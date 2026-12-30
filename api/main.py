@@ -15,6 +15,7 @@ Current endpoints:
 """
 
 import asyncio
+import gc
 from contextlib import asynccontextmanager
 
 import asyncpg
@@ -39,7 +40,7 @@ from api.v1.request_auth import BankAuthError
 from core.config import config
 from core.gpu_monitor import poll_gpu_metrics
 from core.logging import configure_logging, get_logger
-from core.memory_monitor import watch_own_memory
+from core.memory_monitor import spare_the_start_from_cleaning, watch_own_memory
 from core.schema_check import require_migrated_database
 from core.tracing import setup_tracing
 from features.live_scoring_status import read_live_scores_state
@@ -168,8 +169,13 @@ async def lifespan(app: fastapi.FastAPI):
         asyncio.create_task(watch_live_scores(app.state.redis_client)) if reads_live_scores() else None
     )
 
+    # Last step of the start: everything that stays for good is loaded by now.
+    spare_the_start_from_cleaning()
+
     yield
 
+    # Undo it, for a program that goes on without the API, such as a test.
+    gc.unfreeze()
     if live_scores_watch is not None:
         live_scores_watch.cancel()
     if tracer is not None:

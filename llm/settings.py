@@ -32,7 +32,7 @@ class LlmSettings:
     model: str
     request_timeout_seconds: int
     max_answer_tokens: int
-    max_sentences: int
+    rest_seconds: int
     trace_queue_size: int
     trace_send_timeout_seconds: int
 
@@ -65,7 +65,7 @@ def load_llm_settings(path: Path = LLM_CONFIG_PATH) -> LlmSettings:
         model=model,
         request_timeout_seconds=_whole_number(data, "request_timeout_seconds", path),
         max_answer_tokens=_whole_number(data, "max_answer_tokens", path),
-        max_sentences=_whole_number(data, "max_sentences", path),
+        rest_seconds=_whole_number(data, "rest_seconds", path),
         trace_queue_size=_whole_number(data, "trace_queue_size", path),
         trace_send_timeout_seconds=_whole_number(data, "trace_send_timeout_seconds", path),
     )

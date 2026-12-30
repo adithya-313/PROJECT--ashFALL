@@ -23,22 +23,12 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from llm.facts import Fact, FactSheet, FactSource
+from llm.facts import NUMBER_WORDS, Fact, FactSheet, FactSource
 
 __all__ = ["Claim", "GroundingReport", "Piece", "StoredValueMissing", "check_grounding", "fill_sentences"]
 
 #: Finds the places in a sentence. The part in brackets is the fact's name.
 PLACE = re.compile(r"\{([a-z_]+)\}")
-
-#: Words that state a number. "one" is among them although it can be harmless ("one of the banks"): refusing a good
-#: sentence costs one explanation, while letting an invented number through costs the reader's trust.
-NUMBER_WORDS: frozenset[str] = frozenset(
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
-    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred hundreds thousand thousands lakh "
-    "lakhs crore crores million millions billion billions dozen dozens half quarter once twice thrice double triple "
-    "percent".split()
-)
-
 
 class StoredValueMissing(LookupError):
     """Raised by the reader of stored values when the record of a fact is not there any more."""

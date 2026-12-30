@@ -187,6 +187,14 @@ async def authenticate_bank_request(
     cutoff_time = now - timedelta(seconds=policy.nonce_retention_seconds)
     async with pool.acquire() as conn:
         async with conn.transaction():
+            # Do not wait here until the disk confirms the nonce. On 28 December 2026 that wait alone took 374 to 650
+            # ms in the slowest decisions on the author's laptop (reports/loadtest/level_24b_slow_decisions.json).
+            # Why it is still safe: PostgreSQL writes its log strictly in order. The request's own work is saved later
+            # and does wait (run_idempotent_operation), and that confirmation covers everything written before it, this
+            # nonce included. So after a power cut there is never a saved payment whose nonce is forgotten. A nonce
+            # can only be lost together with a request that saved nothing, and sending that one again does no harm.
+            # LOCAL: the setting ends with this transaction and never reaches the next user of the connection.
+            await conn.execute("SET LOCAL synchronous_commit TO OFF")
             await conn.execute(
                 "DELETE FROM bank_request_nonces WHERE created_at < $1",
                 cutoff_time,

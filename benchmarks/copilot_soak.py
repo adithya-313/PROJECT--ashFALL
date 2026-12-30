@@ -9,6 +9,8 @@ What this file does
 What it says
     memory_growth_mb is the middle value of the last quarter of the readings minus that of the second quarter. The
     first quarter is left out, because the server is still filling its caches.
+    energy_wh_per_answer is what one explanation costs: the graphics card's mean power times the time of an answer.
+    There is no price per token here, because the model runs on the laptop itself.
 
 Run it with, after evaluation/run_copilot_evaluation.py
     python -m benchmarks.copilot_soak --llm-url http://localhost:8004
@@ -50,7 +52,7 @@ READING_PAUSE = 5.0
 async def soak(
     ask: Callable[[dict[str, Any]], Awaitable[float]],
     requests: Sequence[dict[str, Any]],
-    read_memory: Callable[[], float],
+    read_gpu: Callable[[], tuple[float, float]],
     seconds: float,
     reading_pause: float = READING_PAUSE,
 ) -> dict[str, Any]:
@@ -61,7 +63,7 @@ async def soak(
     Inputs:
         ask: Sends one question and returns how many seconds it took. Raises LlmBadAnswer or LlmUnavailable.
         requests: The questions, used in turn and from the start again.
-        read_memory: Returns the graphics memory in use, in MB.
+        read_gpu: Returns the graphics memory in use, in MB, and the power, in watts.
         seconds, reading_pause: How long, and how often the memory is read.
 
     Returns the raw numbers: the time of every answer, every memory reading and the failures.
@@ -69,15 +71,18 @@ async def soak(
     times: list[float] = []
     failures = {"bad_answer": 0, "unavailable": 0}
     memory: list[float] = []
+    power: list[float] = []
     ends_at = time.monotonic() + seconds
 
-    async def watch_memory() -> None:
-        """Reads the memory until the end. In a thread, because reading waits for another program."""
+    async def watch_gpu() -> None:
+        """Reads memory and power until the end. In a thread, because reading waits for another program."""
         while time.monotonic() < ends_at:
-            memory.append(await asyncio.to_thread(read_memory))
+            used_mb, watts = await asyncio.to_thread(read_gpu)
+            memory.append(used_mb)
+            power.append(watts)
             await asyncio.sleep(reading_pause)
 
-    watcher = asyncio.create_task(watch_memory())
+    watcher = asyncio.create_task(watch_gpu())
     for request in itertools.cycle(requests):
         if time.monotonic() >= ends_at:
             break
@@ -90,7 +95,7 @@ async def soak(
             # A server that is gone refuses at once. Without a pause this loop would only burn processor time.
             await asyncio.sleep(1)
     await watcher
-    return {"seconds": times, "memory_mb": memory, "failures": failures}
+    return {"seconds": times, "memory_mb": memory, "power_watts": power, "failures": failures}
 
 
 def judge(raw: dict[str, Any], largest_growth_mb: float) -> dict[str, Any]:
@@ -101,6 +106,9 @@ def judge(raw: dict[str, Any], largest_growth_mb: float) -> dict[str, Any]:
     problems = []
     if times:
         result["answer_seconds"] = compute_percentiles(times)
+        mean_seconds = statistics.fmean(times)
+        # Watts times seconds is watt-seconds; an hour has 3600 of them.
+        result["energy_wh_per_answer"] = statistics.fmean(raw["power_watts"]) * mean_seconds / 3600
     else:
         problems.append("no question was answered")
     if failures["unavailable"]:
@@ -117,12 +125,12 @@ def judge(raw: dict[str, Any], largest_growth_mb: float) -> dict[str, Any]:
     return result
 
 
-def graphics_memory_mb() -> float:
-    """The graphics memory in use. Raises RuntimeError when it cannot be read: a soak without it proves nothing."""
+def gpu_memory_and_power() -> tuple[float, float]:
+    """The graphics memory in use and the power. Raises RuntimeError when they cannot be read."""
     stats = get_gpu_stats()
     if stats is None:
         raise RuntimeError("nvidia-smi gives no numbers, so the graphics memory cannot be watched")
-    return stats[1]
+    return stats[1], stats[2]
 
 
 async def run(llm_url: str) -> bool:
@@ -137,11 +145,11 @@ async def run(llm_url: str) -> bool:
             """Asks the model one question of the evaluation again."""
             return (await client.ask(request["messages"], request["schema"])).seconds
 
-        raw = await soak(ask, requests, graphics_memory_mb, config["soak_minutes"] * 60)
+        raw = await soak(ask, requests, gpu_memory_and_power, config["soak_minutes"] * 60)
     result = judge(raw, config["largest_memory_growth_mb"])
     report = {
         "written_at": datetime.now(timezone.utc).isoformat(), "machine": platform.node(), "model": settings.model,
-        "minutes": config["soak_minutes"], "result": result, "memory_mb": raw["memory_mb"],
+        "minutes": config["soak_minutes"], "result": result, "raw": raw,
     }
     (REPORT_DIR / "soak.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=1))

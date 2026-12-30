@@ -9,12 +9,12 @@ from typing import Any
 import httpx
 
 from llm.client import LlmClient
-from llm.facts import Fact, FactSheet, FactSource
+from llm.facts import Fact, FactSheet, FactSource, Topic
 from llm.grounding import StoredValueMissing
 from llm.settings import LlmSettings
 
 SETTINGS = LlmSettings(
-    model="test-model", request_timeout_seconds=5, max_answer_tokens=100, max_sentences=3, trace_queue_size=3,
+    model="test-model", request_timeout_seconds=5, max_answer_tokens=100, rest_seconds=1, trace_queue_size=3,
     trace_send_timeout_seconds=1,
 )
 SCORED_AT = datetime(2026, 12, 27, 22, 13, tzinfo=timezone.utc)
@@ -28,11 +28,23 @@ def source(name: str) -> FactSource:
     return FactSource("decisions", "41", name)
 
 
+#: Two sentences: one about the score, one about the account.
+TOPICS = (
+    Topic("risk", ("score", "score_time"), ("the", "account", "was", "scored", "at", "from")),
+    Topic("people", ("payers", "account"), ("the", "account", "had", "payments", "to")),
+)
+#: An answer that follows the form.
+ANSWER = {
+    "risk": "the account was scored {score} at {score_time}.", "people": "the account had {payers}, {account}.",
+}
+
+
 def make_sheet(required: frozenset[str] = frozenset({"score"})) -> FactSheet:
     """A sheet with one fact of most kinds."""
     kinds = {"score": "probability", "score_time": "time", "payers": "count", "account": "text"}
     return FactSheet(
-        tuple(Fact(name, kind, STORED[name], f"the {name}", source(name)) for name, kind in kinds.items()), required
+        tuple(Fact(name, kind, STORED[name], f"the {name}", source(name)) for name, kind in kinds.items()),
+        required, TOPICS,
     )
 
 
@@ -48,9 +60,9 @@ def database(changes: dict[str, Any] | None = None, gone: frozenset[str] = froze
     return read
 
 
-def reply(sentences: Any, *, finish_reason: str = "stop") -> dict[str, Any]:
-    """What an OpenAI-compatible server answers. A str is sent as it is, anything else as the answer's sentences."""
-    text = sentences if isinstance(sentences, str) else json.dumps({"sentences": sentences})
+def reply(answer: Any, *, finish_reason: str = "stop") -> dict[str, Any]:
+    """What an OpenAI-compatible server answers. A str is sent as it is, anything else as JSON."""
+    text = answer if isinstance(answer, str) else json.dumps(answer)
     return {
         "model": "served-model",
         "choices": [{"finish_reason": finish_reason, "message": {"role": "assistant", "content": text}}],

@@ -11,15 +11,14 @@ import httpx
 import pytest
 
 from api.main import app, include_console_routes
-from decisions.case_copilot import explain_new_cases
+from decisions.case_copilot import explain_case, explain_new_cases
 from decisions.trace_store import bank_session
 from features.live_risk_store import write_live_risk
 from features.payee_risk_store import AccountRisk
 from showcase.level_23_banks import RUN, START, Banks
 from tests.integration.conftest import get_test_database_url
-from tests.integration.test_case_copilot import cases_with_reasons, copilot, stored
+from tests.integration.test_case_copilot import cases_with_reasons, copilot, dutiful, stored
 from tests.integration.test_trace_actions import banks as banks
-from tests.unit.llm_layer.support import reply
 
 # ruff: noqa: F811  (pytest finds the imported fixture "banks" by the name of the argument)
 pytestmark = pytest.mark.anyio
@@ -65,7 +64,7 @@ async def test_the_panel_gets_the_stored_text_with_every_check(banks: Banks, con
     assert (body["score"]["probability"], body["score"]["source"]) == tuple(decision.values())
     assert body["score"]["raw_score"] == 0.9
     assert body["since_then"] == {"state": "none", "points": []}
-    assert body["prompt"] == "analyst_copilot v1"
+    assert body["prompt"] == "analyst_copilot v2"
 
 
 async def test_newer_scores_stand_apart_and_change_nothing_else(banks: Banks, console: httpx.AsyncClient) -> None:
@@ -82,13 +81,19 @@ async def test_newer_scores_stand_apart_and_change_nothing_else(banks: Banks, co
 
 async def test_a_text_that_failed_its_check_is_never_sent(banks: Banks, console: httpx.AsyncClient) -> None:
     case_id = (await cases_with_reasons(banks))["mule-1"]
-    bad = copilot(lambda _: httpx.Response(200, json=reply(["eighteen people paid, {score}."])))
-    await explain_new_cases(bank_session(banks.pool, "bank_1"), "bank_1", bad)
-    assert (await stored(banks, case_id))["text"].startswith("Eighteen"), "the text is stored, for the evaluation"
+
+    async def change_then_answer(request: httpx.Request) -> httpx.Response:
+        """The record of a reason changes while the model writes, so the text holds a value that is not stored."""
+        await banks.owner.execute("UPDATE case_reasons SET facts = jsonb_set(facts, '{distinct_payers_24h}', '48')")
+        return dutiful(request)
+
+    await explain_case(bank_session(banks.pool, "bank_1"), "bank_1", case_id, copilot(change_then_answer))
+    shown = "the number of different payers in the last 24 hours was 18"
+    assert shown in (await stored(banks, case_id))["text"], "the text is stored, for the evaluation"
     body = await read(console, case_id)
     assert body["state"] == "refused"
     assert (body["sentences"], body["cautions"], body["claims"]) == ([], [], [])
-    assert "ighteen" not in str(body)
+    assert shown not in str(body)
 
 
 async def test_a_case_without_an_explanation_and_a_redis_that_is_down(

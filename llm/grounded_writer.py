@@ -6,7 +6,7 @@ What this file does
     either a text with the result of every check, or an error. Nobody can use the model and forget the check.
 
 The way of one explanation
-    facts -> llm/structured_output.py   the form: only our facts, no digits, no capital letters
+    facts -> llm/structured_output.py   the form: one sentence per topic, our facts, words from a list
           -> llm/client.py              the model writes sentences with empty places
           -> llm/structured_output.py   the form is checked again
           -> llm/grounding.py           the values are filled in, and each is read again from its record
@@ -31,7 +31,7 @@ from llm.settings import LlmSettings
 from llm.structured_output import AnswerNotInForm, answer_schema, parse_sentences
 from llm.tracing import CallRecord, Tracer
 
-__all__ = ["GroundedText", "Prompt", "write_grounded"]
+__all__ = ["GroundedText", "Prompt", "messages_for", "write_grounded"]
 
 
 @dataclass(frozen=True)
@@ -43,16 +43,19 @@ class Prompt:
         name: What it is for, for example analyst_copilot.
         version: Raised by one with every change of the text, so an explanation says which instruction it came from.
         text: The instruction. Never put a text from the database into it.
+        examples: Pairs of a question and its good answer, shown to the model as if it had answered them before.
     """
 
     name: str
     version: int
     text: str
+    examples: tuple[tuple[str, str], ...] = ()
 
     @property
     def sha256(self) -> str:
-        """The fingerprint of the text. It shows a change even when somebody forgot to raise the version."""
-        return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
+        """The fingerprint of everything in it. It shows a change even when somebody forgot to raise the version."""
+        parts = [self.text, *(part for example in self.examples for part in example)]
+        return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,14 @@ class GroundedText:
         return " ".join("".join(piece.text for piece in sentence) for sentence in self.sentences)
 
 
+def messages_for(prompt: Prompt, sheet: FactSheet) -> tuple[dict[str, str], ...]:
+    """What the model is sent for one sheet: the instruction, the examples, and the facts of this case."""
+    messages = [{"role": "system", "content": prompt.text}]
+    for question, answer in prompt.examples:
+        messages += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+    return (*messages, {"role": "user", "content": sheet.describe_for_model()})
+
+
 async def write_grounded(
     client: LlmClient,
     settings: LlmSettings,
@@ -105,10 +116,7 @@ async def write_grounded(
     Raises LlmUnavailable or LlmBadAnswer when there is no text, and whatever read_stored raises when the stored
     records cannot be read. Every call that reached the point of an outcome is recorded.
     """
-    messages = (
-        {"role": "system", "content": prompt.text},
-        {"role": "user", "content": sheet.describe_for_model()},
-    )
+    messages = messages_for(prompt, sheet)
     record = CallRecord(
         call_id=str(uuid.uuid4()),
         subject=subject,
@@ -120,13 +128,13 @@ async def write_grounded(
         outcome="unavailable",
     )
     try:
-        answer = await client.ask(messages, answer_schema(sheet, settings.max_sentences))
+        answer = await client.ask(messages, answer_schema(sheet))
         record = replace(
             record, model=answer.model, prompt_tokens=answer.prompt_tokens, answer_tokens=answer.answer_tokens,
             seconds=answer.seconds,
         )
         try:
-            written = parse_sentences(answer.content, sheet, settings.max_sentences)
+            written = parse_sentences(answer.content, sheet)
         except AnswerNotInForm as error:
             raise LlmBadAnswer(str(error)) from error
     except LlmError as error:

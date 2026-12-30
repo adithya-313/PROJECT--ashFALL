@@ -13,9 +13,16 @@ Why a fact knows where it came from
     The grounding checker (llm/grounding.py) reads that place again and compares it with what the reader would see. A
     mistake made while the sheet was filled is found that way too.
 
-Names stay inside
-    Account names and other texts can be written by a fraudster. The model is told that such a fact exists, but never
-    what it says, so an instruction hidden in a name cannot reach it.
+No value goes to the model
+    It is told which facts exist and what they mean, never what they are. There are two reasons:
+    - Account names and other texts can be written by a fraudster. An instruction hidden in a name cannot reach it.
+    - A small model copies what it sees. On 29 December 2026 the first prompt showed "Value: 20.6%"; the model wanted to
+      write 20.6%, the form allowed no digits, and it wrote nonsense in that place in 11 of 11 texts.
+
+Topics
+    A Topic is one sentence of the explanation: which facts it holds, in which order, and which words may stand between
+    them. With free words the same model wrote "the account has been flagged multiple times", which nobody had
+    recorded and no check of values can find. With a short list of neutral words it has no way to say that.
 
 Read next
     llm/structured_output.py, which limits what the model may write around the facts.
@@ -30,13 +37,22 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-__all__ = ["Fact", "FactSheet", "FactSource", "WRITERS", "write_value"]
+__all__ = ["Fact", "FactSheet", "FactSource", "NUMBER_WORDS", "Topic", "WRITERS", "write_value"]
 
 #: India has one time zone, 5 hours 30 minutes ahead of UTC, without summer time.
 INDIAN_TIME = timezone(timedelta(hours=5, minutes=30), "IST")
 
 #: The kind for names and other texts. The model is never shown the value of such a fact.
 TEXT = "text"
+
+#: Words that state a number. "one" is among them although it can be harmless ("one of the banks"): refusing a good
+#: sentence costs one explanation, while letting an invented number through costs the reader's trust.
+NUMBER_WORDS: frozenset[str] = frozenset(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred hundreds thousand thousands lakh "
+    "lakhs crore crores million millions billion billions dozen dozens half quarter once twice thrice double triple "
+    "percent".split()
+)
 
 #: What a fact may be called: small letters and underscores. No digits, because the model may not write any digit.
 FACT_NAME = re.compile(r"[a-z]+(_[a-z]+)*")
@@ -237,6 +253,39 @@ class Fact:
 
 
 @dataclass(frozen=True)
+class Topic:
+    """
+    One sentence of the explanation.
+
+    Fields:
+        name: What the sentence is about, for example score.
+        facts: Names of the facts it holds. Each appears once, in this order.
+        words: Every word the model may use around them, in small letters. An entry can be a few words that only make
+            sense together, such as "a score of".
+
+    Raises ValueError for a name or word the form cannot hold, for a word that states a number, and when facts or
+    words are missing.
+    """
+
+    name: str
+    facts: tuple[str, ...]
+    words: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        """Python calls this right after a Topic is made, so an unusable topic can never exist."""
+        if FACT_NAME.fullmatch(self.name) is None:
+            raise ValueError(f"a topic's name may only have small letters and single underscores, got {self.name!r}")
+        if not self.facts or not self.words:
+            raise ValueError(f"the topic {self.name!r} needs at least one fact and one word")
+        unusable = [
+            entry for entry in self.words
+            if re.fullmatch(r"[a-z]+( [a-z]+)*", entry) is None or NUMBER_WORDS & set(entry.split())
+        ]
+        if unusable:
+            raise ValueError(f"the topic {self.name!r} has words that cannot be used: {unusable}")
+
+
+@dataclass(frozen=True)
 class FactSheet:
     """
     Everything one explanation may mention.
@@ -244,13 +293,16 @@ class FactSheet:
     Fields:
         facts: The facts, in the order the model is told about them.
         required: Names of the facts the explanation must mention, for example the score the decision used.
+        topics: The sentences, in order. Together they hold every fact once. Empty for a sheet the model never sees,
+            such as the one for our own cautions.
     """
 
     facts: tuple[Fact, ...]
     required: frozenset[str] = frozenset()
+    topics: tuple[Topic, ...] = ()
 
     def __post_init__(self) -> None:
-        """Refuses a sheet without facts, with the same name twice, or requiring a fact it does not have."""
+        """Refuses a sheet without facts, with a name twice, with an unknown required fact, or with unfitting topics."""
         names = self.names
         if not names:
             raise ValueError("an explanation needs at least one fact")
@@ -259,6 +311,11 @@ class FactSheet:
         unknown = self.required - set(names)
         if unknown:
             raise ValueError(f"required facts are not on the sheet: {sorted(unknown)}")
+        placed = [name for topic in self.topics for name in topic.facts]
+        if self.topics and sorted(placed) != sorted(names):
+            raise ValueError(f"the topics must hold every fact once: {sorted(placed)} instead of {sorted(names)}")
+        if len({topic.name for topic in self.topics}) != len(self.topics):
+            raise ValueError("a topic name is used twice")
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -274,16 +331,16 @@ class FactSheet:
 
     def describe_for_model(self) -> str:
         """
-        Lists the facts for the model, one per line. It sees numbers, so that it can choose fitting words, but only the
-        meaning of a text (see "Names stay inside" at the top).
+        Lists the sentences and their facts for the model. It sees what a fact means, never its value (see "No value
+        goes to the model" at the top).
 
         Example:
-            {score}: the chance that the account is a mule. Value: 92.3%. Must be used.
-            {account}: the account the case is about. Its value is hidden.
+            Sentence "score", with these facts in this order:
+            {score}: the chance that the account is a mule account
+            {score_time}: the moment the score was made for
         """
-        lines = []
-        for fact in self.facts:
-            value = "Its value is hidden." if fact.kind == TEXT else f"Value: {fact.shown}."
-            must = " Must be used." if fact.name in self.required else ""
-            lines.append(f"{{{fact.name}}}: {fact.meaning}. {value}{must}")
-        return "\n".join(lines)
+        parts = []
+        for topic in self.topics:
+            lines = [f"{{{name}}}: {self.fact(name).meaning}" for name in topic.facts]
+            parts.append("\n".join([f'Sentence "{topic.name}", with these facts in this order:', *lines]))
+        return "\n\n".join(parts)

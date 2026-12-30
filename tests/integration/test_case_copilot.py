@@ -5,8 +5,10 @@ Real Postgres, real traces between three banks, the real chooser and store. The 
 function that reads the facts it is offered and answers as the test wants, so every way it can fail is tried.
 """
 
+import contextlib
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -17,9 +19,10 @@ import httpx
 import pytest
 
 from core.config_validator import load_yaml
+from decisions import case_copilot_worker
 from decisions.action_config import load_decision_costs
 from decisions.case_copilot import Copilot, explain_case, explain_new_cases
-from decisions.case_copilot_worker import explain_all_banks, main, tracing
+from decisions.case_copilot_worker import PROMPT_NAME, PROMPT_VERSION, explain_all_banks, main, tracing
 from decisions.case_reasons import load_case_reasons_config
 from decisions.copilot_facts import FACT_WORDS_PATH, REASON_NAMES, _reason_fact, read_case_sheets
 from decisions.mule_account_model import account_model_feature_names
@@ -27,10 +30,12 @@ from decisions.trace_store import bank_session
 from features.live_risk_store import write_live_risk
 from features.payee_risk_store import AccountRisk
 from llm.client import LlmClient, LlmUnavailable
-from llm.facts import WRITERS
+from llm.facts import WRITERS, FactSheet
 from llm.prompts import load_prompt
 from llm.settings import load_llm_settings
+from llm.structured_output import parse_sentences
 from showcase.level_23_banks import RUN, START, Banks
+from showcase.level_25_checks import played_answer
 from tests.integration.test_trace_actions import banks as banks
 from tests.integration.test_trace_actions import sita
 from tests.unit.llm_layer.support import reply
@@ -44,17 +49,15 @@ Server = Callable[[httpx.Request], Any]
 
 
 def dutiful(request: httpx.Request) -> httpx.Response:
-    """A model that uses every fact it is told to use, once."""
-    offered = json.loads(request.content)["messages"][1]["content"]
-    must = [line.split("}")[0][1:] for line in offered.splitlines() if line.endswith("Must be used.")]
-    return httpx.Response(200, json=reply([f"the record says {{{name}}}." for name in must]))
+    """A model that follows the form."""
+    return httpx.Response(200, json=reply(played_answer(request)))
 
 
 def copilot(server: Server = dutiful) -> Copilot:
     """The copilot with the real prompt and settings, and a played model."""
     http = httpx.AsyncClient(transport=httpx.MockTransport(server), base_url="http://llm")
     settings = load_llm_settings()
-    return Copilot(LlmClient(http, settings), settings, load_prompt("analyst_copilot", 1))
+    return Copilot(LlmClient(http, settings), settings, load_prompt(PROMPT_NAME, PROMPT_VERSION))
 
 
 async def cases_with_reasons(banks: Banks, verified: bool = True) -> dict[str, int]:
@@ -99,7 +102,7 @@ async def test_an_explanation_shows_the_stored_values_and_each_is_verified(banks
     assert "a hold on the disputed amount" in row["text"]
     assert "the score made when the day was closed" in row["text"]
     assert all(claim["verified"] for claim in row["claims"])
-    assert (row["prompt_name"], row["prompt_version"], row["model"]) == ("analyst_copilot", 1, "served-model")
+    assert (row["prompt_name"], row["prompt_version"], row["model"]) == ("analyst_copilot", 2, "served-model")
     assert (row["prompt_tokens"], row["answer_tokens"]) == (210, 40)
     # Nothing is explained twice, and bank_2's case is not touched with the rights of bank_1.
     assert await explain_new_cases(bank_session(banks.pool, "bank_1"), "bank_1", copilot()) == {}
@@ -181,27 +184,39 @@ async def test_a_model_that_is_down_stores_nothing_and_the_case_is_tried_again(b
 
 
 @pytest.mark.parametrize(
-    ("sentences", "status", "problem"),
+    "answer",
     [
-        (["the score is 92."], "bad_answer", "not in the allowed form"),
-        (["the score is {score}."], "not_grounded", "not mentioned: action, reason_a, score_origin, score_time"),
-        (
-            ["two people, {score}, {score_origin}, {score_time}, {reason_a}, {action}."], "not_grounded",
-            "numbers written by the model: two",
-        ),
+        {"score": "the score is 92.", "reasons": "x.", "action": "x."},
+        {"sentences": ["the account was scored {score}."]},
     ],
 )
-async def test_a_failed_text_is_kept_for_counting_and_not_asked_again(
-    banks: Banks, sentences: list[str], status: str, problem: str
-) -> None:
+async def test_a_failed_text_is_kept_for_counting_and_not_asked_again(banks: Banks, answer: dict[str, Any]) -> None:
     cases = await cases_with_reasons(banks)
     session = bank_session(banks.pool, "bank_1")
-    server = copilot(lambda _: httpx.Response(200, json=reply(sentences)))
-    assert await explain_new_cases(session, "bank_1", server) == {status: 2}
+    server = copilot(lambda _: httpx.Response(200, json=reply(answer)))
+    assert await explain_new_cases(session, "bank_1", server) == {"bad_answer": 2}
     row = await stored(banks, cases["mule-1"])
-    assert problem in row["problem"]
-    assert (row["sentences"] == []) is (status == "bad_answer")
+    assert row["problem"] and row["sentences"] == []
     assert await explain_new_cases(session, "bank_1", copilot()) == {}
+
+
+async def test_the_examples_in_the_prompt_are_real_questions_with_answers_that_pass(banks: Banks) -> None:
+    """The model copies the examples. One that no longer fits the facts or the word lists would teach it a mistake."""
+    prompt = load_prompt(PROMPT_NAME, PROMPT_VERSION)
+    cases = await cases_with_reasons(banks)
+    async with bank_session(banks.pool, "bank_1")() as connection:
+        sheet = (await read_case_sheets(connection, "bank_1", cases["mule-1"])).for_model
+    assert len(prompt.examples) == 3
+    for question, answer in prompt.examples:
+        named = set(re.findall(r"\{([a-z_]+)\}:", question))
+        facts = tuple(fact for fact in sheet.facts if fact.name in named)
+        topics = tuple(
+            replace(topic, facts=kept) for topic in sheet.topics
+            if (kept := tuple(name for name in topic.facts if name in named))
+        )
+        shorter = FactSheet(facts, topics=topics)
+        assert question == shorter.describe_for_model()
+        assert parse_sentences(json.loads(answer), shorter)
 
 
 async def test_a_record_that_changes_while_the_model_writes_is_noticed(banks: Banks) -> None:
@@ -245,6 +260,37 @@ async def test_a_round_ends_early_only_when_the_model_is_down(banks: Banks) -> N
     assert len(calls) == 1, "the other bank would only wait for the same server"
     # An unknown bank is refused by its transaction. The others still get their explanations.
     assert await explain_all_banks(banks.pool, ["no_such_bank", "bank_1", "bank_2"], copilot()) == 3
+
+
+async def test_the_copilot_rests_after_every_explanation(banks: Banks) -> None:
+    """Its speed limit. Without it, a rush of cases would keep the model busy and slow the decisions down."""
+    await cases_with_reasons(banks)
+    answered: list[float] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        answered.append(time.monotonic())
+        return dutiful(request)
+
+    resting = replace(copilot(server), rest_seconds=0.2)
+    assert await explain_all_banks(banks.pool, ["bank_1", "bank_2"], resting) == 3
+    pauses = [later - earlier for earlier, later in zip(answered, answered[1:], strict=False)]
+    # The third case belongs to the other bank, so the rest also holds between banks. (A sleep can end a bit early.)
+    assert len(pauses) == 2 and min(pauses) > 0.19
+
+
+async def test_the_process_works_with_the_rest_from_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Seen(Exception):
+        """Ends the endless loop of the process."""
+
+    async def look(_pool: Any, _banks: Any, used: Copilot) -> int:
+        assert used.rest_seconds == load_llm_settings().rest_seconds >= 1
+        raise Seen
+
+    monkeypatch.setenv("LLM_URL", "http://llm")
+    monkeypatch.setattr(case_copilot_worker, "explain_all_banks", look)
+    monkeypatch.setattr(case_copilot_worker.asyncpg, "create_pool", lambda *_, **__: contextlib.nullcontext())
+    with pytest.raises(Seen):
+        await main()
 
 
 async def test_without_an_address_the_copilot_does_not_start(monkeypatch: pytest.MonkeyPatch) -> None:

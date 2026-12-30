@@ -1,0 +1,101 @@
+commit 09e4025 on Windows-11-10.0.26300-SP0
+running beside the measurement: no container of another project
+stopped during the run: landauer-***-1, landauer-gateway-1, landauer-prometheus-1, landauer-jaeger-1, landauer-grafana-1, ai-infra-lab-control-plane
+start the services: passed after 0.2 minutes
+free memory: 2.9 of 15.3 GB
+project-ashfall-nationalsim-1 34.62MiB / 7.755GiB 0.12%
+project-ashfall-***-1 163.8MiB / 7.755GiB 0.56%
+project-ashfall-prometheus-1 42.82MiB / 7.755GiB 0.17%
+project-ashfall-triton-1 71.05MiB / 7.755GiB 0.06%
+project-ashfall-loki-1 67.09MiB / 7.755GiB 0.50%
+project-ashfall-redpanda-1 218.2MiB / 7.755GiB 0.61%
+project-ashfall-fluent-bit-1 6.035MiB / 7.755GiB 0.03%
+project-ashfall-redis-1 13.5MiB / 7.755GiB 0.39%
+***     127.0.0.1  10/10 answered, slowest 15 ms
+redis        localhost  10/10 answered, slowest 6 ms
+triton       127.0.0.1  10/10 answered, slowest 232 ms
+nationalsim  localhost  10/10 answered, slowest 228 ms
+kafka        localhost  10/10 answered, slowest 6 ms
+model server on localhost: 0 of 60 failed {}
+model server on 127.0.0.1: 0 of 60 failed {}
+start the copilot group, attempt 1: passed after 2.2 minutes
+fixed work after start the copilot group: 28.7 ms
+the laptop is calm: plugged in, processor 11.4% busy, fixed work 26.2 ms
+decisions beside a busy copilot, attempt 1: FAILED with exit code 1 after 34.4 minutes
+free memory: 3.2 of 15.3 GB
+project-ashfall-nationalsim-1 41.69MiB / 7.755GiB 0.14%
+project-ashfall-langfuse-1 130.9MiB / 7.755GiB 0.00%
+project-ashfall-langfuse-db-1 23.98MiB / 7.755GiB 0.00%
+project-ashfall-***-1 158.6MiB / 7.755GiB 0.03%
+project-ashfall-prometheus-1 41.34MiB / 7.755GiB 0.00%
+project-ashfall-triton-1 35.99MiB / 7.755GiB 0.05%
+project-ashfall-loki-1 105.2MiB / 7.755GiB 0.59%
+project-ashfall-redpanda-1 166.2MiB / 7.755GiB 0.78%
+project-ashfall-fluent-bit-1 4.477MiB / 7.755GiB 0.02%
+project-ashfall-redis-1 14.11MiB / 7.755GiB 0.48%
+decisions beside a busy copilot, attempt 1 failed. Its last lines:
+    },
+    "p50_ms": 49.6,
+    "p99_ms": 122.1,
+    "max_ms": 783.5
+   },
+   "load 2, 4 per second again": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 52.9,
+    "p99_ms": 144.4,
+    "max_ms": 752.4
+   },
+   "load 2, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 18.2,
+      "graphics_watts": 72.6,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 20.2,
+      "graphics_watts": 72.2,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 22.4,
+      "graphics_watts": 62.09,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 20.4,
+      "graphics_watts": 62.15,
+      "graphics_mhz": 2745.0
+     }
+    ]
+   }
+  },
+  "models": {
+   "at its pace": {
+    "answers": 38,
+    "bad_answers": 0,
+    "unavailable": 0,
+    "busy_seconds": 33.205000000001746,
+    "seconds": 400.6560000000027,
+    "rest_seconds": 10
+   },
+   "no pause": {
+    "answers": 739,
+    "bad_answers": 0,
+    "unavailable": 0,
+    "busy_seconds": 400.8440000000046,
+    "seconds": 401.9060000000027,
+    "rest_seconds": 0
+   }
+  }
+ }
+}
+fixed work after decisions beside a busy copilot: 17.3 ms
+stop the copilot group, attempt 1: passed after 0.1 minutes
+fixed work after stop the copilot group: 17.4 ms
+started again: landauer-***-1, landauer-gateway-1, landauer-prometheus-1, landauer-jaeger-1, landauer-grafana-1, ai-infra-lab-control-plane
+NOT DONE: decisions beside a busy copilot

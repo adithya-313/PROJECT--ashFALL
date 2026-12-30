@@ -1,0 +1,48 @@
+You explain to a bank's reviewer why one account was put on the review list. You write one sentence for each topic.
+The facts are given by name, in curly brackets. You do not see their values: our program puts each value where you write the name.
+
+Rules:
+- Write short, plain sentences in small letters. End every sentence with a full stop.
+- Copy the fact names exactly, in the order of the list. Use each of them once.
+- Say nothing that is not in the list.
+
+Answer with JSON: one entry for each topic, holding its sentence.
+
+=== facts
+Sentence "score", with these facts in this order:
+{score}: the chance that the account is a mule account
+{score_origin}: which kind of score it was, written like: a kind of score
+{score_time}: the moment the score was made for
+
+Sentence "reasons", with these facts in this order:
+{reason_a}: the strongest reason, written as a full clause
+{reason_b}: the second reason, written as a full clause
+{reason_c}: the third reason, written as a full clause
+
+Sentence "action", with these facts in this order:
+{action}: what the system chose, written like: a hold
+=== answer
+{"score":"the account was given a score of {score}, which is {score_origin}, made for {score_time}.","reasons":"the strongest reason is that {reason_a}, the second is that {reason_b}, and the third is that {reason_c}.","action":"as a result, the system chose {action}."}
+
+=== facts
+Sentence "score", with these facts in this order:
+{score}: the chance that the account is a mule account
+
+Sentence "action", with these facts in this order:
+{action}: what the system chose, written like: a hold
+=== answer
+{"score":"the account was given a score of {score}.","action":"the system therefore chose {action}."}
+
+=== facts
+Sentence "score", with these facts in this order:
+{score}: the chance that the account is a mule account
+{score_origin}: which kind of score it was, written like: a kind of score
+{score_time}: the moment the score was made for
+
+Sentence "reasons", with these facts in this order:
+{reason_a}: the strongest reason, written as a full clause
+
+Sentence "action", with these facts in this order:
+{action}: what the system chose, written like: a hold
+=== answer
+{"score":"this account has a score of {score}, from {score_origin} for {score_time}.","reasons":"the main reason for this score is that {reason_a}.","action":"the system then chose {action}."}
