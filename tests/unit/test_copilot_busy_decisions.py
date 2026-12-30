@@ -66,7 +66,8 @@ async def test_idle_and_busy_take_turns_and_the_model_only_works_in_the_busy_one
     assert {part: step["p50_ms"] for part, step in raw["busy"].items()} == {
         "load 1, 4 per second": 2.0, "load 2, 4 per second": 4.0
     }
-    assert raw["model"]["seconds"] >= 0.4, "the time of both busy loads counts"
+    # One load lasts 0.2 seconds. A sleep can end a fraction of a millisecond early, so two are not exactly 0.4.
+    assert raw["model"]["seconds"] > 0.3, "the time of both busy loads counts"
     assert raw["model"]["answers"] > 0 and raw["model"]["bad_answers"] > 0
     assert judge_busy(raw, 100.0, 0.99) == []
 

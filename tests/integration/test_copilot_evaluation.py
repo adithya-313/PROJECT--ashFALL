@@ -12,6 +12,7 @@ import pytest
 
 from benchmarks.copilot_soak import judge, soak
 from core.config_validator import validate_file
+from evaluation import copilot_cases
 from evaluation.copilot_cases import CaseCollector, DailyReview
 from evaluation.copilot_scoring import Checked, check_explanation, find_invented, read_back, read_truth, summarize
 from evaluation.copilot_template import count_votes, review_sheet
@@ -214,12 +215,16 @@ async def test_the_worlds_of_the_config_have_complaints_about_several_accounts()
     assert len({complaint.reported_account for complaint in complaints}) >= 3
 
 
-async def test_the_daily_review_judges_the_highest_scores_once_per_score_and_hour(banks: Banks) -> None:
+async def test_the_daily_review_judges_the_highest_scores_once_per_score_and_hour(
+    banks: Banks, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The engine's own chooser opens the cases, and what it decides is explained with the missing trace named."""
     await cases_with_reasons(banks)
     before = {row["id"] for row in await banks.rows("SELECT id FROM analyst_cases")}
     # 10:00 in India is START. The look of 9 o'clock is due, the one of 15 o'clock is not.
     start = START + timedelta(days=1)
+    # The real calibrator is a model file that CI does not have. The desk of the test banks has a made-up one.
+    monkeypatch.setattr(copilot_cases, "build_trace_desk", lambda *_, **__: banks.desk)
     review = DailyReview([9, 15], accounts_per_bank=1)
 
     async def look(after: timedelta) -> list[dict[str, Any]]:
@@ -230,10 +235,12 @@ async def test_the_daily_review_judges_the_highest_scores_once_per_score_and_hou
         ) if row["id"] not in before]
 
     for name, score in (("mule-1", 0.99), ("mule-2", 0.5)):
-        write_live_risk(banks.redis, RUN, "bank_1", name, AccountRisk(start - timedelta(hours=1), score, 0), kept_scores=5)
+        risk = AccountRisk(start - timedelta(hours=1), score, 0)
+        write_live_risk(banks.redis, RUN, "bank_1", name, risk, kept_scores=5)
     [first] = await look(timedelta())
     assert (first["account_id"], first["case_id"].split(":")[0]) == ("mule-1", "acct")
     assert await look(timedelta(hours=4)) == [first], "the next hour has not come"
     assert await look(timedelta(hours=6)) == [first], "the score is the one that was judged already"
-    write_live_risk(banks.redis, RUN, "bank_1", "mule-1", AccountRisk(start + timedelta(hours=20), 0.98, 0), kept_scores=5)
+    risk = AccountRisk(start + timedelta(hours=20), 0.98, 0)
+    write_live_risk(banks.redis, RUN, "bank_1", "mule-1", risk, kept_scores=5)
     assert len(await look(timedelta(hours=24))) == 2, "a new score on a new day"
