@@ -1460,3 +1460,16 @@ Amendment (Level 19f, COMMIT B): feature status routing updated — a feature ro
 | Why | The first run on the laptop (29 December 2026, prompt v1) was stopped. 0 of 11 texts passed: the model tried to copy the values it saw, the form allows no digits, and it wrote nonsense there. When it was tried again with free words and without values, it stated things nobody had recorded ("flagged multiple times"), which no check of values can find. Two worlds took 108 minutes each and opened 11 cases. |
 | Disclosure | (a) and (b) leave the model little to decide: cases with the same kinds of facts get the same connecting words. That every fact is mentioned is now a property of the form and not a merit of the model. Whether the model is worth more than the fixed text is decided by the owner's reading only, and a draw or a loss is reported as such. (c) Cases of the daily review have no money trace, and their text says so. The prompt and the word lists were made with the real model on made-up lists of facts, not on the cases of the evaluation. |
 | Results exist? | Yes, those of the stopped run named above. No text of prompt v2 from the evaluation existed when this was written. |
+
+## A-085
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-12-30 |
+| Issue IDs | None |
+| Issue IDs v2 | None |
+| Files | `benchmarks/copilot_busy_decisions.py`, `docker-compose.llm.yml`, `scripts/laptop_run_level25.py` |
+| What changed | (a) The decision times beside a busy copilot are measured without the overload of check 24-1, with parts of 60 seconds as in the full measurement of Level 24, and twice: idle, busy, idle, busy, with a pause between. All six parts of the busy loads must keep the budget. A last load without the processor limits is recorded and decides nothing. (b) The model server gets at most two processor threads and a weight of 128 instead of 1024, so payments come first when the processor is full. The budget (p99 100 ms) and the rules that judge a part are unchanged. |
+| Why | The first result on the laptop (commit 32a0731) missed the budget: p99 384.8 ms at 4 per second and 110.7 ms at 8, against 104.4 and 74.6 ms with the copilot idle. The busy load had begun about 40 seconds after the 240 payments per second that end the idle load, so it could not be told what the copilot had cost. The median rose too (37.5 to 49.8 ms), so a real cost is likely as well. |
+| Disclosure | This changes a measurement after it failed. It is stricter in the number of parts that must hold and in the model being busy each time, and easier in that no overload comes before. Parts of 60 seconds hold 240 decisions or more, so p99 no longer rests on the two slowest of 121. (b) can make an explanation slower, so the ten minutes are measured again with it; the times of the 201 explanations of the evaluation were taken without it. |
+| Results exist? | Yes, the failed one named above. None of the new measurement when this was written. |

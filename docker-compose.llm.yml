@@ -30,6 +30,10 @@ services:
       # One reviewer's explanations are written one after the other; more at once would only need more memory.
       - --max-num-seqs
       - "4"
+    # Payments come first. The decision models run on the processor too, so when it is fully used, this container gets
+    # one share for every eight of any other container (Docker's normal weight is 1024). It costs nothing while the
+    # processor has time left.
+    cpu_shares: 128
     # PyTorch passes data between its processes through shared memory; Docker's normal 64 MB are too little.
     ipc: host
     ports:
@@ -39,6 +43,10 @@ services:
       - llm_models:/root/.cache/huggingface
     deploy:
       resources:
+        limits:
+          # At most two of the laptop's processor threads. First choice; benchmarks/copilot_busy_decisions.py also
+          # measures without this and without the lower weight, to show what they are worth.
+          cpus: "2"
         reservations:
           devices:
             - driver: nvidia

@@ -7,9 +7,13 @@ It is the laptop run of Level 24 (scripts/laptop_run.py, which describes the ste
 
 The first run downloads about 12 GB: the image of the model server and the model. On a slow connection do that before,
 as often as needed: py -3.12 -m scripts.copilot_group download. Nothing is deleted.
+
+With --speed-only it measures the times again and leaves the 200 explanations as they are.
 """
 
 from __future__ import annotations
+
+import sys
 
 from scripts import laptop_run
 
@@ -43,11 +47,19 @@ UNFINISHED = {
 LEFTOVERS = tuple(laptop_run.UNFINISHED.values())
 
 
-def set_up() -> None:
+#: With --speed-only: the measurements of time, without the 200 explanations that take an hour and a half.
+SPEED_ONLY = (
+    "start the copilot group", "ten minutes without a pause", "decisions beside a busy copilot",
+    "stop the copilot group",
+)
+
+
+def set_up(speed_only: bool = False) -> None:
     """Gives laptop_run the work of this level."""
     laptop_run.BRANCH = BRANCH
-    laptop_run.COMMANDS = COMMANDS
-    laptop_run.UNFINISHED = UNFINISHED
+    chosen = SPEED_ONLY if speed_only else tuple(COMMANDS)
+    laptop_run.COMMANDS = {name: COMMANDS[name] for name in chosen}
+    laptop_run.UNFINISHED = {name: path for name, path in UNFINISHED.items() if name in chosen}
     laptop_run.LEFTOVERS = LEFTOVERS
     laptop_run.SEARCHES = {}
     laptop_run.SPEED_CHECK = "decisions beside a busy copilot"
@@ -56,5 +68,9 @@ def set_up() -> None:
 
 
 if __name__ == "__main__":
-    set_up()
+    speed_only = "--speed-only" in sys.argv
+    if speed_only:
+        # laptop_run reads the other words of the command itself and would refuse one it does not know.
+        sys.argv.remove("--speed-only")
+    set_up(speed_only)
     raise SystemExit(laptop_run.main())
