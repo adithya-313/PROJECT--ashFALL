@@ -5,8 +5,10 @@ Real Postgres, real traces between three banks, the real chooser and store. The 
 function that reads the facts it is offered and answers as the test wants, so every way it can fail is tried.
 """
 
+import contextlib
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -17,6 +19,7 @@ import httpx
 import pytest
 
 from core.config_validator import load_yaml
+from decisions import case_copilot_worker
 from decisions.action_config import load_decision_costs
 from decisions.case_copilot import Copilot, explain_case, explain_new_cases
 from decisions.case_copilot_worker import PROMPT_NAME, PROMPT_VERSION, explain_all_banks, main, tracing
@@ -257,6 +260,37 @@ async def test_a_round_ends_early_only_when_the_model_is_down(banks: Banks) -> N
     assert len(calls) == 1, "the other bank would only wait for the same server"
     # An unknown bank is refused by its transaction. The others still get their explanations.
     assert await explain_all_banks(banks.pool, ["no_such_bank", "bank_1", "bank_2"], copilot()) == 3
+
+
+async def test_the_copilot_rests_after_every_explanation(banks: Banks) -> None:
+    """Its speed limit. Without it, a rush of cases would keep the model busy and slow the decisions down."""
+    await cases_with_reasons(banks)
+    answered: list[float] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        answered.append(time.monotonic())
+        return dutiful(request)
+
+    resting = replace(copilot(server), rest_seconds=0.2)
+    assert await explain_all_banks(banks.pool, ["bank_1", "bank_2"], resting) == 3
+    pauses = [later - earlier for earlier, later in zip(answered, answered[1:], strict=False)]
+    # The third case belongs to the other bank, so the rest also holds between banks. (A sleep can end a bit early.)
+    assert len(pauses) == 2 and min(pauses) > 0.19
+
+
+async def test_the_process_works_with_the_rest_from_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Seen(Exception):
+        """Ends the endless loop of the process."""
+
+    async def look(_pool: Any, _banks: Any, used: Copilot) -> int:
+        assert used.rest_seconds == load_llm_settings().rest_seconds >= 1
+        raise Seen
+
+    monkeypatch.setenv("LLM_URL", "http://llm")
+    monkeypatch.setattr(case_copilot_worker, "explain_all_banks", look)
+    monkeypatch.setattr(case_copilot_worker.asyncpg, "create_pool", lambda *_, **__: contextlib.nullcontext())
+    with pytest.raises(Seen):
+        await main()
 
 
 async def test_without_an_address_the_copilot_does_not_start(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,7 +8,7 @@ It is the laptop run of Level 24 (scripts/laptop_run.py, which describes the ste
 The first run downloads about 12 GB: the image of the model server and the model. On a slow connection do that before,
 as often as needed: py -3.12 -m scripts.copilot_group download. Nothing is deleted.
 
-With --speed-only it measures the times again and leaves the 200 explanations as they are.
+With --speed-only it measures the decisions beside the copilot again and leaves the other results as they are.
 """
 
 from __future__ import annotations
@@ -47,11 +47,9 @@ UNFINISHED = {
 LEFTOVERS = tuple(laptop_run.UNFINISHED.values())
 
 
-#: With --speed-only: the measurements of time, without the 200 explanations that take an hour and a half.
-SPEED_ONLY = (
-    "start the copilot group", "ten minutes without a pause", "decisions beside a busy copilot",
-    "stop the copilot group",
-)
+#: With --speed-only: only the decisions beside the copilot. The ten minutes stay out, because the laptop is hot after
+#: them: a fixed piece of work then took 24.6 instead of 17.6 ms (30 December 2026).
+SPEED_ONLY = ("start the copilot group", "decisions beside a busy copilot", "stop the copilot group")
 
 
 def set_up(speed_only: bool = False) -> None:

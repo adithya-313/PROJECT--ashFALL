@@ -1473,3 +1473,16 @@ Amendment (Level 19f, COMMIT B): feature status routing updated — a feature ro
 | Why | The first result on the laptop (commit 32a0731) missed the budget: p99 384.8 ms at 4 per second and 110.7 ms at 8, against 104.4 and 74.6 ms with the copilot idle. The busy load had begun about 40 seconds after the 240 payments per second that end the idle load, so it could not be told what the copilot had cost. The median rose too (37.5 to 49.8 ms), so a real cost is likely as well. |
 | Disclosure | This changes a measurement after it failed. It is stricter in the number of parts that must hold and in the model being busy each time, and easier in that no overload comes before. Parts of 60 seconds hold 240 decisions or more, so p99 no longer rests on the two slowest of 121. (b) can make an explanation slower, so the ten minutes are measured again with it; the times of the 201 explanations of the evaluation were taken without it. |
 | Results exist? | Yes, the failed one named above. None of the new measurement when this was written. |
+
+## A-086
+
+| Field | Value |
+| --- | --- |
+| Date | 2026-12-30 |
+| Issue IDs | None |
+| Issue IDs v2 | None |
+| Files | `decisions/case_copilot.py`, `decisions/case_copilot_worker.py`, `config/llm.yaml`, `benchmarks/copilot_busy_decisions.py`, `scripts/laptop_run_level25.py` |
+| What changed | (a) The copilot rests 10 seconds after every explanation (`rest_seconds`). (b) "Decisions with the copilot busy" is judged with the copilot as busy as this limit lets it be, in two loads of three parts. Beside it, and deciding nothing, the same load runs with the model server stopped, with it idle, and with the model writing without any rest. The order is mirrored, and the laptop's speed and the graphics card's power are noted meanwhile. The budget is unchanged. |
+| Why | The fair measurement of A-085 (commit b47b468) failed: without a rest p99 was 92.7 to 297.2 ms, over the budget in 5 of 6 parts. The median was 47 to 54 ms, against 37 to 42 ms with the model idle. Limiting the model server's processor time made no visible difference (49 to 56 ms without the limits), so the cause is not a lack of processor threads. A fixed piece of work took 24.6 ms after ten minutes of explanations and 17.6 ms before, which points to heat or shared power; that is not proven. The copilot had no limit, so a rush of cases could cause exactly this. |
+| Disclosure | This changes what counts as busy, after a failure: the copilot now works about 5% of the time. The failed result stands: on this laptop the model cannot write without a pause beside the live decisions within the budget, and the new report measures and shows that again. With the model idle 3 of 6 parts were over the budget as well, so the laptop itself is close to the limit that day. A backlog is explained at 360 cases an hour at most. |
+| Results exist? | Yes, the two failed ones. None at the new pace when this was written. |

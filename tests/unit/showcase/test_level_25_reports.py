@@ -41,10 +41,13 @@ def reports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             },
         },
         "busy_decisions.json": {"raw": {
-            "idle": {}, "busy": {"load 1, 4 per second": {
+            "at its pace": {"load 1, laptop": {"notes": []}, "load 1, 4 per second": {
                 "requests": 100, "not_sent_in_time": 0, "answers": {"model": 100}, "p50_ms": 30.0, "p99_ms": 80.0,
             }},
-            "model": {"answers": 9, "bad_answers": 0, "unavailable": 0, "busy_seconds": 60.0, "seconds": 60.0},
+            "models": {"at its pace": {
+                "answers": 9, "bad_answers": 0, "unavailable": 0, "busy_seconds": 4.5, "seconds": 95.0,
+                "rest_seconds": 10,
+            }},
         }},
     }
 
@@ -68,7 +71,7 @@ async def test_a_complete_set_of_reports_passes(reports: dict[str, Any]) -> None
 
 
 async def test_decisions_that_a_busy_model_slows_down_fail(reports: dict[str, Any]) -> None:
-    reports["busy_decisions.json"]["raw"]["busy"]["load 1, 4 per second"]["p99_ms"] = 130.0
+    reports["busy_decisions.json"]["raw"]["at its pace"]["load 1, 4 per second"]["p99_ms"] = 130.0
     write(reports)
     with pytest.raises(ValueError, match="p99 is 130.0 ms"):
         await checks.check_soak(None)

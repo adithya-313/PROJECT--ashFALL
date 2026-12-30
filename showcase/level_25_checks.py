@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from benchmarks.copilot_busy_decisions import judge_busy
+from benchmarks.copilot_busy_decisions import PACED, judge_busy
 from benchmarks.copilot_soak import judge
 from benchmarks.decision_latency import load_latency_budget
 from benchmarks.load_run import load_plan
@@ -122,11 +122,12 @@ async def check_soak(workspace: Any) -> CheckOutcome:
     beside = read_report("busy_decisions.json")
     problems = judge_busy(beside["raw"], float(load_latency_budget()["max_ms"]), load_plan()[2])
     require(not problems, "; ".join(problems))
-    slowest = max(step["p99_ms"] for step in beside["raw"]["busy"].values())
+    parts = [step for step in beside["raw"][PACED].values() if "p99_ms" in step]
+    slowest = max(step["p99_ms"] for step in parts)
     seconds = result["answer_seconds"]
     return CheckOutcome(
         f"p50 {seconds['p50']:.2f} s, p95 {seconds['p95']:.2f} s, {result['energy_wh_per_answer']:.4f} Wh each, "
-        f"memory {result['memory_growth_mb']:+.0f} MB; decisions beside it p99 {slowest} ms",
+        f"memory {result['memory_growth_mb']:+.0f} MB; decisions beside the copilot p99 {slowest} ms",
         {**result, "machine": report["machine"], "model": report["model"], "decisions": beside["raw"]},
     )
 

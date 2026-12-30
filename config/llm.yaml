@@ -34,6 +34,12 @@ max_answer_tokens:
   reason: "The longest answer the model may write, in tokens (pieces of words). An answer that is cut off here is refused, never shown."
   derived_from: "the longest of the texts tried with the real model on 29 December 2026 had 73 tokens; a clear margin"
 
+rest_seconds:
+  label: policy
+  value: 10
+  reason: "How long the copilot rests after every explanation. It is its speed limit: after a rush of cases it would otherwise write without a pause, and on the laptop the usual decision then took 50 instead of 40 ms (30 December 2026). With it at most 360 cases an hour are explained, more than a reviewer can read."
+  derived_from: "seconds_between_complaints in config/load_test.yaml: in the festival load of Level 24 a complaint, and so at most one new case, comes every 10 seconds"
+
 trace_queue_size:
   label: policy
   value: 200

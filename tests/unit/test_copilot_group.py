@@ -249,14 +249,15 @@ async def test_the_evaluation_stops_after_one_world_when_no_text_may_be_shown(
     assert len(json.loads((tmp_path / "evaluation.json").read_text(encoding="utf-8"))["checks"]) == 40 * worlds
 
 
-def test_the_short_run_measures_the_times_and_leaves_the_explanations_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_short_run_measures_the_decisions_and_leaves_the_rest_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("BRANCH", "COMMANDS", "UNFINISHED", "SEARCHES", "SPEED_CHECK", "NEEDS_A_CALM_LAPTOP", "REPORT_PATH",
                  "LEFTOVERS"):
         monkeypatch.setattr(laptop_run, name, getattr(laptop_run, name))
     laptop_run_level25.set_up(speed_only=True)
     names = list(laptop_run.COMMANDS)
     assert (names[0], names[-1]) == ("start the copilot group", "stop the copilot group")
-    assert set(laptop_run.NEEDS_A_CALM_LAPTOP) <= set(names)
+    assert names[1:-1] == ["decisions beside a busy copilot"]
     touched = [file for _, files in laptop_run.COMMANDS.values() for file in files]
     touched += laptop_run.UNFINISHED.values()
-    assert not [file for file in touched if "evaluation" in file or "texts" in file or "review" in file]
+    others = ("evaluation", "texts", "review", "soak")
+    assert not [file for file in touched if any(name in file for name in others)]

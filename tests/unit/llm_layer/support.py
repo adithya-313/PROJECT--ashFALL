@@ -14,7 +14,7 @@ from llm.grounding import StoredValueMissing
 from llm.settings import LlmSettings
 
 SETTINGS = LlmSettings(
-    model="test-model", request_timeout_seconds=5, max_answer_tokens=100, trace_queue_size=3,
+    model="test-model", request_timeout_seconds=5, max_answer_tokens=100, rest_seconds=1, trace_queue_size=3,
     trace_send_timeout_seconds=1,
 )
 SCORED_AT = datetime(2026, 12, 27, 22, 13, tzinfo=timezone.utc)

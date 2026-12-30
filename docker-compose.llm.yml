@@ -44,8 +44,8 @@ services:
     deploy:
       resources:
         limits:
-          # At most two of the laptop's processor threads. First choice; benchmarks/copilot_busy_decisions.py also
-          # measures without this and without the lower weight, to show what they are worth.
+          # At most two of the laptop's processor threads. A safeguard: on 30 December 2026 the usual decision beside
+          # the busy model took as long with this and the lower weight (about 50 ms) as without them (about 53 ms).
           cpus: "2"
         reservations:
           devices:

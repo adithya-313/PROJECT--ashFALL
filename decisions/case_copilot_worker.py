@@ -9,6 +9,10 @@ Why it is a process of its own
     The language model may be slow, busy or switched off. The API and the decisions never wait for it: this is the only
     process that talks to it. When this process does not run, cases just have no explanation.
 
+Why it rests after every explanation
+    The model and the decisions share one laptop. Writing without a pause made decisions slower, so rest_seconds in
+    config/llm.yaml limits the pace. benchmarks/copilot_busy_decisions.py measures the decisions at that pace.
+
 Start it with
     LLM_URL=http://localhost:8004 python -m decisions.case_copilot_worker
 It needs DATABASE_URL and the address of the LLM server. Without LLM_URL it does not start: that is its switch.
@@ -108,7 +112,9 @@ async def main() -> None:
         httpx.AsyncClient(base_url=url) as http,
         tracing(settings) as tracer,
     ):
-        copilot = Copilot(LlmClient(http, settings), settings, load_prompt(PROMPT_NAME, PROMPT_VERSION), tracer)
+        copilot = Copilot(
+            LlmClient(http, settings), settings, load_prompt(PROMPT_NAME, PROMPT_VERSION), tracer, settings.rest_seconds
+        )
         logger.info(
             "copilot_started", model=settings.model, prompt_version=PROMPT_VERSION, traced=tracer is not None
         )
