@@ -1,65 +1,187 @@
 {
  "simulated": true,
- "written_at": "2026-12-30T08:12:20.828607+00:00",
+ "written_at": "2026-12-30T14:46:12.939942+00:00",
  "machine": "SINNER",
  "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
  "budget_ms": 100.0,
  "problems": [
-  "at 4 per second: p99 is 384.8 ms, the budget is 100.0 ms",
-  "at 8 per second: p99 is 110.7 ms, the budget is 100.0 ms"
+  "load 1, 4 per second: p99 is 132.4 ms, the budget is 100.0 ms",
+  "load 1, 8 per second: p99 is 143.6 ms, the budget is 100.0 ms",
+  "load 2, 4 per second: p99 is 120.8 ms, the budget is 100.0 ms",
+  "load 2, 8 per second: the model decided 98.34% of the payments, 99.00% are needed",
+  "load 2, 8 per second: p99 is 297.2 ms, the budget is 100.0 ms",
+  "load 2, 4 per second again: the model decided 98.76% of the payments, 99.00% are needed",
+  "load 2, 4 per second again: p99 is 131.6 ms, the budget is 100.0 ms"
  ],
  "raw": {
   "idle": {
-   "4": {
-    "requests": 121,
+   "load 1, 4 per second": {
+    "requests": 241,
     "not_sent_in_time": 0,
     "answers": {
-     "model": 121
+     "model": 241
     },
-    "p50_ms": 37.5,
-    "p99_ms": 104.4,
-    "max_ms": 671.0
+    "p50_ms": 41.2,
+    "p99_ms": 114.7,
+    "max_ms": 316.3
    },
-   "8": {
+   "load 1, 8 per second": {
+    "requests": 481,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 480,
+     "rules_timeout": 1
+    },
+    "p50_ms": 36.5,
+    "p99_ms": 83.4,
+    "max_ms": 361.2
+   },
+   "load 1, 4 per second again": {
     "requests": 240,
     "not_sent_in_time": 0,
     "answers": {
      "model": 240
     },
-    "p50_ms": 33.7,
-    "p99_ms": 74.6,
-    "max_ms": 124.9
+    "p50_ms": 40.0,
+    "p99_ms": 231.8,
+    "max_ms": 591.4
+   },
+   "load 2, 4 per second": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 40.4,
+    "p99_ms": 96.0,
+    "max_ms": 639.0
+   },
+   "load 2, 8 per second": {
+    "requests": 481,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 481
+    },
+    "p50_ms": 39.1,
+    "p99_ms": 103.7,
+    "max_ms": 684.2
+   },
+   "load 2, 4 per second again": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 41.9,
+    "p99_ms": 82.3,
+    "max_ms": 128.8
    }
   },
   "busy": {
-   "4": {
-    "requests": 121,
+   "load 1, 4 per second": {
+    "requests": 241,
     "not_sent_in_time": 0,
     "answers": {
-     "model": 121
+     "model": 241
     },
-    "p50_ms": 49.8,
-    "p99_ms": 384.8,
-    "max_ms": 744.9
+    "p50_ms": 46.9,
+    "p99_ms": 132.4,
+    "max_ms": 152.6
    },
-   "8": {
+   "load 1, 8 per second": {
+    "requests": 481,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 480,
+     "rules_timeout": 1
+    },
+    "p50_ms": 47.5,
+    "p99_ms": 143.6,
+    "max_ms": 517.3
+   },
+   "load 1, 4 per second again": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 51.4,
+    "p99_ms": 92.7,
+    "max_ms": 99.0
+   },
+   "load 2, 4 per second": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 53.5,
+    "p99_ms": 120.8,
+    "max_ms": 142.9
+   },
+   "load 2, 8 per second": {
+    "requests": 481,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 473,
+     "rules_timeout": 6,
+     "rules_incomplete_request": 2
+    },
+    "p50_ms": 51.3,
+    "p99_ms": 297.2,
+    "max_ms": 632.8
+   },
+   "load 2, 4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 238,
+     "rules_timeout": 3
+    },
+    "p50_ms": 53.7,
+    "p99_ms": 131.6,
+    "max_ms": 303.0
+   }
+  },
+  "model": {
+   "answers": 733,
+   "bad_answers": 0,
+   "unavailable": 0,
+   "busy_seconds": 395.6560000000027,
+   "seconds": 397.07800000000134
+  },
+  "busy_without_limits": {
+   "4 per second": {
     "requests": 241,
     "not_sent_in_time": 0,
     "answers": {
      "model": 240,
-     "rules_timeout": 1
+     "rules_incomplete_request": 1
     },
-    "p50_ms": 45.7,
-    "p99_ms": 110.7,
-    "max_ms": 519.2
+    "p50_ms": 56.3,
+    "p99_ms": 250.5,
+    "max_ms": 651.8
+   },
+   "8 per second": {
+    "requests": 481,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 481
+    },
+    "p50_ms": 49.2,
+    "p99_ms": 124.8,
+    "max_ms": 651.7
+   },
+   "4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 52.6,
+    "p99_ms": 104.8,
+    "max_ms": 129.1
    }
-  },
-  "model": {
-   "answers": 228,
-   "bad_answers": 0,
-   "unavailable": 0,
-   "busy_seconds": 120.61000000000058,
-   "seconds": 121.35999999999876
   }
  }
 }
