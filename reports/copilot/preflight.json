@@ -1,42 +1,42 @@
 {
- "written_at": "2026-12-30T14:15:39.562388+00:00",
+ "written_at": "2026-12-30T15:26:13.308882+00:00",
  "machine": "SINNER",
  "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
  "graphics_before": {
   "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
   "driver": "595.71",
   "memory_total_mb": 6141,
-  "memory_used_mb": 417
+  "memory_used_mb": 701
  },
  "graphics_after": {
   "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
   "driver": "595.71",
   "memory_total_mb": 6141,
-  "memory_used_mb": 3215
+  "memory_used_mb": 3505
  },
- "free_disk_gb_before": 235,
+ "free_disk_gb_before": 234,
  "container_memory": [
-  "project-ashfall-llm-1 3.741GiB / 7.755GiB",
-  "project-ashfall-nationalsim-1 46.27MiB / 7.755GiB",
-  "project-ashfall-langfuse-1 79.1MiB / 7.755GiB",
-  "project-ashfall-langfuse-db-1 24.94MiB / 7.755GiB",
-  "project-ashfall-postgres-1 200.2MiB / 7.755GiB",
-  "project-ashfall-prometheus-1 31.15MiB / 7.755GiB",
-  "project-ashfall-triton-1 96.64MiB / 7.755GiB",
-  "project-ashfall-loki-1 71.38MiB / 7.755GiB",
-  "project-ashfall-redpanda-1 255.7MiB / 7.755GiB",
-  "project-ashfall-fluent-bit-1 7.367MiB / 7.755GiB",
-  "project-ashfall-redis-1 13.82MiB / 7.755GiB"
+  "project-ashfall-nationalsim-1 49.07MiB / 7.755GiB",
+  "project-ashfall-llm-1 3.549GiB / 7.755GiB",
+  "project-ashfall-langfuse-1 81.38MiB / 7.755GiB",
+  "project-ashfall-langfuse-db-1 25.25MiB / 7.755GiB",
+  "project-ashfall-postgres-1 153MiB / 7.755GiB",
+  "project-ashfall-prometheus-1 46.31MiB / 7.755GiB",
+  "project-ashfall-triton-1 60.33MiB / 7.755GiB",
+  "project-ashfall-loki-1 65.58MiB / 7.755GiB",
+  "project-ashfall-redpanda-1 203.6MiB / 7.755GiB",
+  "project-ashfall-fluent-bit-1 5.633MiB / 7.755GiB",
+  "project-ashfall-redis-1 12.42MiB / 7.755GiB"
  ],
  "questions": {
   "with_langfuse": {
-   "seconds": 1.35,
+   "seconds": 1.77,
    "passed_its_check": true,
    "records_sent": 1,
    "records_lost": 0
   },
   "langfuse_stopped": {
-   "seconds": 2.31,
+   "seconds": 2.33,
    "passed_its_check": true,
    "records_sent": 0,
    "records_lost": 1

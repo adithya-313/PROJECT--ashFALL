@@ -1,186 +1,486 @@
 {
  "simulated": true,
- "written_at": "2026-12-30T14:46:12.939942+00:00",
+ "written_at": "2026-12-30T16:01:22.117173+00:00",
  "machine": "SINNER",
  "model": "Qwen/Qwen2.5-1.5B-Instruct-AWQ",
  "budget_ms": 100.0,
  "problems": [
-  "load 1, 4 per second: p99 is 132.4 ms, the budget is 100.0 ms",
-  "load 1, 8 per second: p99 is 143.6 ms, the budget is 100.0 ms",
-  "load 2, 4 per second: p99 is 120.8 ms, the budget is 100.0 ms",
-  "load 2, 8 per second: the model decided 98.34% of the payments, 99.00% are needed",
-  "load 2, 8 per second: p99 is 297.2 ms, the budget is 100.0 ms",
-  "load 2, 4 per second again: the model decided 98.76% of the payments, 99.00% are needed",
-  "load 2, 4 per second again: p99 is 131.6 ms, the budget is 100.0 ms"
+  "load 1, 4 per second again: p99 is 100.8 ms, the budget is 100.0 ms",
+  "load 2, 4 per second: p99 is 108.5 ms, the budget is 100.0 ms",
+  "load 2, 8 per second: p99 is 128.0 ms, the budget is 100.0 ms",
+  "load 2, 4 per second again: p99 is 181.9 ms, the budget is 100.0 ms"
  ],
  "raw": {
-  "idle": {
+  "off": {
    "load 1, 4 per second": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 42.9,
+    "p99_ms": 131.2,
+    "max_ms": 706.4
+   },
+   "load 1, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 480
+    },
+    "p50_ms": 40.6,
+    "p99_ms": 91.0,
+    "max_ms": 112.2
+   },
+   "load 1, 4 per second again": {
     "requests": 241,
     "not_sent_in_time": 0,
     "answers": {
      "model": 241
     },
     "p50_ms": 41.2,
-    "p99_ms": 114.7,
-    "max_ms": 316.3
+    "p99_ms": 90.8,
+    "max_ms": 112.6
    },
-   "load 1, 8 per second": {
-    "requests": 481,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 480,
-     "rules_timeout": 1
-    },
-    "p50_ms": 36.5,
-    "p99_ms": 83.4,
-    "max_ms": 361.2
-   },
-   "load 1, 4 per second again": {
-    "requests": 240,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 240
-    },
-    "p50_ms": 40.0,
-    "p99_ms": 231.8,
-    "max_ms": 591.4
-   },
-   "load 2, 4 per second": {
-    "requests": 241,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 241
-    },
-    "p50_ms": 40.4,
-    "p99_ms": 96.0,
-    "max_ms": 639.0
-   },
-   "load 2, 8 per second": {
-    "requests": 481,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 481
-    },
-    "p50_ms": 39.1,
-    "p99_ms": 103.7,
-    "max_ms": 684.2
-   },
-   "load 2, 4 per second again": {
-    "requests": 240,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 240
-    },
-    "p50_ms": 41.9,
-    "p99_ms": 82.3,
-    "max_ms": 128.8
-   }
-  },
-  "busy": {
-   "load 1, 4 per second": {
-    "requests": 241,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 241
-    },
-    "p50_ms": 46.9,
-    "p99_ms": 132.4,
-    "max_ms": 152.6
-   },
-   "load 1, 8 per second": {
-    "requests": 481,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 480,
-     "rules_timeout": 1
-    },
-    "p50_ms": 47.5,
-    "p99_ms": 143.6,
-    "max_ms": 517.3
-   },
-   "load 1, 4 per second again": {
-    "requests": 240,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 240
-    },
-    "p50_ms": 51.4,
-    "p99_ms": 92.7,
-    "max_ms": 99.0
+   "load 1, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 18.8,
+      "graphics_watts": 8.34,
+      "graphics_mhz": 330.0
+     },
+     {
+      "fixed_work_ms": 32.4,
+      "graphics_watts": 2.27,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 25.8,
+      "graphics_watts": 13.35,
+      "graphics_mhz": 555.0
+     },
+     {
+      "fixed_work_ms": 19.3,
+      "graphics_watts": 3.75,
+      "graphics_mhz": 210.0
+     }
+    ]
    },
    "load 2, 4 per second": {
-    "requests": 240,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 240
-    },
-    "p50_ms": 53.5,
-    "p99_ms": 120.8,
-    "max_ms": 142.9
-   },
-   "load 2, 8 per second": {
-    "requests": 481,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 473,
-     "rules_timeout": 6,
-     "rules_incomplete_request": 2
-    },
-    "p50_ms": 51.3,
-    "p99_ms": 297.2,
-    "max_ms": 632.8
-   },
-   "load 2, 4 per second again": {
-    "requests": 241,
-    "not_sent_in_time": 0,
-    "answers": {
-     "model": 238,
-     "rules_timeout": 3
-    },
-    "p50_ms": 53.7,
-    "p99_ms": 131.6,
-    "max_ms": 303.0
-   }
-  },
-  "model": {
-   "answers": 733,
-   "bad_answers": 0,
-   "unavailable": 0,
-   "busy_seconds": 395.6560000000027,
-   "seconds": 397.07800000000134
-  },
-  "busy_without_limits": {
-   "4 per second": {
     "requests": 241,
     "not_sent_in_time": 0,
     "answers": {
      "model": 240,
      "rules_incomplete_request": 1
     },
-    "p50_ms": 56.3,
-    "p99_ms": 250.5,
-    "max_ms": 651.8
+    "p50_ms": 47.1,
+    "p99_ms": 216.1,
+    "max_ms": 661.2
    },
-   "8 per second": {
+   "load 2, 8 per second": {
     "requests": 481,
     "not_sent_in_time": 0,
     "answers": {
      "model": 481
     },
-    "p50_ms": 49.2,
-    "p99_ms": 124.8,
-    "max_ms": 651.7
+    "p50_ms": 39.9,
+    "p99_ms": 94.6,
+    "max_ms": 902.3
    },
-   "4 per second again": {
+   "load 2, 4 per second again": {
     "requests": 241,
     "not_sent_in_time": 0,
     "answers": {
      "model": 241
     },
-    "p50_ms": 52.6,
-    "p99_ms": 104.8,
-    "max_ms": 129.1
+    "p50_ms": 46.9,
+    "p99_ms": 133.9,
+    "max_ms": 677.8
+   },
+   "load 2, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 17.8,
+      "graphics_watts": 9.69,
+      "graphics_mhz": 285.0
+     },
+     {
+      "fixed_work_ms": 18.7,
+      "graphics_watts": 15.04,
+      "graphics_mhz": 615.0
+     },
+     {
+      "fixed_work_ms": 17.3,
+      "graphics_watts": 2.71,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.1,
+      "graphics_watts": 2.68,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 23.3,
+      "graphics_watts": 2.66,
+      "graphics_mhz": 210.0
+     }
+    ]
+   }
+  },
+  "idle": {
+   "load 1, 4 per second": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 41.6,
+    "p99_ms": 98.9,
+    "max_ms": 153.0
+   },
+   "load 1, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 479,
+     "rules_incomplete_request": 1
+    },
+    "p50_ms": 42.5,
+    "p99_ms": 86.5,
+    "max_ms": 816.8
+   },
+   "load 1, 4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 52.1,
+    "p99_ms": 296.1,
+    "max_ms": 833.7
+   },
+   "load 1, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 17.6,
+      "graphics_watts": 2.11,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.4,
+      "graphics_watts": 6.61,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.2,
+      "graphics_watts": 3.51,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.6,
+      "graphics_watts": 13.85,
+      "graphics_mhz": 540.0
+     }
+    ]
+   },
+   "load 2, 4 per second": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240,
+     "rules_timeout": 1
+    },
+    "p50_ms": 47.9,
+    "p99_ms": 514.0,
+    "max_ms": 871.0
+   },
+   "load 2, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 477,
+     "rules_timeout": 2,
+     "rules_incomplete_request": 1
+    },
+    "p50_ms": 48.2,
+    "p99_ms": 303.3,
+    "max_ms": 811.8
+   },
+   "load 2, 4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240,
+     "rules_incomplete_request": 1
+    },
+    "p50_ms": 49.8,
+    "p99_ms": 356.6,
+    "max_ms": 898.4
+   },
+   "load 2, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 21.5,
+      "graphics_watts": 3.82,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 54.1,
+      "graphics_watts": 2.72,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 29.4,
+      "graphics_watts": 8.67,
+      "graphics_mhz": 555.0
+     },
+     {
+      "fixed_work_ms": 30.7,
+      "graphics_watts": 8.95,
+      "graphics_mhz": 660.0
+     }
+    ]
+   }
+  },
+  "at its pace": {
+   "load 1, 4 per second": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 44.9,
+    "p99_ms": 80.8,
+    "max_ms": 107.6
+   },
+   "load 1, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 480
+    },
+    "p50_ms": 41.8,
+    "p99_ms": 93.5,
+    "max_ms": 787.3
+   },
+   "load 1, 4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 50.6,
+    "p99_ms": 100.8,
+    "max_ms": 141.0
+   },
+   "load 1, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 17.2,
+      "graphics_watts": 2.76,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.8,
+      "graphics_watts": 22.82,
+      "graphics_mhz": 2775.0
+     },
+     {
+      "fixed_work_ms": 17.4,
+      "graphics_watts": 3.8,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.6,
+      "graphics_watts": 5.55,
+      "graphics_mhz": 210.0
+     }
+    ]
+   },
+   "load 2, 4 per second": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 46.5,
+    "p99_ms": 108.5,
+    "max_ms": 654.9
+   },
+   "load 2, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 479,
+     "rules_timeout": 1
+    },
+    "p50_ms": 42.1,
+    "p99_ms": 128.0,
+    "max_ms": 859.5
+   },
+   "load 2, 4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 47.7,
+    "p99_ms": 181.9,
+    "max_ms": 606.0
+   },
+   "load 2, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 17.2,
+      "graphics_watts": 9.0,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.7,
+      "graphics_watts": 13.09,
+      "graphics_mhz": 735.0
+     },
+     {
+      "fixed_work_ms": 20.6,
+      "graphics_watts": 5.7,
+      "graphics_mhz": 210.0
+     },
+     {
+      "fixed_work_ms": 17.4,
+      "graphics_watts": 2.98,
+      "graphics_mhz": 210.0
+     }
+    ]
+   }
+  },
+  "no pause": {
+   "load 1, 4 per second": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240,
+     "rules_timeout": 1
+    },
+    "p50_ms": 54.8,
+    "p99_ms": 128.4,
+    "max_ms": 147.4
+   },
+   "load 1, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 478,
+     "rules_timeout": 2
+    },
+    "p50_ms": 52.5,
+    "p99_ms": 123.0,
+    "max_ms": 502.8
+   },
+   "load 1, 4 per second again": {
+    "requests": 241,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 241
+    },
+    "p50_ms": 54.6,
+    "p99_ms": 162.2,
+    "max_ms": 331.6
+   },
+   "load 1, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 22.5,
+      "graphics_watts": 71.07,
+      "graphics_mhz": 2760.0
+     },
+     {
+      "fixed_work_ms": 18.5,
+      "graphics_watts": 63.68,
+      "graphics_mhz": 2760.0
+     },
+     {
+      "fixed_work_ms": 21.2,
+      "graphics_watts": 65.93,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 18.1,
+      "graphics_watts": 68.19,
+      "graphics_mhz": 2745.0
+     }
+    ]
+   },
+   "load 2, 4 per second": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 55.7,
+    "p99_ms": 111.0,
+    "max_ms": 475.8
+   },
+   "load 2, 8 per second": {
+    "requests": 480,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 480
+    },
+    "p50_ms": 49.6,
+    "p99_ms": 122.1,
+    "max_ms": 783.5
+   },
+   "load 2, 4 per second again": {
+    "requests": 240,
+    "not_sent_in_time": 0,
+    "answers": {
+     "model": 240
+    },
+    "p50_ms": 52.9,
+    "p99_ms": 144.4,
+    "max_ms": 752.4
+   },
+   "load 2, laptop": {
+    "notes": [
+     {
+      "fixed_work_ms": 18.2,
+      "graphics_watts": 72.6,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 20.2,
+      "graphics_watts": 72.2,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 22.4,
+      "graphics_watts": 62.09,
+      "graphics_mhz": 2745.0
+     },
+     {
+      "fixed_work_ms": 20.4,
+      "graphics_watts": 62.15,
+      "graphics_mhz": 2745.0
+     }
+    ]
+   }
+  },
+  "models": {
+   "at its pace": {
+    "answers": 38,
+    "bad_answers": 0,
+    "unavailable": 0,
+    "busy_seconds": 33.205000000001746,
+    "seconds": 400.6560000000027,
+    "rest_seconds": 10
+   },
+   "no pause": {
+    "answers": 739,
+    "bad_answers": 0,
+    "unavailable": 0,
+    "busy_seconds": 400.8440000000046,
+    "seconds": 401.9060000000027,
+    "rest_seconds": 0
    }
   }
  }
